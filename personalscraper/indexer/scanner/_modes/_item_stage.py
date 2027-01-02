@@ -50,6 +50,7 @@ from personalscraper.indexer.scanner._modes._item_stage_types import (
     ISSUE_NTFS_UNSAFE,
     ISSUE_RELEASE_ARTIFACT,
 )
+from personalscraper.indexer.scanner._walker import _list_dir_entries
 from personalscraper.indexer.schema import (
     ArtworkInventory,
     DiskRow,
@@ -68,6 +69,7 @@ from personalscraper.nfo_utils import (
     parse_title_year,
     read_episode_nfo_roots,
     read_nfo_root,
+    sheets_read_once,
 )
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
 from personalscraper.text_utils import names_one_title
@@ -329,7 +331,8 @@ def _detect_issues(
     issues: list[str] = []
     actors_dir = False
 
-    for item in media_dir.iterdir():
+    # Entries, not paths: the listing says what each name is, and a path would ask the disk again.
+    for item in _list_dir_entries(str(media_dir)):
         name = item.name
 
         # .actors directory
@@ -344,7 +347,7 @@ def _detect_issues(
             continue
 
         # Empty subdirectories
-        if item.is_dir() and not any(item.iterdir()):
+        if item.is_dir() and not _list_dir_entries(item.path):
             if is_tvshow and not SEASON_DIR_RE.match(name):
                 # Non-season empty dir in a tvshow (likely release artifact)
                 issues.append(ISSUE_RELEASE_ARTIFACT)
@@ -441,8 +444,9 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
     """
     seasons: list[tuple[Path, SeasonRow]] = []
     # A season's poster lives beside the show's, and not in the season's folder.
-    posters = {_season_of_poster(one.name) for one in show_dir.iterdir()}
-    for subdir in sorted(show_dir.iterdir()):
+    entries = sorted(_list_dir_entries(str(show_dir)), key=lambda one: one.name)
+    posters = {_season_of_poster(one.name) for one in entries}
+    for subdir in entries:
         if not subdir.is_dir() or not SEASON_DIR_RE.match(subdir.name):
             continue
         # SSOT: numbered seasons → their int, Specials/Special → 0. None means
@@ -452,11 +456,13 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
         if season_num is None:
             continue
 
-        nfo_count = sum(1 for f in subdir.iterdir() if f.is_file() and f.suffix.lower() == ".nfo")
+        nfo_count = sum(
+            1 for f in _list_dir_entries(subdir.path) if Path(f.name).suffix.lower() == ".nfo" and f.is_file()
+        )
 
         seasons.append(
             (
-                subdir,
+                Path(subdir.path),
                 SeasonRow(
                     id=0,
                     item_id=0,
@@ -495,17 +501,14 @@ def _read_episode_titles(season_dir: Path) -> dict[int, str | None]:
         Mapping ``episode_number → title | None`` for evidenced numbers only.
     """
     out: dict[int, str | None] = {}
-    if not season_dir.exists():
-        return out
     try:
-        files = list(season_dir.iterdir())
+        files = _list_dir_entries(str(season_dir))
     except OSError:
         return out
-    nfo_by_stem = {f.stem: f for f in files if f.suffix.lower() == ".nfo"}
-    for video in files:
-        if not video.is_file():
-            continue
-        if video.suffix.lstrip(".").lower() not in _VIDEO_EXTENSIONS:
+    nfo_by_stem = {Path(f.name).stem: season_dir / f.name for f in files if Path(f.name).suffix.lower() == ".nfo"}
+    for entry in files:
+        video = season_dir / entry.name
+        if video.suffix.lstrip(".").lower() not in _VIDEO_EXTENSIONS or not entry.is_file():
             continue
         span = parse_episode_span(video.name)
         if span is None:
@@ -1017,6 +1020,7 @@ def note_unidentified(
     say("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
 
 
+@sheets_read_once()
 def scan_and_stage_dir(
     conn: sqlite3.Connection,
     media_dir: Path,

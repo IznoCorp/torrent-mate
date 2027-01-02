@@ -20,6 +20,7 @@ Import direction: stdlib and ``core`` only — usable from indexer/, maintenance
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
@@ -263,7 +264,9 @@ def artwork_inventory(directory: Path) -> dict[str, str | None]:
         :func:`artwork_inventory_from_names`.
     """
     try:
-        names = [child.name for child in directory.iterdir() if child.is_file()]
+        # The listing says what each name is: ``iterdir`` would ask the disk again, name by name.
+        with os.scandir(directory) as entries:
+            names = [entry.name for entry in entries if entry.is_file()]
     except OSError:
         return dict.fromkeys(ARTWORK_KIND_RES, None)
     return artwork_inventory_from_names(names)

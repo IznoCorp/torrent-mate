@@ -63,6 +63,7 @@ class FullVisitor(ScanVisitor):
         """Bind the per-disk state and start with an empty insert buffer."""
         super().__init__(conn, disk, generation, files_visited, dirs_visited)
         self.insert_buffer: list[Any] = []
+        self._path_ids: dict[str, int] = {}
 
     def visit_file(self, entry: os.DirEntry[str], st: os.stat_result, parent_rel: str) -> None:
         """Fingerprint the file (tier-1 + oshash) and buffer the new ``media_file`` row."""
@@ -74,7 +75,10 @@ class FullVisitor(ScanVisitor):
         # OSHash — 128 KiB read for eligible video files; None for all others.
         oshash_value = _compute_oshash(entry.path, entry.name, is_symlink)
 
-        path_id = _upsert_path_row(self.conn, self.disk.id, parent_rel, 0)
+        # Once a folder, not once a file: its row says the same for each of them, and ``leave_dir`` completes it.
+        path_id = self._path_ids.get(parent_rel)
+        if path_id is None:
+            path_id = self._path_ids[parent_rel] = _upsert_path_row(self.conn, self.disk.id, parent_rel, 0)
         _upsert_file_row(
             self.conn,
             path_id=path_id,
