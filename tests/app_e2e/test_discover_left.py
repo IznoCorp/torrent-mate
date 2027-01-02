@@ -6,6 +6,7 @@ the configuration, and a reader's deck holds the cards a page may serve it.
 
 from __future__ import annotations
 
+import sqlite3
 from contextlib import closing
 from typing import Any
 
@@ -20,6 +21,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from tests.app_e2e import test_discover_rights as rights
 from tests.app_e2e.conftest import SearchableClient
+from tests.unit.app.library.world import FixtureIndex
 
 pytestmark = pytest.mark.app_e2e
 
@@ -36,6 +38,10 @@ _LISTED = (
     (7006, "Invented Echo", "2006-03-01"),
     (7007, "Invented Echo", "2006-09-01"),
     (7008, "Invented Elsewhere", "2008-03-01"),
+    (7010, "Invented Shelf", "2010-03-01"),
+    (7011, "Invented Card", "2011-03-01"),
+    (7012, "Invented Asked", "2012-03-01"),
+    (7013, "Invented Double", "2013-03-01"),
 )
 
 
@@ -137,3 +143,48 @@ def test_a_card_the_deck_does_not_serve_its_reader_is_no_card_to_it(accounts: ri
 
     assert refuse(902) == refuse(123456) == (404, "suggestion.not_found")
     assert refuse(900) == (200, "")
+
+
+def test_a_namesake_is_not_joined_where_the_stores_hold_another_id(
+    accounts: rights._Accounts, test_config: Config
+) -> None:
+    """A TVDB id a store holds beside the listed title, or on a held show of its name and year, says they may be two."""
+    assert test_config.indexer.db_path is not None
+    # The server's own index, migrated and holding its disks already: rows are added to it, none of its setup again.
+    index = FixtureIndex.__new__(FixtureIndex)
+    index.conn = sqlite3.connect(test_config.indexer.db_path, isolation_level=None)
+    index._created = 1_800_000_000
+    # The listed title is held and the library names another TVDB id for it.
+    index.episodes(index.item("Invented Shelf", kind="show", year=2010, tmdb="7010", tvdb="6010"), 1, [1])
+    # A held show of the listed title's name and year, known by a TVDB id of its own.
+    index.episodes(index.item("Invented Double", kind="show", year=2013, tvdb="6013"), 1, [1])
+    index.conn.close()
+    follows = ((5010, "Invented Shelf", 2010), (5011, "Invented Card", 2011), (5012, "Invented Asked", 2012))
+    with closing(build_acquire_store(test_config.acquire)) as acquire:
+        for tvdb_id, title, year in (*follows, (5013, "Invented Double", 2013)):
+            acquire.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=tvdb_id), title=title, added_at=1, year=year))
+        # Another row, one season asked once, holds both ids of the third.
+        asked = acquire.follow.add(
+            FollowedSeries(media_ref=MediaRef(tmdb_id=7012, tvdb_id=6012), title="Elsewhere", added_at=1)
+        )
+        with closing(sqlite3.connect(test_config.acquire.db_path)) as conn, conn:
+            conn.execute("UPDATE followed_series SET scope = 'request' WHERE id = ?", (asked,))
+        acquire.suggestions.replace_deck(
+            [
+                SuggestionRow(
+                    provider="trakt",
+                    provider_id="card",
+                    kind="show",
+                    title="card",
+                    year=2011,
+                    rating=None,
+                    poster=None,
+                    reason="similar_to_owned",
+                    seed_key="tmdb:1",
+                    refreshed_at=1,
+                    external_ids={"tmdb": "7011", "tvdb": "6011"},
+                )
+            ]
+        )
+    rows = _read(accounts, "admin", "/people/1/titles")["items"]
+    assert {int(row["ids"]["tmdb"]) for row in rows if row["followed"]} == set()

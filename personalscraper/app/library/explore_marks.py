@@ -106,6 +106,7 @@ class _Library:
         untold: The years of the held titles with no TMDB id, by kind and name.
         short: The seasons held and out of each held show with an aired episode missing, by row.
         pairs: The TMDB ids its rows hold beside a TVDB id.
+        untied: The rows with a TVDB id and no TMDB one: their kind, TVDB id, names and year.
         film_bytes: What a film usually weighs, ``None`` when nothing tells.
         unread: The library could not be read whole.
     """
@@ -115,6 +116,7 @@ class _Library:
     untold: dict[tuple[str, str], list[int | None]]
     short: dict[int, tuple[int, int]]
     pairs: _Pairs
+    untied: list[tuple[str, int, set[str], int | None]]
     film_bytes: int | None
     unread: bool
 
@@ -228,6 +230,7 @@ class Marker:
         untold: dict[tuple[str, str], list[int | None]] = {}
         short: dict[int, tuple[int, int]] = {}
         pairs: _Pairs = {}
+        untied: list[tuple[str, int, set[str], int | None]] = []
         film_bytes = None
         try:
             with open_reader(self._index) as reader:
@@ -238,7 +241,10 @@ class Marker:
                     if isinstance(tmdb_id, int):
                         by_tmdb.setdefault((row.kind, tmdb_id), row)
                         continue
-                    for name in {_name(one) for one in (row.title, row.original_title) if one} - {""}:
+                    names = {_name(one) for one in (row.title, row.original_title) if one} - {""}
+                    if isinstance(tvdb_id, int):
+                        untied.append((row.kind, tvdb_id, names, row.year))
+                    for name in names:
                         untold.setdefault((row.kind, name), []).append(row.year)
                 listed = [by_tmdb[key] for one in titles if (key := one.key) in by_tmdb and one.kind == "show"]
                 if listed:
@@ -253,7 +259,7 @@ class Marker:
             unread = True
         if film_bytes is not None and self._max_film_bytes is not None:
             film_bytes = min(film_bytes, int(self._max_film_bytes))
-        return _Library(live, by_tmdb, untold, short, pairs, film_bytes, unread)
+        return _Library(live, by_tmdb, untold, short, pairs, untied, film_bytes, unread)
 
     def _asked_by(self, actor: Actor, store: AcquireStore, row: FollowedSeries, read: dict[int, bool]) -> bool:
         """Whether the account is one of a follow's requesters, asked of the store once.
@@ -311,6 +317,9 @@ def _joined(
         if ref is not None and ref.tvdb_id is not None and ref.tmdb_id is not None:
             pairs.setdefault((kind, ref.tvdb_id), set()).add(ref.tmdb_id)
     listed = {title.key: title for title in titles}
+    # The listed titles a store holds a TVDB id for: none of them is the title of a TVDB id no store pairs.
+    paired = {(kind, tmdb_id) for (kind, _), ids in pairs.items() for tmdb_id in ids}
+    unpaired = {key: title for key, title in listed.items() if key not in paired}
     joined: dict[tuple[FollowKind, int], list[FollowedSeries]] = {}
     for row in alone.values():
         assert row.media_ref.tvdb_id is not None  # chosen for it
@@ -321,7 +330,7 @@ def _joined(
             if len(known) == 1 and key in listed:
                 joined.setdefault(key, []).append(row)
             continue
-        found = _only_namesake(store, row, rows, listed)
+        found = _only_namesake(store, row, rows, library.untied, unpaired)
         if found is not None:
             joined.setdefault(found, []).append(row)
     return joined
@@ -331,6 +340,7 @@ def _only_namesake(
     store: AcquireStore,
     row: FollowedSeries,
     rows: Sequence[FollowedSeries],
+    untied: Sequence[tuple[str, int, set[str], int | None]],
     listed: dict[tuple[FollowKind, int], ProviderTitle],
 ) -> tuple[FollowKind, int] | None:
     """Find the one title of a follow's name, year and kind, where nothing else fits on either side.
@@ -339,7 +349,8 @@ def _only_namesake(
         store: The open store.
         row: A follow known by a TVDB id alone.
         rows: Every follow row.
-        listed: The titles of the list.
+        untied: The held rows with a TVDB id and no TMDB one.
+        listed: The titles of the list no store holds a TVDB id for.
 
     Returns:
         The title's key; ``None`` when the year or the name is not stated, none fits, or two do.
@@ -354,11 +365,20 @@ def _only_namesake(
         for key, title in listed.items()
         if title.kind == row.kind
         and title.year == stated.year
-        # A TVDB id of its own that is not the follow's says they are two.
-        and title.tvdb_id is None
         and not names.isdisjoint({_name(title.title), _name(title.original_title)})
     ]
     if len(fits) != 1:
+        return None
+    title = listed[fits[0]]
+    either = names | ({_name(title.title), _name(title.original_title)} - {""})
+    # A held one of that name and year under another TVDB id fits the listed title as well as the follow does.
+    if any(
+        kind == row.kind
+        and tvdb_id != row.media_ref.tvdb_id
+        and year in (None, stated.year)
+        and not either.isdisjoint(held)
+        for kind, tvdb_id, held, year in untied
+    ):
         return None
     namesakes: Counter[str] = Counter()
     for other in rows:
