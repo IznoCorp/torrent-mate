@@ -9,7 +9,9 @@ import i18next from "../../i18n";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { connectionNotice } from "../../ui/variants";
+import { rendererFor } from "../../ui/panel/contract";
 import { PlaybackPage } from "./page";
+import "./remote-panels";
 import { PlayingTab } from "./now-tab";
 import { latestQuery, playbacksQuery } from "./queries";
 import { remoteDevicesQuery, remoteQuery, resumeQuery, type Devices } from "./remote-queries";
@@ -211,6 +213,37 @@ describe("the head of the remote", () => {
     expect(head()).toContain("data-playback-sheet=");
     ui.rights = ["playback.command"];
     expect(head()).not.toMatch(/data-playback-sheet=|aria-label=/);
+  });
+});
+
+describe("the sheet offered by the remote", () => {
+  const QUEUE: Remote["queue"] = {
+    editable: false, stopAfter: false, items: [{ item: "q1", played: EPISODE }, { item: "q2", played: { ...EPISODE, episode: 6 } }],
+  } as Remote["queue"];
+  const block = (view: string, argument = "") => drawn(
+    rendererFor("remote")!({ type: "remote", view, deviceId: 1, argument } as never) as ReactElement,
+    [...read(ON, remote({ queue: QUEUE })),
+      [mediaSheetQuery("tvdb", "990101", "show").queryKey, { episodes: { 2: [{ number: 6, title: "Deux" }] } }]]);
+
+  it.each([["more", ""], ["queue", "q2"], ["episode", "2.6"]])("stands in the panel « %s » for an account that reads sheets alone", (view, argument) => {
+    ui.rights = ["playback.command", "library.read"];
+    expect(block(view, argument)).toContain('data-part="remote/see"');
+    ui.rights = ["playback.command"];
+    expect(block(view, argument)).not.toContain('data-part="remote/see"');
+  });
+
+  it("stands under the recent titles for an account that reads sheets alone", () => {
+    const recent = [{ provider: "tvdb", id: "990101", kind: "show", title: "Les Veilleurs de brume" }];
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "tm.remote.recent" ? JSON.stringify(recent) : null });
+    resetRemoteSession();
+    const idle = () => drawn(createElement(RemoteView, { device: { ...LIVING, playing: undefined }, layout: "screen" }),
+      read(ON, remote({ now: undefined, played: undefined })));
+    ui.rights = ["playback.command", "library.read"];
+    expect(idle()).toContain('data-playback-sheet="show:tvdb:990101"');
+    ui.rights = ["playback.command"];
+    expect(idle()).toContain('data-part="remote/recent"');
+    expect(idle()).not.toContain("data-playback-sheet");
+    vi.unstubAllGlobals();
   });
 });
 
