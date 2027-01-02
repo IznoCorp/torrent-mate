@@ -75,6 +75,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
   const theirs = followedByOthersOnly(followActions?.all() ?? [], suggestion);
   return {
     title: suggestion.title,
+    poster: { t: suggestion.title, k: suggestion.kind, source: suggestion.poster },
     // NO RATING CAME, NONE IS SAID (row 940).
     meta: suggestion.rating === null
       ? factsLine(suggestion)

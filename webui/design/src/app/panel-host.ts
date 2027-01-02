@@ -26,6 +26,7 @@ import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
 import { panelLeft, panelOpened } from "../lib/panel-opening";
 import { installDockedDetail } from "./docked-detail";
+import { askNeeds } from "./ask-needs";
 import { registerLayer, unwindLayer } from "./layers";
 import { followStaleReads, standAgain } from "./panel-stale-read";
 import { askPanel, interfaceMoved, lastAsk, stillAsked, watchLandings } from "./panel-moves";
@@ -262,9 +263,7 @@ function producePanel(kind: string, subject = ""): Promise<void> | undefined {
   const silent = redrawing;
   /* AND IT IS HANDED BACK: the verb tapped holds its control until the panel opens (`lib/verbs.ts`), so the tap is
      seen taken while its read is out. */
-  return Promise.all(
-    needsFor(kind, subject).filter((required) => mayRead(required, heldRights)).map((required) => queryClient.prefetchQuery(required)),
-  ).then(() => {
+  return askNeeds(queryClient, needsFor(kind, subject)).then(() => {
     /* THE INTERFACE MOVED WHILE THE READ WAS OUT — a landing, a close, a newer
        ask — so what was asked for is no longer what is shown (`panel-moves.ts`). */
     if (!stillAsked(asked)) return;

@@ -83,9 +83,10 @@ export function followedNote(follow: Follow, rights: Rights): string | undefined
  *
  * @param follow The follow.
  * @param scheduled The scheduler's next fire, null where none is scheduled, undefined where it is unread.
+ * @param found Whether a release of it waits to be taken: its panel says so, with its own next search.
  * @returns The sentences, in the order the row says them.
  */
-export function followReasons(follow: Follow, scheduled: string | null | undefined): string[] {
+export function followReasons(follow: Follow, scheduled: string | null | undefined, found = false): string[] {
   const t = i18next.t.bind(i18next);
   // ANOTHER FILM CAME FOR IT: nothing else is said, since it is no longer searched.
   if (follow.answeredBy !== undefined) return [t("screens.acquisition.answeredBy", { other: follow.answeredBy })];
@@ -102,6 +103,7 @@ export function followReasons(follow: Follow, scheduled: string | null | undefin
     ...(asks !== null ? [asks]
       // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
       : awaited ? [nextSearchSentence(follow, scheduled)]
-        : follow.status === "pending" ? [outcomeSentence(follow, t), nextSearchSentence(follow, scheduled)] : []),
+        // « CHERCHÉ, RIEN TROUVÉ » IS NEVER SAID OVER A RELEASE FOUND. // french-ok: the UI's words
+        : follow.status === "pending" && !found ? [outcomeSentence(follow, t), nextSearchSentence(follow, scheduled)] : []),
   ].filter((text): text is string => Boolean(text));
 }

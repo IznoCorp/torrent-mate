@@ -75,6 +75,10 @@ describe("a suggestion with no rating (row 940)", () => {
     expect(slide(rated(null))).not.toContain("null");
   });
 
+  it("starts a rating that stands alone where the lines above it start", () => {
+    expect(cardRating()).toContain("first:ml-0");
+  });
+
   it("draws a rating that came, on each of the three", async () => {
     await i18next.changeLanguage("fr");
 

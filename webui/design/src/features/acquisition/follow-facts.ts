@@ -108,6 +108,8 @@ export type FollowFacts = {
    * or null.
    */
   stage: string | null;
+  /** Whether that rung stopped: its chip then wears the tone its card's does, never that of a step which runs. */
+  stageStopped?: boolean;
   /**
    * Why the triage leaves its complete download alone (`kept_for_seeding`, `not_own`), or null: the panel says the
    * card's own sentence of it and offers no identification.
@@ -494,6 +496,15 @@ function standingOf(card: Pick<QueueCard, "ladder"> & Partial<QueueCard>): strin
   return rungStanding(rung);
 }
 
+/** Whether a card stands on a step that stopped. What holds it, or a search that found nothing, is no failure. */
+function stoppedOn(card: QueueCard): boolean {
+  const ladder = card.ladder ?? [];
+  if (ladder.length === 0 || card.closure != null || card.foundNothing || triageWait(card) !== null || heldUp(card) !== null) return false;
+  const rung = ladder[currentRung(ladder)];
+  // A MATCH TO CONFIRM ASKS HIM, and is drawn as what waits.
+  return rung.state === "blocked" && rung.reason !== "plex_match";
+}
+
 /** Whether a card's ladder has not passed its last rung. */
 const isInFlight = (card: Pick<QueueCard, "ladder"> | undefined): boolean => {
   const ladder = card?.ladder;
@@ -705,6 +716,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       : !isFollowed && inFlight
       ? nothingFound && !several && standing !== null ? plexChip(todo?.plexMatch, standing) : standing
       : null,
+    stageStopped: !isFollowed && sharedBy(standingCards, stoppedOn) === true,
     triageWait: triageReason,
     heldUp: heldReason,
     toTake,

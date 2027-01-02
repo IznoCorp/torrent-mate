@@ -79,6 +79,14 @@ describe("the follow sheet's next search", () => {
     expect(words).toContain(i18next.t("panels.follow.foundNextPassAt", { at: "9\u00a0h\u00a045" }));
     expect(words).not.toContain("15\u00a0h\u00a020");
   });
+
+  it("never says that nothing was found over a release found", () => {
+    Object.assign((facts.value as FollowFacts).follow, { searches: 18 });
+    const words = sheetWords({ cadence: "20 3,15 * * *", nextSearch: null, runState: null });
+    expect(words).toContain(i18next.t("panels.follow.foundNoNextPass"));
+    expect(words).not.toContain(i18next.t("surfaces.card.searchVerdictBare"));
+    expect(words).not.toContain(i18next.t("screens.acquisition.nextSearchNone"));
+  });
 });
 
 describe("the follow sheet while its follow is searched", () => {

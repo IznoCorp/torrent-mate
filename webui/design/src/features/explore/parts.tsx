@@ -65,7 +65,7 @@ export function Head({ name, line, picture, shape, children }: {
 }): ReactElement {
   return (
     <div className="flex items-center gap-5 @min-[900px]/port:block" data-part="explore/head">
-      <span className={exploreFace({ shape })} aria-hidden="true">
+      <span className={exploreFace({ shape, logo: shape === "studio" && Boolean(picture) })} aria-hidden="true">
         {picture ? <PosterArtwork artwork={{ source: picture, icon: "", label: initials(name) }} /> : initials(name)}
       </span>
       <div className="min-w-0 flex-1 @min-[900px]/port:mt-6">

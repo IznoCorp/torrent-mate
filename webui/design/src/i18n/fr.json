@@ -678,8 +678,8 @@
       "unknownTitle": "Titre inconnu",
       "unknownEpisode": "Épisode sans titre",
       "gone": "Ce titre n'est plus dans la médiathèque.",
-      "film": "film",
-      "filmYear": "{{year}} · film",
+      "film": "Film",
+      "filmYear": "{{year}} · Film",
       "onDevice": "{{device}}, en local",
       "direct": "Envoyé tel quel",
       "converted": "Converti",
@@ -2679,8 +2679,8 @@
       "modeList": "Liste",
       "modeGroup": "Groupé",
       "modeGrid": "Grille",
-      "movie": "film",
-      "series": "série",
+      "movie": "Film",
+      "series": "Série",
       "seriesOngoing": "en cours",
       "seriesEnded": "terminée",
       "noConformRelease": "Aucune release conforme au profil.",
@@ -3121,7 +3121,12 @@
         },
         "notices": {
           "heading": "Avis",
-          "holds": "Cette liste garde les connexions par Plex à votre compte et, si vous voyez Système, les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue. Elle garde aussi le remplacement d'un téléchargement arrêté, pour les titres que vous suivez. Une connexion par mot de passe n'y laisse pas d'avis, et les autres notifications d'acquisitions et de trackers n'y sont pas listées : leurs écrans les gardent.",
+          "holds": {
+            "signIns": "Cette liste garde les connexions par Plex à votre compte. Une connexion par mot de passe n'y laisse pas d'avis.",
+            "machine": "Elle garde les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue.",
+            "replaced": "Elle garde le remplacement d'un téléchargement arrêté, pour les titres que vous suivez.",
+            "elsewhere": "Les autres notifications n'y sont pas listées : leurs écrans les gardent."
+          },
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
@@ -3147,7 +3152,7 @@
       "role": "Rôle",
       "roleSub": "un seul par compte ; ses droits sont les vôtres",
       "can": "Ce que ce compte peut faire",
-      "held": "détenu",
+      "held": "autorisé",
       "noRight": "Aucun droit : ce rôle n'ouvre rien ici.",
       "language": {
         "heading": "Langue",
@@ -3982,8 +3987,8 @@
       "roleHolds_one": "Ce rôle détient {{count}} droit : {{rights}}.",
       "roleHolds_other": "Ce rôle détient {{count}} droits : {{rights}}.",
       "roleHoldsNothing": "Ce rôle ne détient aucun droit.",
-      "rightHeld": "détenu",
-      "rightNotHeld": "non détenu",
+      "rightHeld": "autorisé",
+      "rightNotHeld": "non autorisé",
       "makeAdmin": {
         "heading": "Donner le rôle Admin à {{name}} ?",
         "body": "Le rôle Admin contourne tous les droits, présents et à venir : comptes et mots de passe, configuration, pipeline, trackers, suppression de médias.",
@@ -6470,6 +6475,11 @@
       },
       "accounts": {
         "manage": "Par défaut, seul le rôle Admin le détient."
+      },
+      "playback": {
+        "view": "Par défaut, seul le rôle Admin le détient.",
+        "command": "Par défaut : Admin et Membre.",
+        "stop": "Par défaut, seul le rôle Admin le détient."
       }
     },
     "ceilingEvery": "Cette instance est en lecture seule : aucune écriture n'y est permise, pour aucun compte.",
