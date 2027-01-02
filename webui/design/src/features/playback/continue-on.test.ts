@@ -9,6 +9,11 @@ import { remoteState, resetRemoteSession } from "./remote-session";
 
 const gone = vi.hoisted(() => ({ to: [] as unknown[] }));
 vi.mock("../../lib/navigate", () => ({ go: (where: unknown) => { gone.to.push(where); } }));
+const page = vi.hoisted(() => ({ shown: [] as { message: string; standing?: boolean }[], hidden: 0 }));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: { show: (said: { message: string }) => { page.shown.push(said); }, hide: () => { page.hidden += 1; } },
+  panel: undefined, screens: undefined,
+}));
 
 const TARGET = { id: 2, name: "Télé de la chambre", kind: "television" as const };
 const SOURCE: Source = { deviceId: 1, name: "Télé du salon", title: "Heat", expects: "q1" };
@@ -24,6 +29,8 @@ beforeEach(async () => {
   vi.useFakeTimers();
   sent = [];
   gone.to = [];
+  page.shown = [];
+  page.hidden = 0;
   vi.stubGlobal("location", { pathname: "/playback/1" });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     sent.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : {} });
@@ -47,6 +54,13 @@ describe("continue on another player", () => {
     expect(remoteState().deviceId).toBe(2);
     expect(gone.to).toEqual([{ to: "/playback/$deviceId", params: { deviceId: "2" }, replace: true }]);
     expect(remoteState().message?.text).toBe("La lecture continue sur Télé de la chambre.");
+  });
+
+  it("takes the page's « starting » off once the playback has moved", async () => {
+    answer = answered("moved");
+    await continueOn(TARGET, { ...SOURCE, expects: undefined, playId: "play-1" }, null);
+    expect(page.shown).toEqual([{ message: "Lancement sur Télé de la chambre…", standing: true }]);
+    expect(page.hidden).toBe(1);
   });
 
   it("says that both play when the first one could not be stopped", async () => {

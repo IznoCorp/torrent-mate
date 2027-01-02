@@ -9,7 +9,7 @@ import { useRights } from "../../lib/account";
 import { isRequestFailure, send, sharedQueryClient } from "../../lib/query-client";
 import { PLAYBACK_NOW_KEY, REMOTE_KEY } from "../../lib/query-keys";
 import { readCondition } from "../../lib/relay-condition";
-import { panel } from "../../lib/shell-doors";
+import { panel, toast } from "../../lib/shell-doors";
 import { writeUiState } from "../../lib/store-access";
 import { actionButton } from "../../ui/variants";
 import { chooseDevice, tell } from "./remote-session";
@@ -104,7 +104,9 @@ export async function continueOn(
   if (moving) return;
   moving = true;
   const names = { device: target.name, from: source.name };
-  voice(say("moving", names), {}, MOVING_MS);
+  // A PAGE'S MESSAGE HAS NO LIFE OF ITS OWN CHOOSING: it stands until the outcome takes its place.
+  if (source.playId) toast?.show({ message: say("moving", names), standing: true });
+  else tell(say("moving", names), {}, MOVING_MS);
   try {
     const answer = await send<{ outcome: "moved" | "both" }>("POST", `${REMOTE_KEY[0]}/${target.id}/continue`, {
       fromDevice: source.deviceId,
@@ -120,6 +122,7 @@ export async function continueOn(
       chooseDevice(target.id);
       if (path === "/playback") writeUiState({ playChosen: undefined });
     }
+    if (source.playId) toast?.hide();
     const both = typeof answer === "object" && answer.outcome === "both";
     tell(say(both ? "both" : "moved", names), both ? { tone: "warn" } : {}, both ? SAID_MS : undefined);
   } catch (failure) {
