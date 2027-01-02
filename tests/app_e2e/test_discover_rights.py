@@ -300,16 +300,17 @@ def _close_panel(page: Page) -> None:
 def test_an_account_without_the_viewings_right_is_never_told_they_are_kept(
     accounts: _Accounts, width: int, height: int
 ) -> None:
-    """Its own viewing still brings its card: the card names the title it is close to, and no viewing."""
+    """Its own viewing still brings its card, which says it was chosen and not from what."""
     page, _ = accounts.page("member", "/discover", width=width, height=height)
-    assert f"Close to {_WATCHED}." in _card_of(page, _FROM_VIEWING)
+    card = _card_of(page, _FROM_VIEWING)
+    assert "You might like it." in card and _WATCHED not in card
     _keep(page, f"discover-member-{width}")
     assert "watched" not in _open_panel(page, _FROM_VIEWING).lower()
     _close_panel(page)
 
     page.locator("[data-discover-header]").click()
     shown = page.locator("#sheet:is([data-open], [data-docked])")
-    shown.get_by_text("what the library holds", exact=False).wait_for()
+    shown.get_by_text("chosen for you", exact=False).wait_for()
     assert "watched" not in shown.inner_text().lower()
     _close_panel(page)
 

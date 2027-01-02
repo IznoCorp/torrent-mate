@@ -6623,8 +6623,6 @@
       "on_plex_watchlist": {
         "unnamed": "You put it aside on Plex."
       },
-      "similar_to_mine": {"named": "Close to {{titles}}.", "unnamed": "Chosen for you."},
-      "similar_to_mine": {"named": "Close to {{titles}}.", "unnamed": "Chosen for you."},
       "similar_to_viewed": {
         "named": "Because you watched {{titles}}.",
         "unnamed": "Close to what you watched.",
