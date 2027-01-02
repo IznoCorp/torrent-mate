@@ -458,7 +458,8 @@ class RunHistoryReader:
         # The count joins the page, so a page past the end still answers the total.
         rows = self._conn.execute(
             # THE ROWS ARE CHOSEN FROM THE INDEX ALONE: each holds kilobytes, and a year writes tens of thousands.
-            f"WITH listed AS MATERIALIZED (SELECT id AS listed_id, {at} AS listed_at FROM pipeline_run WHERE (? IS NULL OR kind = ?)"  # noqa: S608 — fixed column names
+            f"WITH listed AS MATERIALIZED (SELECT id AS listed_id, {at} AS listed_at FROM pipeline_run"  # noqa: S608 — fixed column names
+            f" WHERE (? IS NULL OR kind = ?)"
             f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({marks}) AND id NOT IN ({latest})))"
             f" SELECT counted.total, {_RUN_COLUMNS} FROM (SELECT COUNT(*) AS total FROM listed) counted"
             f" LEFT JOIN (SELECT * FROM listed ORDER BY listed_at {way}, listed_id {way} LIMIT ? OFFSET ?) page ON 1"
