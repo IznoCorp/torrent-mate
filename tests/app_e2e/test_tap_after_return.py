@@ -203,13 +203,15 @@ def test_a_control_takes_a_tap_the_moment_it_looks_ready(
 ) -> None:
     """Given back by a fast answer, it looked active and dropped the tap, whatever held it."""
     page = signed_in_page
+    if end == "/roles":
+        # HELD BEFORE THE PAGE OPENS: set amid its reads, the refusal let the creation reach the server.
+        page.route(
+            "**/api/v1/roles", lambda one: one.fulfill(status=503) if one.request.method == "POST" else one.continue_()
+        )
     page.goto(app_server.origin + path)
     button = page.locator(control).first
     button.wait_for()
     if end == "/roles":
-        page.route(
-            "**/api/v1/roles", lambda one: one.fulfill(status=503) if one.request.method == "POST" else one.continue_()
-        )
         page.locator('[data-part="role-create/name"]').fill("Neighbour")
     button.evaluate("(one) => one.scrollIntoView({ block: 'center', behavior: 'instant' })")
     page.wait_for_timeout(_AT_REST_MS)
