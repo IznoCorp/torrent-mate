@@ -263,8 +263,8 @@ of his replaced, is not here.
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
   `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
   2026-12-28, found by hand on the preprod's data and fixed since (torrent-mate#1625,
-  torrent-mate#1636). Nothing schedules them. Both found no anomaly on dev on
-  2027-01-02; missing: one run of both on the preprod, now that he fills it.
+  torrent-mate#1636). Nothing schedules them; both were run on the preprod at each delivery of the
+  night of 2027-01-02, with no anomaly.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
   screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
   the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the

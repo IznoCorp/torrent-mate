@@ -3453,7 +3453,7 @@ def test_a_restore_the_store_cannot_record_still_takes_the_grab_records_back(
     def locked(*args: object, **kwargs: object) -> None:
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(store.tunnels, "undo_reclassification", locked)
+    monkeypatch.setattr(media, "_back_as_before", locked)
     with pytest.raises(sqlite3.OperationalError):
         media.restore(_ADMIN, moved.media_id)
 

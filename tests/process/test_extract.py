@@ -18,7 +18,9 @@ the episode and the real video was never extracted.
 from __future__ import annotations
 
 import shutil
+import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -46,6 +48,29 @@ def _write(path: Path, data: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
+
+
+#: Unpacks a staging in a process of its own, killed just before its Nth change of a file under it.
+_KILLED_BEFORE = """
+import os, signal, sys
+from pathlib import Path
+from personalscraper.process.extract import extract_release_archives
+from tests._destruction_journal import RecordingJournal
+
+staging, at, met = sys.argv[1], int(sys.argv[2]), 0
+changes = {"os.rename", "os.remove", "os.rmdir", "os.mkdir", "shutil.rmtree", "subprocess.Popen"}
+
+def hook(event, args):
+    global met
+    written = event == "open" and isinstance(args[2], int) and args[2] & (os.O_WRONLY | os.O_RDWR)
+    if (event in changes or written) and staging in f"{args[0]} {args[1:2]}":
+        met += 1
+        if met == at:
+            os.kill(os.getpid(), signal.SIGKILL)
+
+sys.addaudithook(hook)
+extract_release_archives(Path(staging), dry_run=False, journal=RecordingJournal())
+"""
 
 
 def _make_rar(
@@ -412,6 +437,33 @@ class TestExtractGoldenFixture:
     installed), so the happy success path is asserted even without the `rar`
     creator binary.
     """
+
+    def test_a_process_killed_anywhere_while_it_unpacks_loses_nothing(self, tmp_path: Path) -> None:
+        """A real SIGKILL before each change of a file, then the next pass: the film is out whole, nothing is left."""
+        first = tmp_path / "first" / "Movie (2020)"
+        first.mkdir(parents=True)
+        shutil.copy(_GOLDEN_RAR, first / "golden_single.rar")
+        extract_release_archives(tmp_path / "first", dry_run=False, journal=RecordingJournal())
+        payload = (first / "movie.2020.mkv").read_bytes()
+
+        at, ended = 0, -signal.SIGKILL
+        while ended == -signal.SIGKILL:
+            at += 1
+            staged = tmp_path / f"stopped-{at}"
+            film = staged / "Movie (2020)" / "movie.2020.mkv"
+            film.parent.mkdir(parents=True)
+            shutil.copy(_GOLDEN_RAR, film.parent / "golden_single.rar")
+            (film.parent / "golden_single.sfv").write_text("")
+            ended = subprocess.run([sys.executable, "-c", _KILLED_BEFORE, str(staged), str(at)], check=False).returncode
+            # Nothing under the film's own name but the film, and its archive goes only once it is out.
+            assert not film.exists() or film.read_bytes() == payload, at
+            assert film.exists() or (film.parent / "golden_single.rar").exists(), at
+
+            extract_release_archives(staged, dry_run=False, journal=RecordingJournal())
+
+            assert film.read_bytes() == payload, at
+            assert not [one.name for one in film.parent.iterdir() if one.suffix == ".rar" or one.is_dir()], at
+        assert (ended, at > 4) == (0, True)
 
     def test_golden_single_volume_extracts_and_removes_archive(self, tmp_path: Path) -> None:
         """The committed golden RAR extracts its video and the archive is removed."""

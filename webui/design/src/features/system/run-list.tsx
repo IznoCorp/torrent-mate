@@ -37,6 +37,7 @@ type RunSummary = components["schemas"]["RunSummary"];
 const MINUTE = 60;
 /** Seconds in an hour: from there on, a duration is said in minutes alone. */
 const HOUR = 60 * MINUTE;
+const HOUR_MINUTES = HOUR / MINUTE;
 
 /** The step whose success count is what a passage RANGED. */
 const DISPATCH = "dispatch";
@@ -85,11 +86,11 @@ export function momentItRan(run: Dated): string {
  * @returns The duration in words, or an empty string.
  */
 export function durationInWords(seconds: number | null | undefined,
-                         say: (key: string, options?: { count: number; seconds?: string }) => string): string {
+                         say: (key: string, options?: { count?: number; hours?: number; minutes?: string; seconds?: string }) => string): string {
   if (seconds === null || seconds === undefined) return "";
   const total = Math.round(seconds);
   if (total < MINUTE) return say("screens.system.runSeconds", { count: total });
-  if (total >= HOUR) return say("screens.system.runMinutes", { count: Math.round(seconds / MINUTE) });
+  if (total >= HOUR) return say("screens.system.runHoursMinutes", hoursAndMinutes(Math.round(seconds / MINUTE)));
   // UNDER AN HOUR THE SECONDS ARE SAID. Rounded to the minute, 104 s read
   // « 2 min » and 439 s « 7 min »: a passage's length is what the row reports,
   // and a figure a minute off is not that length.
@@ -100,27 +101,38 @@ export function durationInWords(seconds: number | null | undefined,
 }
 
 /**
+ * A count of minutes past the hour, as its sentence takes it.
+ *
+ * @param count The minutes.
+ * @returns Its hours, and the minutes left in two figures.
+ */
+function hoursAndMinutes(count: number): { hours: number; minutes: string } {
+  return { hours: Math.floor(count / HOUR_MINUTES), minutes: String(count % HOUR_MINUTES).padStart(2, "0") };
+}
+
+/**
  * How long a passage still going has been going, as its row says it.
  *
  * THE RUNNING ROW HAD NOTHING ON ITS SECOND LINE (B-538): its duration is null
  * until it ends, so it read one text line shorter than the same row once ended.
  * It says the time elapsed instead, in the words the rungs use for a step under
  * way — « en cours » — counted in whole minutes, and in words under the first
- * one: « 0 min » would read as a passage that has not begun.
+ * one: « 0 min » would read as a passage that has not begun. Past the hour it is
+ * said in hours and minutes: « 457 min » is a sum the reader was left to do.
  *
  * @param startedAt When the run started, as the history answers it.
  * @param say The translator.
  * @param now The instant it is read at, in milliseconds.
  * @returns The elapsed time in words, or an empty string when the start does not parse.
  */
-function runningSince(startedAt: string, say: (key: string, options?: { count: number }) => string,
+function runningSince(startedAt: string, say: (key: string, options?: { count?: number; hours?: number; minutes?: string }) => string,
                       now: number): string {
   const started = Date.parse(startedAt);
   if (Number.isNaN(started)) return "";
   const count = Math.floor(Math.max(0, now - started) / 1000 / MINUTE);
-  return count === 0
-    ? say("screens.system.runRunningJustNow")
-    : say("screens.system.runRunningSince", { count });
+  if (count === 0) return say("screens.system.runRunningJustNow");
+  if (count < HOUR_MINUTES) return say("screens.system.runRunningSince", { count });
+  return say("screens.system.runRunningSinceHours", hoursAndMinutes(count));
 }
 
 /**
@@ -132,7 +144,7 @@ function runningSince(startedAt: string, say: (key: string, options?: { count: n
  * @returns The composite line.
  */
 export function whatItDid(run: RunSummary,
-                   say: (key: string, options?: { count?: number; step?: string; defaultValue?: string }) => string,
+                   say: (key: string, options?: { count?: number; hours?: number; minutes?: string; step?: string; defaultValue?: string }) => string,
                    now: number = Date.now()): string {
   const steps = run.steps ?? [];
   const duration = run.outcome === "running"

@@ -64,7 +64,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "acts.what.correct_identity",
   // « Film » is the word in both, and a length of time is figures and unit symbols.
   "screens.playback.film", "screens.playback.filmYear", "screens.playback.filter.kind",
-  "screens.playback.duration.m", "screens.playback.duration.h",
+  "screens.playback.duration.m", "screens.playback.duration.h", "screens.system.runHoursMinutes",
   // The French feminine of « inactif » is spelled as the English word.
   "states.inactive_feminine",
   // A count of phases and a pull request's number read the same in both languages.

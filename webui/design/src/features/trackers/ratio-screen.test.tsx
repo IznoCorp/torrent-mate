@@ -360,6 +360,13 @@ describe("what the replay of wave 9 found on the page", () => {
     expect(drawn()).not.toContain(words("noCandidates"));
   });
 
+  it("says a search stopped in the middle as such, never that nothing was taken", () => {
+    withLast({ stoppedReason: "interrupted", candidates: [] });
+    const html = drawn();
+    expect(html).toContain(words("interrupted"));
+    expect(html).not.toContain(words("reason.interrupted"));
+  });
+
   it("shows the torrents it keeps before the releases it saw", () => {
     const html = drawn();
     expect(html.indexOf('data-part="rwk/torrents"')).toBeGreaterThan(-1);
