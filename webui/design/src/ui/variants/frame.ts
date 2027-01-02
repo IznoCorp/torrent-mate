@@ -112,7 +112,7 @@ export const tabBar = cva(
 /* `px-0`: a button arrives with the browser's inline padding, which cut a label at 320 px. */
 export const tabBarButton = cva(
   "flex min-h-[44px] min-w-0 flex-1 basis-0 flex-col items-center justify-center px-0 "
-    + "gap-2 py-4 text-3 [border:0] bg-transparent text-muted-foreground "
+    + "gap-2 py-4 [font-size:min(calc(12*var(--text-unit-held)),4vw)] [border:0] bg-transparent text-muted-foreground "
     + "transition-[color] duration-150 ease-standard",
   {
     variants: { current: { true: "text-primary-text", false: "" } },
@@ -264,7 +264,7 @@ export const messageClose = cva(
    the nineteen a formatter could have hidden from the inventory command. Its
    five declarations are here, and the control is a real child. */
 export const messageUndo = cva(
-  "[border:0] bg-transparent text-primary font-bold pt-0 pr-0 pb-0 pl-[10px]",
+  "[border:0] bg-transparent text-primary-text font-bold pt-0 pr-0 pb-0 pl-[10px]",
 );
 
 /* ── The drawer ──────────────────────────────────────────────────────
@@ -517,7 +517,7 @@ export const dialogManifest = cva(
 );
 
 export const dialogFold = cva(
-  "w-full min-h-[44px] py-2 px-0 bg-transparent border-0 text-left text-3 font-semibold text-primary",
+  "w-full min-h-[44px] py-2 px-0 bg-transparent border-0 text-left text-3 font-semibold text-primary-text",
 );
 
 export const dialogManifestEntry = cva(
@@ -532,7 +532,7 @@ export const dialogWarning = cva(
   "warnbox "
     + "[border:1px_solid_color-mix(in_oklab,var(--color-warning)_45%,transparent)] "
     + "[background:color-mix(in_oklab,var(--color-warning)_8%,transparent)] "
-    + "rounded-2 py-4 px-5 text-3 leading-[1.45] mb-5 [&_b]:text-warning",
+    + "rounded-2 py-4 px-5 text-3 leading-[1.45] mb-5 [&_b]:text-warning-text",
 );
 
 export const dialogActions = cva("dlgacts flex flex-col gap-3");

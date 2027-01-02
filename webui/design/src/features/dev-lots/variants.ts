@@ -45,7 +45,7 @@ export const phaseTitle = cva("min-w-0 [overflow-wrap:anywhere]");
 export const phaseFacts = cva("flex flex-wrap items-center gap-3 text-2 text-muted-foreground");
 
 /** A pull request's link. */
-export const pullRequestLink = cva("text-2 font-semibold text-primary underline underline-offset-2");
+export const pullRequestLink = cva("text-2 font-semibold text-primary-text underline underline-offset-2");
 
 /** When the progress was generated, under the title. */
 export const lotsStamp = cva("text-2 text-muted-foreground m-0");

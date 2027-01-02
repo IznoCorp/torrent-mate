@@ -24,7 +24,7 @@ export const releaseTags = cva("rt flex flex-wrap gap-2 items-center");
 
 /** The score the ranking gave it. */
 export const releaseScore = cva(
-  "sc ml-auto text-2 font-bold text-primary whitespace-nowrap",
+  "sc ml-auto text-2 font-bold text-primary-text whitespace-nowrap",
 );
 
 /** One group of the quality profile. */

@@ -169,7 +169,7 @@ export const heroTitle = cva(
 export const heroMeta = cva("hm mt-3 mx-0 mb-0 text-3 text-muted-foreground leading-[1.55]");
 
 /** A note beside the facts, in the brand colour. */
-export const heroNote = cva("hn inline-flex items-center gap-2 mt-3 text-3 font-bold text-primary");
+export const heroNote = cva("hn inline-flex items-center gap-2 mt-3 text-3 font-bold text-primary-text");
 
 /**
  * The cast carousel.
@@ -406,7 +406,7 @@ export const episodeSet = cva("eps flex flex-wrap gap-2 mt-4");
  * base border and a branch border resolve by stylesheet order, not by intent.
  */
 export const episodeCell = cva(
-  "ep grid place-items-center w-[31px] h-[27px] rounded-2 " +
+  "ep grid place-items-center w-[calc(31*var(--text-unit))] h-[calc(27*var(--text-unit))] rounded-2 " +
     "[font-family:ui-monospace,SFMono-Regular,Menlo,monospace] text-2 font-semibold cursor-pointer",
   {
     variants: {
@@ -434,7 +434,8 @@ export const sheetHeadingPlace = cva("mb-3");
 export const sheetPanelPlace = cva("mb-5");
 
 /** The synopsis, as the sheet reads it. */
-export const synopsisText = cva("m-0 text-3 leading-[1.55] text-muted-foreground");
+/** What the medium tells. A READING WIDTH on a wide desktop: its column takes the page's room, a line of text does not. */
+export const synopsisText = cva("m-0 max-w-[var(--tm-column-w)] text-3 leading-[1.55] text-muted-foreground");
 
 /** Who rates, beside the rating: quieter than the figure. */
 export const ratingSource = cva("font-normal text-muted-foreground");

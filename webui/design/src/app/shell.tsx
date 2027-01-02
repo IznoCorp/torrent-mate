@@ -39,6 +39,7 @@ import "./panel-contributions";
 import "./frame-verbs";
 import { createStore } from "./store";
 import { installFocusManager } from "./focus";
+import { installFocusClear } from "./focus-clear";
 import { installKeys } from "./keys";
 import { installFocusSpacer } from "./focus-spacer";
 import { installMockNetwork } from "../mocks";
@@ -238,6 +239,7 @@ if (device) device.appendChild(mountNode);
 // very first drawer an operator opens is already covered. It asks nothing of
 // the engine: it watches the `data-open` attribute both worlds already emit.
 installFocusManager();
+installFocusClear();
 // The declared keys (DECIDED 6): `/` to the page's search, ↑/↓ through its rows.
 installKeys();
 // The caret in its field on the installed iPhone app: a focused field's scroller
