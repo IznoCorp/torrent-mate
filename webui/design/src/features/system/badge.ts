@@ -117,13 +117,12 @@ export function systemAttention(): Attention[] {
 export const systemBadge = (): number => systemAttention().length;
 
 /**
- * Observes the three answers `systemBadge` derives from, for as long as the
+ * Observes the answers `systemBadge` derives from, for as long as the
  * frame draws Système's row.
+ *
+ * @returns Whether one of them is on its way for the first time; one that failed, or waits for the network, is not.
  */
-export function useSystemBadgeReads(): void {
-  useLocks();
-  useServices();
-  useDependencies();
-  useDisks();
-  useIndexHealth();
+export function useSystemBadgeReads(): boolean {
+  return [useLocks(), useServices(), useDependencies(), useDisks(), useIndexHealth()]
+    .some((read) => read.isPending && read.fetchStatus === "fetching" && read.failureCount === 0);
 }

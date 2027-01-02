@@ -40,7 +40,7 @@ from personalscraper.app.trackers.media import (
     taken_instead,
     wanted_by_hash,
 )
-from personalscraper.app.trackers.one_reading import read_once
+from personalscraper.app.trackers.one_reading import journeys_once, read_once
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -302,6 +302,10 @@ class _TunnelsByHash(Protocol):
         """Return a torrent's tunnel, or ``None``."""
         ...
 
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Return the tunnel of each torrent of a list that has one."""
+        ...
+
     def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
         """Return the records in place that carry a tunnel."""
         ...
@@ -411,6 +415,7 @@ class DownloadsRead:
                 client_off = self._config.torrent.client_off()
                 return Downloads(client_available=False, downloads=(), cross_seed_quota=quota, client_off=client_off)
             store = read_once(store, [item.hash for item in client.entries])
+            journeys = journeys_once(self._tunnels, [item.hash for item in client.entries])
             deferrals = self._deferrals(client.entries)
             wanted = wanted_by_hash(store, [item.hash for item in client.entries])
             held = {item.hash.lower(): item for item in client.entries}
@@ -425,7 +430,7 @@ class DownloadsRead:
                     owed.setdefault(obligation.info_hash.lower(), []).append(obligation)
                 else:
                     released.add(obligation.info_hash.lower())
-            cross_seed = self._pairs.read(self._switches(), store, client.entries)
+            cross_seed = self._pairs.read(self._switches(), store, client.entries, journeys)
             marks = _publication_marks(store)
             # An entry the cross-seed read leaves out for its tag alone (no pair names it), which an acquisition
             # grabbed itself: a download kept for seeding (``seed mark``), never a cross-seed (row 866).
@@ -444,6 +449,7 @@ class DownloadsRead:
             rows = tuple(
                 self._download(
                     store,
+                    journeys,
                     item,
                     source,
                     wanted.get(source.hash.lower()),
@@ -484,6 +490,7 @@ class DownloadsRead:
     def _download(
         self,
         store: AcquireStore,
+        journeys: _TunnelsByHash,
         item: TorrentItem,
         source: TorrentItem,
         wanted: WantedItem | None,
@@ -503,6 +510,7 @@ class DownloadsRead:
 
         Args:
             store: The open store.
+            journeys: The journeys of the listed torrents.
             item: The client's entry.
             source: The entry whose medium it carries: itself, or a copy's origin.
             wanted: The acquisition that grabbed *source*, if any.
@@ -521,7 +529,7 @@ class DownloadsRead:
             The row.
         """
         info_hash = item.hash.lower()
-        medium = self._medium(store, source, wanted, corrected, filed, held_poster)
+        medium = self._medium(store, journeys, source, wanted, corrected, filed, held_poster)
         tracker = self._entry_tracker.of(item)
         obligations = owed.unreleased.get(info_hash, [])
         deadline_state, rules_tracker = self._deadline_state(
@@ -667,6 +675,7 @@ class DownloadsRead:
     def _medium(
         self,
         store: AcquireStore,
+        journeys: _TunnelsByHash,
         item: TorrentItem,
         wanted: WantedItem | None,
         corrected: CorrectedMedia,
@@ -677,6 +686,7 @@ class DownloadsRead:
 
         Args:
             store: The open store.
+            journeys: The journeys of the listed torrents.
             item: The client's entry.
             wanted: The acquisition that grabbed it, if any.
             corrected: The torrents whose folder holds another medium since.
@@ -686,7 +696,7 @@ class DownloadsRead:
         Returns:
             What is known of it.
         """
-        tunnel = self._tunnels.by_hash(item.hash.lower())
+        tunnel = journeys.by_hash(item.hash.lower())
         since = corrected.key_of(item.hash, tunnel)
         identified = (
             self._corrected.identified(store, wanted, tunnel) if self._corrected is not None and since is None else None

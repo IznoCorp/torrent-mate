@@ -31,20 +31,15 @@ class RemoteDevice:
     Attributes:
         device: It.
         state: ``ready`` when Plex lists it as controllable now, ``seen`` when it has been and is not now,
-            ``outdated`` when its application is too old to take commands.
         playing: What it plays.
         seen_at: When it was last heard of.
-        version: Its application's version, for ``outdated``.
-        required_version: The first version that takes commands, for ``outdated``.
         playing_state: Whether what it plays runs or stands still; ``None`` when it plays nothing.
     """
 
     device: Device
-    state: Literal["ready", "seen", "outdated"]
+    state: Literal["ready", "seen"]
     playing: Played | None
     seen_at: float
-    version: str | None = None
-    required_version: str | None = None
     playing_state: Literal["playing", "paused"] | None = None
 
 
@@ -180,7 +175,7 @@ class Remote:
 
     Attributes:
         device: It.
-        state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.
+        state: ``ready`` when listed and answering else ``silent``.
         played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: What it takes now.
@@ -191,12 +186,10 @@ class Remote:
         last_act: The last command taken.
         chapters: The chapters of what plays.
         markers: Its credits.
-        version: The application's version, for ``outdated``.
-        required_version: The first version that takes commands, for ``outdated``.
     """
 
     device: Device
-    state: Literal["ready", "silent", "outdated"]
+    state: Literal["ready", "silent"]
     played: Played | None
     now: NowPlaying | None
     controls: tuple[Verb, ...]
@@ -207,5 +200,3 @@ class Remote:
     last_act: LastAct | None
     chapters: tuple[Chapter, ...] = ()
     markers: tuple[Marker, ...] = ()
-    version: str | None = None
-    required_version: str | None = None

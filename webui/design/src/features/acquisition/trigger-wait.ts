@@ -48,7 +48,8 @@ const ARRIVED = "arrived";
 function waitsOnTrigger(card: QueueCard): boolean {
   const ladder = card.ladder ?? [];
   const state = (rung: string) => ladder.find((one) => one.rung === rung)?.state;
-  return state(DOWNLOADING) === "done" && state(ARRIVED) === "pending";
+  // A CLOSED JOURNEY IS TAKEN BY NOTHING: its closure says why, and the trigger coming back changes none of it.
+  return card.closure == null && state(DOWNLOADING) === "done" && state(ARRIVED) === "pending";
 }
 
 /**

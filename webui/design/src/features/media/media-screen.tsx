@@ -199,13 +199,17 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const followedTitle = follow?.title ?? null;
   const completenessRead = useFollowCompleteness(follow);
   const servedStates = followedTitle !== null ? servedEpisodeStates(completenessRead.data) : undefined;
-  const sorted = (followedTitle !== null && completenessRead.data !== undefined
+  // A FOLLOW WHOSE CATALOGUE LISTS NO SEASON YET knows nothing of what is held: « Relancer le suivi » on a show held
+  // turned « 2 » held into « 0 » and dropped its seasons, until the provider answered. The seasons read keeps saying it.
+  const noSeasonListed = completenessRead.data !== undefined && completenessRead.data.seasons.length === 0;
+  const ofFollow = followedTitle !== null && !noSeasonListed;
+  const sorted = (ofFollow && completenessRead.data !== undefined
     ? completenessHeld(completenessRead.data)
     : seasonsHeld(catalogue))
     .slice()
     .sort((slice, index) => index[0] - slice[0]);
   // A SHOW NOBODY FOLLOWS PRINTS THE SEASONS READ'S TALLY, the server's « Incomplets » figure (row 801).
-  const { owned: own, aired, percent: pct } = seasonTally(sorted, followedTitle !== null ? null : catalogue?.tally);
+  const { owned: own, aired, percent: pct } = seasonTally(sorted, ofFollow ? null : catalogue?.tally);
   // OVER AND HELD WHOLE: the server refuses its follow, nothing being left to bring.
   const isOver = sheet?.status === "ended" || sheet?.status === "canceled";
   const nothingToFollow = isOver && aired != null && aired > 0 && own >= aired;
@@ -300,9 +304,11 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const acquisitionPanel = shown !== null && (shown.journeyId != null || shown.acquisitionId != null)
     ? cardPanelAddress(shown) : null;
   // A FILM HELD WHOSE REPLACEMENT THE ACCOUNT ASKS leads to its card too: asked again, it would be refused.
+  // FILED, Plex still checks it: no act stood there any more, and its journey was reached from nowhere on the sheet.
+  const replacement = liveCard ?? checkedFilm;
   const replacing = isFilm === true && owns && asksReplacement(follow, rights) ? {
-    panel: liveCard !== null && (liveCard.journeyId != null || liveCard.acquisitionId != null) ? cardPanelAddress(liveCard) : null,
-    moves: acquisitionStanding(liveCard, follow)?.moving === true,
+    panel: replacement !== null && (replacement.journeyId != null || replacement.acquisitionId != null) ? cardPanelAddress(replacement) : null,
+    moves: acquisitionStanding(replacement, follow)?.moving === true,
   } : null;
   // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
   // the route's own plumbing and tells a reader nothing; the title is what the tap carried

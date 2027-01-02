@@ -128,6 +128,8 @@ def _params_in_words(params: dict[str, ReasonParam]) -> dict[str, Any]:
             values[f"{name}Said"] = _category_in_words(str(value))
         elif name in _CHECK_PARAMS:
             values[f"{name}Said"] = str(value)
+        elif name == "provider":
+            values[f"{name}Said"] = str(value).upper()  # ``tmdb``: written TMDB wherever it is read
     return values
 
 

@@ -36,6 +36,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
 from tests._destruction_journal import RecordingJournal
@@ -538,6 +539,7 @@ def test_a_scrape_whose_providers_refuse_their_key_says_so_by_code(
     assert not isinstance(raised.value, RungBlocked)
     assert raised.value.code is RunErrorCode.PROVIDER_KEY_REFUSED
     assert raised.value.params == {"provider": "tmdb"}
+    assert raised.value.step_reason == StepReason(StepReasonCode.SCRAPE_KEY_REFUSED, {"provider": "tmdb"})
 
 
 def test_a_refused_key_beside_another_failure_stays_a_failed_scrape(
@@ -739,6 +741,7 @@ def test_a_question_that_could_not_be_written_stops_the_medium_with_its_cause(
 
     assert not isinstance(raised.value, RungBlocked)
     assert raised.value.code is RunErrorCode.QUESTION_UNWRITTEN
+    assert raised.value.step_reason == StepReason(StepReasonCode.SCRAPE_QUESTION_UNWRITTEN)
 
 
 def test_a_scraped_medium_whose_sheet_cannot_be_read_goes_no_further(

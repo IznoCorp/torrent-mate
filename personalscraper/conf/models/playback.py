@@ -12,8 +12,8 @@ class PlaybackConfig(_StrictModel):
         record: Hear, record and import the viewings. ``False``: no listener runs.
         keep_days: How many days of viewings are kept; ``None`` keeps everything.
         remote: The remote's operations act (the operator, 2027-01-01). ``False`` hides everything of it.
-        remote_devices: The Plex identifiers of the devices that may be commanded. ``None``: every device in
-            production, none in a sandbox.
+        remote_devices: The Plex identifiers of the devices that may be commanded. ``None``: every one Plex
+            announces, and none in development.
     """
 
     record: bool = True

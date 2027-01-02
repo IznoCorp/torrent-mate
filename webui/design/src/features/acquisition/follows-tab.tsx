@@ -23,7 +23,7 @@ import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { useRights } from "../../lib/account";
 import { actOffered } from "./act-rights";
 import { ownPauseWords } from "../../lib/co-followers";
-import { followCaption, followReasons } from "./follow-caption";
+import { followCaption, rowReasons } from "./follow-caption";
 import { ownPauses } from "./follow-pause";
 import { FOLLOW_KEY, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
@@ -112,7 +112,7 @@ export function FollowsTab(): ReactElement {
     ]
       .filter(Boolean)
       .join(" · "),
-    reason: followReasons(follow, nextSearchAt).join(" ") || undefined,
+    reason: rowReasons(follow, nextSearchAt).join(" ") || undefined,
     f: followFigures(follow) ?? undefined,
     // « NOUVEAU », the tag the card draws for a follow just made: the record
     // carried it and the row dropped it on the way (B-039), so nothing said

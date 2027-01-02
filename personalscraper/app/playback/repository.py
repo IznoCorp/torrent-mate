@@ -308,23 +308,6 @@ class PlaybackRepository:
         return None if row is None else int(row[0])
 
     @serialised
-    def last_at_home(self, device_id: int) -> bool | None:
-        """Say whether a device was at home the last time it was heard playing.
-
-        Args:
-            device_id: The device.
-
-        Returns:
-            That; ``None`` when it was never heard playing.
-        """
-        row = self._conn.execute(
-            f"SELECT at_home FROM viewing WHERE device_id = ? AND at_home IS NOT NULL ORDER BY {_WHEN} DESC, id DESC"  # noqa: S608
-            " LIMIT 1",
-            (device_id,),
-        ).fetchone()
-        return None if row is None else bool(row[0])
-
-    @serialised
     def held_queue(self, device_id: int) -> str | None:
         """Read what « stop after this one » took out of a device's queue.
 
