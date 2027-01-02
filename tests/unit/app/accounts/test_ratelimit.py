@@ -40,31 +40,48 @@ class TestThreshold:
         limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=60.0, clock=_FakeClock())
         key = "1.2.3.4"
         for _ in range(5):
-            assert limiter.allow(key) is True
-            limiter.record_failure(key)
+            assert limiter.take(key) is not None
         # Threshold reached → further attempts are blocked.
-        assert limiter.allow(key) is False
+        assert limiter.take(key) is None
 
     def test_reset_clears_key(self) -> None:
         """``reset`` restores a blocked key to allowed."""
         limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=60.0, clock=_FakeClock())
         key = "1.2.3.4"
         for _ in range(5):
-            limiter.record_failure(key)
-        assert limiter.allow(key) is False
+            limiter.take(key)
+        assert limiter.take(key) is None
         limiter.reset(key)
-        assert limiter.allow(key) is True
+        assert limiter.take(key) is not None
 
     def test_clear_resets_all_keys(self) -> None:
         """``clear`` drops the failure history for every key."""
         limiter = SlidingWindowRateLimiter(max_attempts=2, window_seconds=60.0, clock=_FakeClock())
         for key in ("a", "b"):
-            limiter.record_failure(key)
-            limiter.record_failure(key)
-            assert limiter.allow(key) is False
+            limiter.take(key)
+            limiter.take(key)
+            assert limiter.take(key) is None
         limiter.clear()
-        assert limiter.allow("a") is True
-        assert limiter.allow("b") is True
+        assert limiter.take("a") is not None
+        assert limiter.take("b") is not None
+
+
+class TestGiveBack:
+    """An attempt that did not fail returns its own place, and no other."""
+
+    def test_only_the_place_given_back_returns(self) -> None:
+        """One failure and one good attempt leave one failure spent."""
+        clock = _FakeClock()
+        limiter = SlidingWindowRateLimiter(max_attempts=2, window_seconds=60.0, clock=clock)
+        limiter.take("a")
+        clock.now += 1.0
+        place = limiter.take("a")
+        assert place is not None
+
+        limiter.give_back("a", place)
+
+        assert limiter.take("a") is not None
+        assert limiter.take("a") is None
 
 
 class TestKeyIsolation:
@@ -76,10 +93,10 @@ class TestKeyIsolation:
         blocked = "10.0.0.1"
         other = "10.0.0.2"
         for _ in range(5):
-            limiter.record_failure(blocked)
-        assert limiter.allow(blocked) is False
+            limiter.take(blocked)
+        assert limiter.take(blocked) is None
         # A different client is unaffected.
-        assert limiter.allow(other) is True
+        assert limiter.take(other) is not None
 
 
 class TestWindowExpiry:
@@ -91,12 +108,12 @@ class TestWindowExpiry:
         limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=60.0, clock=clock)
         key = "1.2.3.4"
         for _ in range(5):
-            limiter.record_failure(key)
-        assert limiter.allow(key) is False
+            limiter.take(key)
+        assert limiter.take(key) is None
 
         # Advance past the window — all recorded failures expire.
         clock.now += 61.0
-        assert limiter.allow(key) is True
+        assert limiter.take(key) is not None
 
 
 class TestClientKeyXffSpoofing:

@@ -16,11 +16,14 @@ from typing import Any, Final
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.errors import AcquireStoreQuarantined, AppRefusal, RefusalCode
 from personalscraper.http_v1.contract import Problem
+from personalscraper.http_v1.perimeter import v1_perimeter
 from personalscraper.logger import get_logger
 
 log = get_logger("http_v1.problem")
@@ -244,6 +247,33 @@ def _internal() -> JSONResponse:
     return problem_response(500, RefusalCode.INTERNAL, _INTERNAL_DETAIL)
 
 
+async def _invalid_request(request: Request, fields: list[str]) -> JSONResponse:
+    """Answer an invalid request, unless the perimeter refuses it first.
+
+    A body no parser reads is refused while it is read, before the dependencies run: the
+    perimeter is applied here, so its refusal comes first all the same. A route naming no
+    operation of the table, or one the perimeter already let in, is answered at once.
+
+    Args:
+        request: The refused request.
+        fields: The dotted locations refused.
+
+    Returns:
+        The perimeter's refusal, else 400 ``request.invalid``.
+    """
+    operation_id = getattr(request.scope.get("route"), "operation_id", None)
+    if not hasattr(request.state, "actor") and operation_id in OPERATION_RIGHTS:
+        try:
+            await run_in_threadpool(v1_perimeter, request)
+        except AppRefusal as exc:
+            if exc.code is None:
+                return _internal()
+            return problem_response(exc.status, exc.code, exc.detail, exc.params)
+    return problem_response(
+        400, RefusalCode.REQUEST_INVALID, "The request does not match the contract.", {"fields": fields}
+    )
+
+
 def install_problem_handlers(app: FastAPI) -> None:
     """Register the handlers answering refusals, refused requests and unknown routes as ``Problem``.
 
@@ -298,36 +328,35 @@ def install_problem_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _request_invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def _request_invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         """Answer a body or parameter the contract refuses, naming where and never the value.
 
         Args:
-            _: The refused request (unused).
+            request: The refused request.
             exc: FastAPI's validation failure.
 
         Returns:
-            400 ``request.invalid``, ``params.fields`` the dotted locations.
+            The perimeter's refusal, else 400 ``request.invalid``, ``params.fields`` the dotted locations.
         """
         fields = sorted({".".join(str(part) for part in error["loc"]) for error in exc.errors()})
-        return problem_response(
-            400,
-            RefusalCode.REQUEST_INVALID,
-            "The request does not match the contract.",
-            {"fields": fields},
-        )
+        return await _invalid_request(request, fields)
 
     @app.exception_handler(HTTPException)
     async def _http_exception(request: Request, exc: HTTPException) -> JSONResponse:
-        """Answer the router's own refusals: no route at that path, or not under that method.
+        """Answer the framework's own refusals: no route at that path and method, or a body it cannot read.
 
         Args:
             request: The refused request.
             exc: The router's exception.
 
         Returns:
-            404/405 ``route.unknown``; any other status is a v1 defect (a v1 route raises
-            refusals, never ``HTTPException``), answered 500.
+            404/405 ``route.unknown``; for a body that is no text, the perimeter's refusal, else
+            400 ``request.invalid``; any other status is a v1 defect (a v1 route raises refusals,
+            never ``HTTPException``), answered 500.
         """
+        # FastAPI's own 400, raised while it reads a body: not UTF-8, nested without end, a number without end.
+        if exc.status_code == 400:
+            return await _invalid_request(request, ["body"])
         if exc.status_code in _ROUTE_UNKNOWN_STATUSES:
             return problem_response(
                 exc.status_code,
