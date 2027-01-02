@@ -5219,7 +5219,7 @@
       "destructiveEmphasis": "Cette commande supprime.",
       "rewriteEmphasis": "Cette commande réécrit des textes dans des fichiers.",
       "destructiveNote": " L'essai à blanc reste activé tant que rien n'a montré ce qui serait détruit : un « êtes-vous sûr ? » se répond sans lire, une liste se regarde. Lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
-      "rewriteNote": " Elle ne supprime rien, et le dernier passage peut être annulé en ligne de commande. L'essai à blanc reste obligatoire : lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
+      "rewriteNote": " Elle ne supprime rien, et le dernier passage peut être annulé en ligne de commande. L'essai à blanc reste obligatoire : lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
       "runDry": "Lancer à blanc",
       "run": "Lancer",
       "asked": "Demande envoyée…",
