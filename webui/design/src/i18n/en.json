@@ -6778,6 +6778,10 @@
         "ratio": {
           "title": "Obligation fulfilled",
           "body": "{{title}} on {{tracker}}: the required ratio is reached."
+        },
+        "several": {
+          "title": "Obligations fulfilled",
+          "body": "{{count}} sharing obligations are fulfilled."
         }
       },
       "released": {
@@ -6788,6 +6792,10 @@
         "gone_from_client": {
           "title": "Obligation released",
           "body": "{{title}} on {{tracker}}: left qBittorrent outside TorrentMate."
+        },
+        "several": {
+          "title": "Obligations released",
+          "body": "{{count}} obligations have ended: their torrents left qBittorrent."
         }
       },
       "breached": {
@@ -6898,6 +6906,22 @@
         "follows_ended_more": {
           "title": "Follows removed",
           "body": "Complete in the library, removed from your follows: {{titles}} and {{others}} others."
+        },
+        "filed": {
+          "title": "Filed in the library",
+          "body": "{{title}}: not seen in Plex yet."
+        },
+        "filed_episode": {
+          "title": "Filed in the library",
+          "body": "{{title}} — {{episode}}: not seen in Plex yet."
+        },
+        "filed_episodes": {
+          "title": "Filed in the library",
+          "body": "{{title}} — {{first}} to {{last}}: not seen in Plex yet."
+        },
+        "filed_episode_count": {
+          "title": "Filed in the library",
+          "body": "{{title}} — {{count}} episodes: not seen in Plex yet."
         }
       },
       "to_handle": {
