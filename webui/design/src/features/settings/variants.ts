@@ -39,7 +39,7 @@ export const settingsRow = cva(
     variants: {
       modified: {
         true:
-          "modified [&_.rv]:text-primary before:content-[''] before:w-[3px] " +
+          "modified [&_.rv]:text-primary-text before:content-[''] before:w-[3px] " +
           "before:self-stretch before:rounded-full before:bg-primary before:-mr-2",
         false: "",
       },

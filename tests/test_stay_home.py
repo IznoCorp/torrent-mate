@@ -141,3 +141,9 @@ def test_only_a_test_of_a_real_service_leaves(mark: str, leaves: bool) -> None:
     with pytest.raises(StopIteration):
         running.send(None)
     assert stay_home_guard.OUTSIDE not in os.environ
+
+
+def test_the_ledger_is_read_once_the_environment_is_put_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The last test of a worker does not fail because the session's fixtures took the variable away."""
+    monkeypatch.delenv(stay_home_guard.LEDGER)
+    assert stay_home_guard.refused_since(10**9)[0] == []

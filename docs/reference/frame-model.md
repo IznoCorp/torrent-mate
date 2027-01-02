@@ -397,10 +397,10 @@ come out the other way. A sentinel on `window` and the `load` event are what sep
   the oracle's certification — and it is not a gate. Kept in L12's Done-when as written.
 - **« The app remembers where I was across a restart »** (per-page stacks). Considered and rejected
   in D1b; not a property.
-- **Orientation** and **font scaling**. `tests/app_e2e` measures 390 × 844 only, and nothing
-  reads the layout under a 200 % text scale (WCAG 1.4.4's other half). Both are
-  measurable and neither is a property of « a mobile application » specifically; they are the
-  accessibility tier's to extend, recorded here so the omission is a choice.
+- **Orientation**. `tests/app_e2e` measures 390 × 844 only. Measurable, and not a property of « a mobile application »
+  specifically: the accessibility tier's to extend, recorded here so the omission is a choice. Font scaling is read
+  since 2027-01-02: `tests/app_e2e/test_large_text_and_keyboard.py`, every main screen at 130 % and 200 %
+  (`interface-behaviours.md` « What every reader can use »).
 
 ---
 

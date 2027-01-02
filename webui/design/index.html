@@ -25,6 +25,8 @@
          serve.py: those are routes, not markup. The login gate EXTRACTS this
          block rather than restating it, so there is exactly one copy. -->
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- THE SIZE OF TEXT CHOSEN IN THE PHONE'S SETTINGS reaches the root, and the type ramp counts from it. -->
+    <meta name="text-scale" content="scale" />
     <meta name="theme-color" content="#0b0b0d" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -175,7 +177,7 @@
         >
           <path d="M3 4h18l-7 8v7l-4 2v-9z" />
         </svg>
-        <span class="wm" data-part="brand/wordmark">Torrent<em>Mate</em></span>
+        <span class="wm [font-size:calc(14*var(--text-unit-held))]" data-part="brand/wordmark">Torrent<em>Mate</em></span>
       </a>
       <!-- THE PAGE'S HEAD on a desktop (choice 1A): React stands the title, the tabs and « Ajouter » here
            (`ui/in-top-bar.tsx`). A screen over the page takes the bar's words with it, never the connection. -->

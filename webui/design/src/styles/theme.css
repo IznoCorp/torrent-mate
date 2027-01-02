@@ -182,15 +182,23 @@
   --spacing-8: 18px;
   --spacing-9: 24px;
   /* Type ramp: eight content steps, one display size cut against the tile
-     it fills rather than the reading ladder. */
-  --text-1: 10px;
-  --text-2: 11px;
-  --text-3: 12px;
-  --text-4: 13px;
-  --text-5: 14px;
-  --text-6: 16px;
-  --text-7: 19px;
-  --text-8: 27px;
+     it fills rather than the reading ladder.
+
+     A STEP IS COUNTED IN THE READER'S PIXELS, never the screen's: a phone set to larger text draws these larger. The
+     unit is 1px at the ordinary setting, never less, and twice that at most, the largest size every page is read at. What an
+     iPhone's setting multiplies is said in `base.css`, beside the root. */
+  --text-unit: clamp(1px, calc(1rem / var(--tm-root-size, 16)), 2px);
+  /* The unit of words drawn in a frame that cannot grow: the bottom bar's names, a figure on an icon's corner. They
+     grow by a quarter and stop, as the phone's own bars do, or « Médiathèque » would be cut and the icon hidden. */
+  --text-unit-held: min(var(--text-unit), 1.25px);
+  --text-1: calc(10 * var(--text-unit));
+  --text-2: calc(11 * var(--text-unit));
+  --text-3: calc(12 * var(--text-unit));
+  --text-4: calc(13 * var(--text-unit));
+  --text-5: calc(14 * var(--text-unit));
+  --text-6: calc(16 * var(--text-unit));
+  --text-7: calc(19 * var(--text-unit));
+  --text-8: calc(27 * var(--text-unit));
   --text-display: 54px;
   /* Radius ramp. */
   --radius-1: 3px;
@@ -295,7 +303,8 @@
     --color-info-text: oklch(0.78 0.11 225);
     --color-success-text: var(--color-success);
     --color-warning-text: var(--color-warning);
-    --color-waiting-text: var(--color-waiting);
+    /* A step above its mark: on a card that is pointed at, the mark itself reads 4.46 on its own tint. */
+    --color-waiting-text: oklch(0.76 0.15 345);
     --color-upcoming-text: var(--color-upcoming);
     --color-info: oklch(0.68 0.125 225);
     --color-waiting: oklch(0.74 0.16 345);
@@ -337,7 +346,8 @@
   --color-card: oklch(1 0 0);
   --color-popover: oklch(1 0 0);
   --color-muted: oklch(0.967 0.002 286);
-  --color-muted-foreground: oklch(0.52 0.01 286);
+  /* 4.5:1 on the muted ground too, where a neutral chip writes it: a hundredth above, it read 4.38. */
+  --color-muted-foreground: oklch(0.505 0.01 286);
   --color-border: oklch(0.91 0.004 286);
   --color-primary: oklch(0.76 0.155 70);
   --color-primary-text: oklch(0.5 0.13 70);
