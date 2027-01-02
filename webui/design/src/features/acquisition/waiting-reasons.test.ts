@@ -74,6 +74,7 @@ function cacheOf(queue: Record<string, QueueCard[]>, follows: Follow[] = []): Pa
   };
 }
 
+const { rowReasons } = await import("./follow-caption");
 const plain = (text: string) => text.replace(/\u00a0/g, " ");
 
 /** What the journey sheet of a card says in its notes. */
@@ -168,5 +169,19 @@ describe("a request whose identifier every tracker refused", () => {
     const led = doors(card({ trackerKeyRefused: true, allFiltered: false }));
     expect(led).toContain("go");
     expect(led).not.toContain("resolution");
+  });
+});
+
+describe("the Follows row of a request whose identifier every tracker refused", () => {
+  const refused = { title: "An Invented Film", status: "pending", searchKeyRefused: true, searchInconclusive: true,
+    askCounts: { foundNothing: 0, allFiltered: 0, inconclusive: 1, notSearched: 0 } };
+
+  it("says why before it counts", () => {
+    expect(plain(rowReasons(refused as never, null)[0] ?? "")).toContain("Les trackers refusent l'identifiant"); // french-ok: rendered copy asserted
+  });
+
+  it("does not say it twice where the failed grab already did", () => {
+    const said = plain(rowReasons({ ...refused, grabFailed: "key_refused" } as never, null).join(" "));
+    expect(said).not.toContain("Les trackers refusent l'identifiant"); // french-ok: rendered copy asserted
   });
 });
