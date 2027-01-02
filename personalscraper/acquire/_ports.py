@@ -1161,6 +1161,14 @@ class ViewedSubStore(Protocol):
         """Return when each watched title was last asked."""
         ...
 
+    def waiting(self) -> dict[str, int]:
+        """Return the titles a refused source alone left unanswered, and when each was last tried."""
+        ...
+
+    def wait(self, seed_keys: Collection[str], now: int) -> None:
+        """Note titles a refused source alone left unanswered."""
+        ...
+
     def replace(self, seed_key: str, rows: Sequence[SuggestionRow], now: int) -> None:
         """Write what one watched title brings, over what it brought before."""
         ...

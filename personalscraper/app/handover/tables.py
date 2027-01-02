@@ -57,6 +57,7 @@ ACQUIRE: Final[dict[str, tuple[str, str]]] = {
     "tracker_observation": (LEFT, _TRACKER),
     "viewed_seed": (REBUILT, _PROVIDER),
     "viewed_suggestion": (REBUILT, _PROVIDER),
+    "viewed_waiting": (REBUILT, _PROVIDER),
     "wanted": (CARRIED, "what a follow still asks for"),
     "wanted_candidate": (REBUILT, "the next search finds them"),
     "watch_state": (LEFT, _ENVIRONMENT),

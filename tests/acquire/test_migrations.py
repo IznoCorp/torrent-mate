@@ -52,6 +52,7 @@ _EXPECTED_TABLES = {
     "suggestion_seen",
     "viewed_seed",
     "viewed_suggestion",
+    "viewed_waiting",
     "tracker_observation",
     "tracker_day",
     "tracker_health",

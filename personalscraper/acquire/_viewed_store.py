@@ -19,7 +19,7 @@ _COLUMNS = (
 
 
 class _ViewedSubStore:
-    """Writer + reader for ``viewed_suggestion`` and ``viewed_seed``."""
+    """Writer + reader for ``viewed_suggestion``, ``viewed_seed`` and ``viewed_waiting``."""
 
     def __init__(
         self,
@@ -44,6 +44,28 @@ class _ViewedSubStore:
         rows = self._conn.execute("SELECT seed_key, asked_at FROM viewed_seed").fetchall()
         return {str(key): int(at) for key, at in rows}
 
+    def waiting(self) -> dict[str, int]:
+        """Return the watched titles a refused source alone left unanswered, and when each was last tried.
+
+        Returns:
+            ``seed_key`` → unix time.
+        """
+        rows = self._conn.execute("SELECT seed_key, tried_at FROM viewed_waiting").fetchall()
+        return {str(key): int(at) for key, at in rows}
+
+    def wait(self, seed_keys: Collection[str], now: int) -> None:
+        """Note titles a refused source alone left unanswered; what they brought and their last ask stand.
+
+        Args:
+            seed_keys: Them.
+            now: Unix time.
+        """
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO viewed_waiting (seed_key, tried_at) VALUES (?, ?)",
+                [(key, now) for key in seed_keys],
+            )
+
     def replace(self, seed_key: str, rows: Sequence[SuggestionRow], now: int) -> None:
         """Write what one watched title brings, over what it brought before, and when it was asked.
 
@@ -54,6 +76,7 @@ class _ViewedSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute("DELETE FROM viewed_suggestion WHERE seed_key = ?", (seed_key,))
+            self._conn.execute("DELETE FROM viewed_waiting WHERE seed_key = ?", (seed_key,))
             self._conn.executemany(
                 "INSERT OR IGNORE INTO viewed_suggestion (seed_key, provider, provider_id, kind, title, year,"
                 " rating, poster, refreshed_at, external_ids, details_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -88,6 +111,7 @@ class _ViewedSubStore:
         with self._write_tx(self._conn):
             self._conn.executemany("DELETE FROM viewed_suggestion WHERE seed_key = ?", keys)
             self._conn.executemany("DELETE FROM viewed_seed WHERE seed_key = ?", keys)
+            self._conn.executemany("DELETE FROM viewed_waiting WHERE seed_key = ?", keys)
 
     def rows(self) -> list[SuggestionRow]:
         """Return every card, in the order written.

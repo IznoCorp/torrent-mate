@@ -14,7 +14,13 @@ import pytest
 
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.viewed_seeds import SeedWeight
-from personalscraper.acquire.viewed_suggestions import REASK_S, ViewedReport, ViewedSeed, refresh_viewed
+from personalscraper.acquire.viewed_suggestions import (
+    REASK_S,
+    VIEWED_PER_RUN,
+    ViewedReport,
+    ViewedSeed,
+    refresh_viewed,
+)
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.app.accounts.model import PlexLink
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
@@ -527,3 +533,24 @@ def test_one_title_two_accounts_see_under_different_ids_is_asked_once_for_both(a
 
     assert [seed for seed, _ in provider.calls] == ["13"]
     assert sorted(row.seed_key for row in acquire.viewed.rows()) == ["show:tmdb:13", "show:tvdb:5013"]
+
+
+def test_titles_waiting_on_a_refused_source_keep_no_later_title_out(acquire: ConcreteAcquireStore) -> None:
+    """More than a run's worth wait on the refused source: a title never asked about is taken before all of them."""
+
+    def seed(number: int) -> ViewedSeed:
+        ref = MediaRef(tmdb_id=number, imdb_id=f"tt{number:07d}")
+        return ViewedSeed(ref, "movie", SeedWeight.WHOLE, _NOW - number, f"Film {number}")
+
+    early, later = [seed(100 + number) for number in range(25)], seed(900)
+    providers = [_Provider("tmdb", {"900": [_rec("700", "Card 700", provider="tmdb")]}), _Failing(403, name="trakt")]
+    for day in range(2):
+        refresh_viewed(acquire, [early], providers, now=_NOW + day * _DAY, calls=10)
+    assert {call for call, _ in providers[0].calls} == {str(100 + number) for number in range(25)}
+    providers[0].calls.clear()
+
+    refresh_viewed(acquire, [[*early, later]], providers, now=_NOW + 2 * _DAY, calls=10)
+
+    asked = [call for call, _ in providers[0].calls]
+    assert (asked[0], len(asked)) == ("900", VIEWED_PER_RUN)
+    assert [row.provider_id for row in acquire.viewed.rows()] == ["700"]

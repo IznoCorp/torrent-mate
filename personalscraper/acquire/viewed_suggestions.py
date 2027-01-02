@@ -166,13 +166,15 @@ class _Viewed:
 
 
 def _due(
-    accounts: Sequence[Sequence[ViewedSeed]], asked: dict[str, int], now: int, limit: int
+    accounts: Sequence[Sequence[ViewedSeed]], asked: dict[str, int], waiting: dict[str, int], now: int, limit: int
 ) -> tuple[list[ViewedSeed], int]:
     """Pick the titles of this run: one account's after another's, each title once.
 
     Args:
         accounts: Each account's watched titles, heaviest and latest first.
         asked: When each title was last asked.
+        waiting: When each title a refused source alone left unanswered was last tried; these are taken after all
+            the others, the longest untried first.
         now: Unix time.
         limit: The most titles picked.
 
@@ -180,30 +182,34 @@ def _due(
         The titles picked, and how many due are left.
     """
 
-    def last(seed: ViewedSeed) -> int:
-        return max((asked[key] for key in viewed_keys(seed.ref, seed.kind) if key in asked), default=-1)
+    def at(times: dict[str, int], seed: ViewedSeed) -> int:
+        return max((times[key] for key in viewed_keys(seed.ref, seed.kind) if key in times), default=-1)
 
-    queues = [
-        iter(sorted((s for s in seeds if last(s) < 0 or now - last(s) >= REASK_S), key=last)) for seeds in accounts
+    due_seeds = [[s for s in seeds if at(asked, s) < 0 or now - at(asked, s) >= REASK_S] for seeds in accounts]
+    # EVERY ACCOUNT'S OTHERS BEFORE ANY ACCOUNT'S WAITING ONES: a refused source must not hold the walk.
+    turns = [
+        [iter(sorted((s for s in seeds if at(waiting, s) < 0), key=lambda s: at(asked, s))) for seeds in due_seeds],
+        [iter(sorted((s for s in seeds if at(waiting, s) >= 0), key=lambda s: at(waiting, s))) for seeds in due_seeds],
     ]
     picked: list[ViewedSeed] = []
     taken: set[str] = set()  # the ids of the titles picked
     seen: set[str] = set()  # the ids of the titles due
     due = 0
-    while queues:
-        standing = []
-        for queue in queues:
-            for seed in queue:
-                ids = viewed_keys(seed.ref, seed.kind)
-                due += seen.isdisjoint(ids)
-                seen |= ids
-                if taken.isdisjoint(ids):
-                    if len(picked) < limit:
-                        picked.append(seed)
-                        taken |= ids
-                    standing.append(queue)
-                    break
-        queues = standing
+    for queues in turns:
+        while queues:
+            standing = []
+            for queue in queues:
+                for seed in queue:
+                    ids = viewed_keys(seed.ref, seed.kind)
+                    due += seen.isdisjoint(ids)
+                    seen |= ids
+                    if taken.isdisjoint(ids):
+                        if len(picked) < limit:
+                            picked.append(seed)
+                            taken |= ids
+                        standing.append(queue)
+                        break
+            queues = standing
     return picked, due - len(picked)
 
 
@@ -240,8 +246,8 @@ def refresh_viewed(
     """
     budget = _Budget(calls)
     wanted = {key for seeds in accounts for seed in seeds for key in viewed_keys(seed.ref, seed.kind)}
-    asked_at = store.viewed.asked_at()
-    store.viewed.forget([key for key in asked_at if key not in wanted])
+    asked_at, waiting = store.viewed.asked_at(), store.viewed.waiting()
+    store.viewed.forget([key for key in {*asked_at, *waiting} if key not in wanted])
     # A TITLE NO SOURCE CAN BE ASKED BY would stay due for ever, ahead of the others: it takes no place.
     known = {token: ref for ref, kind in held for token in _identity(ref, kind)}
     askable = [
@@ -252,7 +258,7 @@ def refresh_viewed(
         ]
         for seeds in accounts
     ]
-    picked, remaining = _due(askable, asked_at, now, max_seeds)
+    picked, remaining = _due(askable, asked_at, waiting, now, max_seeds)
     previous = {_identity_of(row): row for row in [*store.viewed.rows(), *_deck(store)]}
     asked = failed = stored = done = 0
     refused: set[str] = set()
@@ -263,20 +269,21 @@ def refresh_viewed(
         ref = _joined(seed.ref, seed.kind, known)
         seed_of = _Seed(ref=ref, kind=seed.kind, reason="similar_to_owned", key=seed.key)
         media_type = MediaType.MOVIE if seed.kind == "movie" else MediaType.TV
-        answered = broke = False
+        answered = broke = shut = False  # shut: a refused source said nothing of this title
+        unheard = False  # something else than a refusal left it unanswered
         found = []
         # ONE TITLE, EVERY KEY A READER HOLDS IT UNDER: two accounts may see it under different ids.
         mine = viewed_keys(seed.ref, seed.kind)
         views = [one for seeds in accounts for one in seeds if not mine.isdisjoint(viewed_keys(one.ref, one.kind))]
         for provider in providers:
             if not budget.left:
-                broke = True  # no call left: nothing more is asked, of this source or the next
+                broke = unheard = True  # no call left: nothing more is asked, of this source or the next
                 break
             media_id = _native_id(provider, ref)
             if media_id is None:
                 continue
             if provider.provider_name in refused:
-                broke = True  # it says nothing of this title either
+                broke = shut = True  # it says nothing of this title either
                 continue
             try:
                 recommendations = provider.get_recommendations(media_id, media_type)
@@ -284,7 +291,7 @@ def refresh_viewed(
                 status = exc.http_status if isinstance(exc, ApiError) else None
                 if status == _TOO_MANY:
                     failed += 1
-                    broke = True
+                    broke = unheard = True
                     budget.stop()  # NO HAMMERING: the run asks nothing more, the title stays due
                     break
                 if status != _NOT_FOUND:
@@ -292,6 +299,9 @@ def refresh_viewed(
                     broke = True
                     if status in AUTH_HTTP_STATUSES:
                         refused.add(provider.provider_name)
+                        shut = True
+                    else:
+                        unheard = True
                     # NEVER THE TITLE: the log is not where what somebody watched is told.
                     log.warning(
                         "acquire.viewed_suggestions.ask_failed",
@@ -307,7 +317,11 @@ def refresh_viewed(
             rows = rows[:CARDS_PER_SEED]
             found = _complete_ids(provider, rows, budget)
             if len(found) < len(rows) and (not budget.left or not found):
-                found, broke = [], True  # the bound cut it, or no card's ids could be read: the title comes back
+                found, broke, unheard = (
+                    [],
+                    True,
+                    True,
+                )  # the bound cut it, or no card's ids could be read: the title comes back
             if found:
                 break
         # A FAILED ASK SAYS NOTHING OF WHAT THE TITLE BRINGS: its cards stand, and it stays due.
@@ -318,6 +332,8 @@ def refresh_viewed(
             stored += len(found)
         elif not budget.left:
             break  # this title was not answered for: it and those after it wait for the next run
+        elif shut and not unheard:
+            store.viewed.wait({one.key for one in views}, now)
         done += 1
     remaining += len(picked) - done
     _complete_details(_Viewed(store), cards, show_titles, now, budget)
