@@ -31,10 +31,10 @@ function panelOf(role: typeof ADMIN): PanelDescriptor {
 
 /** The profile acts and the notes a panel holds. */
 function read(panel: PanelDescriptor): { acts: Action[]; notes: string[] } {
-  const blocs = panel.blocs as ({ type: string; text?: string; actions?: Action[] } | null)[];
+  const blocks = panel.blocs as ({ type: string; text?: string; actions?: Action[] } | null)[];
   return {
-    acts: blocs.flatMap((block) => block?.actions ?? []).filter((act) => act.target?.["account-profile"] !== undefined),
-    notes: blocs.filter((block) => block?.type === "note").map((block) => block!.text!),
+    acts: blocks.flatMap((block) => block?.actions ?? []).filter((act) => act.target?.["account-profile"] !== undefined),
+    notes: blocks.filter((block) => block?.type === "note").map((block) => block!.text!),
   };
 }
 
