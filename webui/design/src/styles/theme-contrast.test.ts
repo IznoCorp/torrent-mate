@@ -4,15 +4,17 @@
 // of the tone over the card). A media sheet's fact value paints its chip's word muted, whatever the chip's tone: on
 // the success and warning grounds it read 4.46 and 4.22.
 import { describe, expect, it } from "vitest";
+import { connectionNotice } from "../ui/variants/layout";
 // @ts-expect-error -- this project types no Node module; vitest runs in Node, and a CSS import reads empty here.
 import { readFileSync } from "node:fs";
 
 const css: string = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
 const dark = css.slice(0, css.indexOf(':root[data-theme="light"] {'));
+const light = css.slice(css.indexOf(':root[data-theme="light"] {'));
 
-/** A dark token, as linear sRGB. */
-function token(name: string): number[] {
-  const [L, C, H] = new RegExp(`--color-${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`).exec(dark)!.slice(1).map(Number);
+/** A token of one theme, the dark one unless told, as linear sRGB. */
+function token(name: string, theme: string = dark): number[] {
+  const [L, C, H] = new RegExp(`--color-${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`).exec(theme)!.slice(1).map(Number);
   const a = C * Math.cos((H * Math.PI) / 180);
   const b = C * Math.sin((H * Math.PI) / 180);
   const [l, m, s] = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b, L - 0.0894841775 * a - 1.291485548 * b].map((v) => v ** 3);
@@ -35,5 +37,44 @@ describe("the dark theme's muted word on a chip", () => {
     const contrast = (luminance(token("muted-foreground")) + 0.05) / (luminance(ground) + 0.05);
 
     expect(contrast).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("the light theme's words", () => {
+  const contrast = (word: string, ground: string) =>
+    (luminance(token(ground, light)) + 0.05) / (luminance(token(word, light)) + 0.05);
+
+  it("reads the muted word at 4.5:1 on the muted ground, where a neutral chip writes it", () => {
+    expect(contrast("muted-foreground", "muted")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(["primary", "success", "warning", "danger", "info", "waiting", "upcoming"])(
+    "reads the %s word at 4.5:1 on a card", (tone) => {
+      expect(contrast(`${tone}-text`, "card")).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+describe("the notice of a lost connection", () => {
+  it.each([["dark", dark], ["light", light]])("reads at 4.5:1 on its tint in the %s theme", (_, theme) => {
+    const ground = token("danger", theme).map((v, at) =>
+      linear(0.12 * encoded(v) + 0.88 * encoded(token("background", theme)[at])));
+    const [word, under] = [luminance(token("danger-text", theme)), luminance(ground)];
+    expect((Math.max(word, under) + 0.05) / (Math.min(word, under) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(connectionNotice({ condition: "lost" })).toMatch(/text-danger-text(?![\w-])/);
+  });
+});
+
+/* A SIGNAL IS NOT AN INK. The mark's amber, green and orange are made for a dot or a fill: as words on white they read
+ * 2.2 to 3.7. Words take the tone's own text token; an icon keeps the mark.
+ */
+describe("the variants", () => {
+  const sources = import.meta.glob<string>(["../**/*.ts", "!../**/*.test.ts"], { query: "?raw", import: "default", eager: true });
+
+  it("never write words in a mark's colour", () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(100);
+    const found = Object.entries(sources).flatMap(([file, text]) =>
+      (text.match(/(?<![\w-])(?:\[&[^\s"`]*\]:)?text-(?:primary|success|warning)(?![\w-])/g) ?? [])
+        .filter((one) => !one.startsWith("[&_svg]")).map((one) => `${file}: ${one}`));
+    expect(found).toEqual([]);
   });
 });

@@ -250,8 +250,7 @@ of his replaced, is not here.
   notification push » (2026-12-23). The sender is merged (torrent-mate#1445); missing: the push
   received, which needs the FCM service-account file in the preprod's environment.
 - **Three isolated environments, each wholly functional** (delete, add, pipelines, watcher, purge) —
-  his order of 2026-12-12. Missing: the dev supervisor declared in a committed PM2 file; the journeys
-  played on the preprod.
+  his order of 2026-12-12. Missing: the journeys played on the preprod.
 - **The pipeline's states readable per medium, each with a clear French label.** Built: each of the ten
   steps has its words on the run's page and stands under exactly one word of the card's ladder (a test
   reads the steps from the engine). The final name is given by the identification step, so the ladder's

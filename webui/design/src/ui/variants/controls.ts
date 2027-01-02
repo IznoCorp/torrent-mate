@@ -131,7 +131,7 @@ export const actionButton = cva(
       { kind: "cardFoot", tone: "solid", class: "border-primary bg-primary text-primary-foreground" },
       // The action is still offered, but it will REPLACE something already
       // owned — the tone says so before the dialog does.
-      { kind: "cardFoot", tone: "owned", class: "border-warning bg-transparent text-warning" },
+      { kind: "cardFoot", tone: "owned", class: "border-warning bg-transparent text-warning-text" },
       { kind: "add", tone: "plain", class: "border-primary bg-primary text-primary-foreground" },
       // Carried out, and it stays readable and in place: the receipt for the
       // tap, not a button that vanished.
@@ -330,7 +330,7 @@ export const filterZone = cva(
 );
 
 /** The row holding the filter pills and the view switch. */
-export const pillBar = cva("pillbar flex items-center gap-0 mt-4");
+export const pillBar = cva("pillbar flex flex-wrap items-center gap-0 mt-4");
 
 /**
  * The pills' strip.
@@ -341,7 +341,7 @@ export const pillBar = cva("pillbar flex items-center gap-0 mt-4");
  * exception: the chips are the affordance), with `!` because the unlayered
  * `* { scrollbar-width: thin }` beats any layered utility (B-336).
  */
-export const pillScroll = cva("flex-auto min-w-0 flex gap-3 pr-4", {
+export const pillScroll = cva("flex-auto flex gap-3 pr-4", {
   variants: {
     // THE ONE PILL'S STRIP WRAPS, IT NO LONGER SCROLLS (maquette-blocked § 1.9):
     // every train of pills became the one-pill selector, whose reason is that
@@ -353,9 +353,9 @@ export const pillScroll = cva("flex-auto min-w-0 flex gap-3 pr-4", {
     // header must still pull.
     train: {
       true:
-        "pillscroll flex-wrap overflow-x-auto [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden " +
+        "pillscroll min-w-0 basis-0 flex-wrap overflow-x-auto [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden " +
         "touch-pan-x touch-pan-y",
-      false: "",
+      false: "min-w-min basis-0",
     },
   },
   defaultVariants: { train: true },
@@ -394,7 +394,7 @@ export const viewSwitchWrap = cva(
 );
 
 /** The view switch itself. */
-export const viewSwitch = cva("vsw flex gap-1 p-1 bg-muted rounded-3");
+export const viewSwitch = cva("vsw flex flex-wrap gap-1 p-1 bg-muted rounded-3");
 
 /** One button of the view switch. */
 export const viewSwitchButton = cva(
@@ -447,7 +447,7 @@ export const formField = cva("form-field flex flex-col gap-2 text-3 text-muted-f
  */
 export const formControl = cva(
   "form-control w-full min-w-0 rounded-3 border bg-background text-foreground text-6 py-4 px-5 "
-    + "[font-family:inherit] outline-none [&:is(select)]:h-[41px]",
+    + "[font-family:inherit] outline-none [&:is(select)]:h-[calc(19px+22*var(--text-unit))]",
   {
     variants: { invalid: { true: "border-danger", false: "border-border" } },
     defaultVariants: { invalid: false },

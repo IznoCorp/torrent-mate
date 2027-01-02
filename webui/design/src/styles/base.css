@@ -74,6 +74,18 @@
   html {
     -webkit-tap-highlight-color: transparent;
   }
+  /* THE READER'S TEXT SIZE ON AN IPHONE. Android hands it to the root through the document's `text-scale`; iOS hands it
+     to its own text styles alone, so the root takes the body style, 17px at the ordinary setting, and the ramp's unit is
+     a seventeenth of it. Touch screens only: on a Mac the same style is 13px and follows no setting. The typeface is
+     `body`'s. */
+  @supports (font: -apple-system-body) {
+    @media (hover: none) and (pointer: coarse) {
+      :root {
+        font: -apple-system-body;
+        --tm-root-size: 17;
+      }
+    }
+  }
   body {
     background: oklch(0.12 0.004 286);
     color: var(--color-foreground);
@@ -424,6 +436,16 @@ input[type="search"]::-webkit-search-decoration {
 #port,
 [data-part="viewport"] {
   overflow-anchor: none;
+}
+
+/* WHAT THE KEYBOARD REACHES STOPS ABOVE THE BARS. The browser brings a focused control just inside the scroller, whose
+ * foot is under the tab bar, the remote's strip, the save bar and the connection's notice: a row reached by Tab was behind them. What stands stuck at the top is
+ * `app/focus-clear.ts`'s: its height is only known once drawn, and a control inside it must move nothing.
+ */
+.port {
+  scroll-padding-bottom: calc(
+    var(--tm-bottom-bar-h, 0px) + var(--tm-strip-h, 0px) + var(--tm-save-bar-h, 0px) + var(--tm-notice-h, 0px) + var(--spacing-4)
+  );
 }
 
 /* The tab bar sits above a screen (z-50), so a screen must reserve its

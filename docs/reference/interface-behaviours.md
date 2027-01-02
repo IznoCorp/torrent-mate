@@ -67,3 +67,18 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
 - Advanced information (how a medium was identified, what a tracker counted) is for the right `library.details`.
 - What an account has no right to is not drawn, rather than drawn as refused.
 - At 390, nothing used often stands at the top centre of the screen, where phones have their camera.
+
+## What every reader can use
+
+- THE PHONE'S TEXT SIZE IS FOLLOWED, up to twice the ordinary one. A size of text is a step of the ramp
+  (`--text-1` to `--text-8`, `styles/theme.css`) or a multiple of `--text-unit`, never a pixel; a height that holds words
+  is counted in the same unit. What has a fixed place (the names of the bottom bar, a count on an icon, the acts behind
+  a row) uses `--text-unit-held`, which grows by a quarter at most.
+- Two things side by side go one under the other when the words no longer hold: the row wraps, or asks its container's
+  width in `rem`. A word is never broken to make room.
+- By keyboard: what is hidden is no stop; what is reached is seen, above the bars and below the tabs
+  (`styles/base.css` `scroll-padding-bottom`, `app/focus-clear.ts`); a panel that closes gives the focus back to what opened
+  it, over a full screen too (`app/focus.ts`).
+- Words take a tone's text token (`text-primary-text`, `text-success-text`), never the mark's own colour, which reads 2 to
+  3 on white. `styles/theme-contrast.test.ts` holds it.
+- Each screen has a title a screen reader finds, and a state has its word, drawn or not: the connection's dot too.

@@ -42,4 +42,4 @@ export const detailTitle = cva("m-0 text-7 font-semibold leading-[1.2] [overflow
 export const dayHeading = cva("h2 m-0 mt-2 text-3 font-bold");
 
 /** A heading with the way to the whole list at its end. */
-export const headingLine = cva("flex items-center justify-between gap-4 [&_button]:[border:0] [&_button]:bg-transparent [&_button]:p-3 [&_button]:text-3 [&_button]:font-bold [&_button]:text-primary");
+export const headingLine = cva("flex items-center justify-between gap-4 [&_button]:[border:0] [&_button]:bg-transparent [&_button]:p-3 [&_button]:text-3 [&_button]:font-bold [&_button]:text-primary-text");
