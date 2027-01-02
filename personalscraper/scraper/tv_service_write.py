@@ -178,6 +178,8 @@ class TvServiceWriteMixin:
         Returns:
             The populated :class:`ScrapeResult` (``action="scraped"`` on success).
         """
+        from personalscraper.scraper.tv_service import _provider_season_numbers  # noqa: PLC0415 — a cycle
+
         # Canonical folder name — the SAME ``movie_dir`` pattern the movie
         # write-back uses, with an explicit no-year branch. (SCRAPER-04: this
         # side used to pass ``Year=""`` into the pattern and produce ``Title ()``
@@ -364,7 +366,9 @@ class TvServiceWriteMixin:
             # user-configurable wording (default "Episode").
             episode_default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
             api_episodes = (
-                self._build_episode_map(show_dir, match, tmdb_id, episode_default_name)
+                self._build_episode_map(
+                    show_dir, match, tmdb_id, episode_default_name, listed_seasons=_provider_season_numbers(show_data)
+                )
                 if episodes is None or result.merged
                 else episodes
             )
@@ -692,6 +696,8 @@ class TvServiceWriteMixin:
             SandboxGuardError: In a sandbox, *show_dir* is outside the sandbox's marked,
                 mounted roots. Nothing is written or renamed.
         """
+        from personalscraper.scraper.tv_service import _provider_season_numbers  # noqa: PLC0415 — a cycle
+
         # Sandbox guard (a no-op in prod): the forced scrape bypasses ``run_scrape``, so the
         # choke point judges the folder itself before the NFOs, artwork and renames.
         if self.config is not None:
@@ -710,7 +716,10 @@ class TvServiceWriteMixin:
             # then answers nothing of the new one's would leave the episodes with none.
             unread: list[tuple[str, Exception]] = []
             default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
-            episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name, unread=unread)
+            listed = _provider_season_numbers(show_data)
+            episodes = self._build_episode_map(
+                show_dir, match, tmdb_id, default_name, unread=unread, listed_seasons=listed
+            )
             if unread:
                 # THE ONE THAT FAILED, which may not be the one that names the show: that one answers, and a journey
                 # waiting for it would start again at once, for ever.
@@ -721,7 +730,8 @@ class TvServiceWriteMixin:
                 return result
         elif by_grab and any(stated_show_year(one.name) for one in show_dir.rglob("*")):
             default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
-            episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name)
+            listed = _provider_season_numbers(show_data)
+            episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name, listed_seasons=listed)
             if names_only_another_show(show_dir, match.api_year, episodes):
                 log.warning("show_grab_id_given_up", directory=show_dir.name, provider=source, provider_id=provider_id)
                 return self.scrape_tvshow(show_dir)
