@@ -19,7 +19,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.cut_short import settle_what_is_due
 from personalscraper.app.tunnels.decisions import DecisionRecords
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
@@ -610,3 +610,22 @@ def test_undone_while_the_neighbour_runs_it_waits_its_turn(show: _Shared) -> Non
 
     assert show.files() == held
     assert show.files(show.away) == _OWN
+
+
+@pytest.mark.parametrize("stays", [False, True], ids=["everything goes back", "a file stays"])
+def test_the_undo_ends_the_journey_opened_on_the_files_only_when_they_all_go(show: _Shared, stays: bool) -> None:
+    """A journey put on the folder they were filed in goes with it; where a file stays, it has its folder still."""
+    assert show.say().status_code == 200
+    opened = Tunnel(id=TunnelId("opened"), created_at=5000, updated_at=5000, staging_path=str(show.away))
+    opened.advance(Rung.SCRAPE, 5100)
+    opened.block(BlockReason.STEP_ERROR, {"error": "boom"}, 5200)
+    show.services.app_store.tunnels.save(opened)
+    if stays:
+        (show.away / "added-since.mkv").write_bytes(b"x")
+
+    assert show.undo().status_code == 200
+
+    assert (show.folder / _VIDEO).is_file() and show.away.exists() is stays
+    after = show.services.app_store.tunnels.get(opened.id)
+    assert after is not None
+    assert after.state is (TunnelState.BLOCKED if stays else TunnelState.DONE)
