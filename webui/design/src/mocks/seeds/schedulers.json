@@ -147,10 +147,10 @@
     "id": "old-traces",
     "enabled": true,
     "cron": "45 1 * * *",
-    "lastAt": 1786343700,
+    "lastAt": 1786319100,
     "lastOutcome": "success",
     "lastRunUid": "a-old-traces",
-    "nextAt": 1786347300,
+    "nextAt": 1786405500,
     "state": "on_time",
     "command": "old-traces",
     "offBy": null
