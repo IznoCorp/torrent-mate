@@ -79,7 +79,8 @@ def test_the_filed_trailer_s_address_is_passed_over_once_removed(
     show = world.index.item("Outer Range", kind="show", tmdb="949")
     world.index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
     folder = tmp_path / "disk1" / "series" / "Outer Range (2022)"
-    folder.mkdir(parents=True)
+    (folder / "Trailers").mkdir(parents=True)
+    (folder / "Trailers" / "Outer Range (2022).mp4").write_bytes(b"trailer")
     (folder / "tvshow.nfo").write_text(f"<tvshow><trailer>{_address('filed000001')}</trailer></tvshow>", "utf-8")
     world.tmdb.shows["949"] = MediaDetails(
         provider="tmdb", provider_id="949", title="Outer Range", trailer_url=_address(_ENGLISH), trailer_language="en"
