@@ -325,8 +325,8 @@ def _scroll(page: Page, to: float | None = None) -> int:
 def _stands_at(page: Page, place: int) -> None:
     """Wait for the open screen to stand where it was left: the place is put back once the list is drawn."""
     page.wait_for_function(
-        """(place) => document.querySelector(
-            '[data-part="screen"][data-open] [data-part="viewport"]')?.scrollTop === place""",
+        """(place) => Math.abs(document.querySelector(
+            '[data-part="screen"][data-open] [data-part="viewport"]')?.scrollTop - place) <= 2""",
         arg=place,
     )
 

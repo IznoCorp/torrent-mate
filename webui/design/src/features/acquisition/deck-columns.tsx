@@ -272,7 +272,7 @@ export function DeckColumns({ about }: { about: AboutSheet }): ReactElement {
             suggestion={suggestion}
             sheet={read.data as Sheet | null | undefined}
             pending={query.enabled && read.isPending}
-            error={read.data === undefined ? read.error : null}
+            error={query.enabled && read.data === undefined ? read.error : null}
             retry={() => void read.refetch()}
             depth={slot.depth}
             about={about}

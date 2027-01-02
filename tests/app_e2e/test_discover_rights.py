@@ -381,9 +381,8 @@ def test_no_door_to_a_sheet_stands_for_who_does_not_read_the_library(
     page.locator('[data-sugmode="deck"]').click()
     page.locator('[data-part="deck/card"]').first.wait_for()
     page.wait_for_load_state("networkidle")
-    # A sheet read ahead of any gesture answers in silence; one a card draws would not.
-    asked = [answer.url for answer in refused if "/api/v1/media/" in answer.url and "ahead=true" not in answer.url]
-    assert asked == []
+    assert [answer.url for answer in refused if "/api/v1/media/" in answer.url] == []
+    assert "does not hold the right" not in page.locator("body").inner_text()
     _keep(page, f"deck-unshelved-{width}")
 
 
