@@ -56,7 +56,7 @@ const now = (answer: Partial<Now>) => drawn(createElement(PlayingTab), [
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
-  ui.rights = ["playback.view"];
+  ui.rights = ["playback.view", "library.read"];
   ui.remoteOn = false;
   ui.tab = "now";
   ui.query = "";
@@ -92,6 +92,13 @@ describe("a playback", () => {
 
 describe("on a desktop", () => {
   const two = [PLAYBACK, { ...PLAYBACK, playId: "b", device: { id: 3, name: "Firefox", kind: "browser" as const } }];
+
+  it("offers no sheet to an account that reads none", () => {
+    ui.rights = ["playback.view"];
+    const html = drawn(createElement(PlaybackDetail, { playback: PLAYBACK, now: 0 }));
+    expect(html).toContain('data-part="playback/facts"');
+    expect(html).not.toContain("data-playback-sheet");
+  });
 
   it("stands the chosen playback's detail beside the list, its row marked", () => {
     ui.beside = true;

@@ -4,6 +4,7 @@
 import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
 import { dayStampOf, timeOfDay } from "../../lib/clock";
 import { useEngineDrawing } from "../../lib/engine-drawing";
@@ -45,11 +46,13 @@ function Facts({ rows }: { rows: FactRow[] }): ReactElement {
   return <ol className={factList()} data-part="playback/facts"><FactRows rows={rows} /></ol>;
 }
 
-/** « Voir la fiche », or why there is none. */
-function SheetAct({ played }: { played: Schemas["MediumPlayed"] }): ReactElement {
+/** « Voir la fiche », or why there is none; nothing to an account that reads no sheet. */
+function SheetAct({ played }: { played: Schemas["MediumPlayed"] }): ReactElement | null {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
+  const rights = useRights();
   if (!played.medium) return <p className={guidance()} data-part="playback/gone">{t(`${say}gone`)}</p>;
+  if (!rights.holds("library.read")) return null;
   return (
     <div className={sheetActions({})}>
       <button className={actionButton({ kind: "panelAction" })} data-part="playback/see"

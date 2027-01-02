@@ -1303,8 +1303,7 @@ class EpisodeCorrections:
             raise _Blocked(CorrectionBlock.EPISODE_HELD, holds=held)
         root = Path(file.mount_path)
         try:
-            if deletable_folder((file.mount_path, file.media_folder)) is None:
-                raise _Blocked(CorrectionBlock.UNREADABLE)
+            _reached(root, file.media_folder)
             if names_another_medium(root / file.media_folder, "show", show.row.ids):
                 raise _Blocked(CorrectionBlock.OTHER_MEDIUM)
             place = _place_of(show, other, rows, files, file, target.season)
@@ -1656,14 +1655,15 @@ class EpisodeCorrections:
             AppConflict: ``library.correction_refused`` when the folder is not reached.
         """
         try:
+            if not DiskReading(root).reachable:
+                raise _refused(CorrectionBlock.DISK_UNREACHABLE)
             target = deletable_folder((str(root), folder))
-            if target is None and made and root.is_dir() and not os.path.lexists(root / folder):
+            if target is None and made and not os.path.lexists(root / folder):
                 target = (root.resolve(), root.resolve() / folder)
-            there = target is not None or root.is_dir()
         except OSError as exc:  # a mount that is dead answers nothing
             raise _refused(CorrectionBlock.UNREADABLE) from exc
         if target is None:
-            raise _refused(CorrectionBlock.UNREADABLE if there else CorrectionBlock.DISK_UNREACHABLE)
+            raise _refused(CorrectionBlock.UNREADABLE)
         return _DeletionPlan(
             ref=parse_media_ref(Provider.TVDB, "1"),
             item_id=ItemId(0),
@@ -2147,6 +2147,25 @@ def _place_of(
     return _other_folder(dest, rows, files, file, season)
 
 
+def _reached(root: Path, folder: str) -> None:
+    """Refuse a show folder that cannot be worked in, its disk judged as it is now.
+
+    The index says a disk is mounted as it was at the last scan: one unplugged since is said away, never unreadable.
+
+    Args:
+        root: The disk's root, as the index spells it.
+        folder: ``<category>/<show>``.
+
+    Raises:
+        _Blocked: ``disk_unreachable`` or ``unreadable``.
+        OSError: The disk does not answer.
+    """
+    if not DiskReading(root).reachable:
+        raise _Blocked(CorrectionBlock.DISK_UNREACHABLE)
+    if deletable_folder((str(root), folder)) is None:
+        raise _Blocked(CorrectionBlock.UNREADABLE)
+
+
 def _other_folder(
     show: ShowOfFile, rows: Collection[ItemId], files: Sequence[EpisodeFile], file: EpisodeFile, season: int
 ) -> _Place:
@@ -2167,8 +2186,7 @@ def _other_folder(
         OSError: A sheet cannot be read.
     """
     place = _folder_for(show, rows, files, file, season)
-    if deletable_folder((str(place.root), place.folder)) is None:
-        raise _Blocked(CorrectionBlock.UNREADABLE)
+    _reached(place.root, place.folder)
     if names_another_medium(place.root / place.folder, "show", show.row.ids):
         raise _Blocked(CorrectionBlock.OTHER_MEDIUM)
     return place

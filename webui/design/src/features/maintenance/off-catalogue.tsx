@@ -13,6 +13,7 @@ import { dayOf } from "../../lib/clock";
 import { sheetLinkAttributes } from "../../lib/held-identity";
 import { correctionWords } from "../../lib/refusal";
 import { Disclosure } from "../../ui/disclosure";
+import { QueuedActs } from "../../ui/queued-acts";
 import { TopicRow } from "../../ui/topic-row";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { Opener } from "../../ui/opener";
@@ -30,6 +31,9 @@ export const OFF_CATALOGUE = "off-catalogue";
 
 /** How many files of a season, or corrections, are drawn before the rest is asked for. */
 const DRAWN = 20;
+
+/** What is asked here that may wait its turn: a folder to make or to take back is never done on the spot. */
+const CORRECTION_ACTS = ["correct_episode", "undo_correction", "close_correction"] as const;
 
 /** The look of an answer under a row. */
 const ANSWER = actionButton({ kind: "panelAction", tone: "plain" });
@@ -358,6 +362,7 @@ export function OffCatalogue(): ReactElement {
   const { shows, accepted, compared, uncompared, unplaced, corrections } = queue.data;
   return (
     <>
+      <QueuedActs verbs={CORRECTION_ACTS} />
       {shows.length === 0 && unplaced.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say(compared === 0 ? "nothingCompared" : "empty")}</p> : null}
       {uncompared === 0 ? null : <p className={factDetail()} data-part="off-catalogue/uncompared">{say("uncompared", { count: uncompared })}</p>}
       {shows.map((show) => <ShowFiles key={`${show.ref.provider}:${show.ref.providerId}`} show={show} open={shows.length === 1} />)}

@@ -3,6 +3,7 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import i18next from "i18next";
 import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { panel, screens } from "../../lib/shell-doors";
@@ -211,6 +212,14 @@ function openSheet(played: Schemas["MediumPlayed"]): void {
   });
 }
 
+/** « Voir la fiche », to an account that reads one and for a medium that still has one. */
+function SeeSheet({ played }: { played: Schemas["MediumPlayed"] | undefined }): ReactElement | null {
+  const { t } = useTranslation();
+  const reads = useRights().holds("library.read");
+  if (!reads || !played?.medium) return null;
+  return <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} />;
+}
+
 /** The other acts on what plays. */
 function MoreChoices({ remote }: { remote: Remote }): ReactElement {
   const { t } = useTranslation();
@@ -220,7 +229,7 @@ function MoreChoices({ remote }: { remote: Remote }): ReactElement {
   const stopAfter = Boolean(remote.queue?.stopAfter);
   return (
     <Column>
-      {played?.medium ? <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
+      <SeeSheet played={played} />
       {now && remote.controls.includes("seek") ? (
         <PanelAct label={t(`${say}restart`)} part="remote/restart" onClick={() => closeThenApply(() =>
           seekTo(remote, 0, now.positionMs, t(`${msg}fromStart`)))} />
@@ -277,7 +286,7 @@ function QueueItem({ remote, item }: { remote: Remote; item: string }): ReactEle
           })} />
         </>
       ) : null}
-      {played.medium ? <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
+      <SeeSheet played={played} />
     </Column>
   );
 }
@@ -306,7 +315,7 @@ function EpisodeChoice({ remote, argument }: { remote: Remote; argument: string 
       <PanelAct label={t(`${say}randomSeasonN`, { season })} part="remote/random-season" onClick={() => closeThenApply(() =>
         play(id, { medium, kind: "show", scope: "season", season, order: "random", ...replaces }, { title: titleOf(played) },
           false, t(`${msg}seasonShuffled`, { season })))} />
-      <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} />
+      <SeeSheet played={played} />
     </Column>
   );
 }

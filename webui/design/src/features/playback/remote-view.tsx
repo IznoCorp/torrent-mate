@@ -55,6 +55,7 @@ function useEmpty(
 ): Empty {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
+  const reads = useRights().holds("library.read");
   const id = device.device.id;
   const name = device.device.name;
   const other = <StateAct label={t(`${say}panel.other`)} part="remote/other" onClick={() => openPanel("devices", id)} />;
@@ -114,7 +115,7 @@ function useEmpty(
       <div className={recentTiles()}>
         {ui.recent.map((one) => (
           <button type="button" key={`${one.provider}:${one.id}`} data-title={one.title} data-poster={one.poster ?? undefined}
-            data-playback-sheet={`${one.kind}:${one.provider}:${one.id}`}>
+            data-playback-sheet={reads ? `${one.kind}:${one.provider}:${one.id}` : undefined}>
             <Picture size="film" sources={[one.poster]} />
             <b>{one.title}</b>
           </button>
@@ -219,17 +220,18 @@ function MessageLine({ line, remote, ui, at, layout }: {
   return layout === "screen" ? <div className={platePlace()}>{drawn}</div> : drawn;
 }
 
-/** What plays, its name and its state; the whole opens its sheet. */
+/** What plays, its name and its state; the whole opens its sheet, to an account that reads one. */
 function RemoteHead({ remote, layout }: { remote: Remote; layout: Layout }): ReactElement {
   const { t } = useTranslation();
+  const reads = useRights().holds("library.read");
   const played = remote.played;
   const title = played ? titleOf(played) : "";
   const sub = played ? subOf(played) : "";
   const film = played?.kind === "movie";
   return (
     <button type="button" className={head()} data-part="remote/head" data-title={title} data-poster={played?.poster ?? undefined}
-      aria-label={t(`${say}dock.sheet`, { title, sub })}
-      data-playback-sheet={played?.medium ? `${film ? "movie" : "show"}:${played.medium.provider}:${played.medium.providerId}` : undefined}>
+      aria-label={reads ? t(`${say}dock.sheet`, { title, sub }) : undefined}
+      data-playback-sheet={played?.medium && reads ? `${film ? "movie" : "show"}:${played.medium.provider}:${played.medium.providerId}` : undefined}>
       <PlayedPicture played={played} size={film ? "film" : layout === "pane" ? "pane" : "head"} />
       <span className="min-w-0">
         <b className="block text-7 font-semibold leading-[1.2]">{title}</b>
