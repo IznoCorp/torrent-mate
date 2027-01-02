@@ -370,21 +370,21 @@ def test_each_account_reads_what_is_held_and_what_it_follows(
             expected = {"101": "held", "102": "missing", "103": "missing", "104": "missing", "107": "unknown"}
             expected[followed] = "followed"
             assert _marks(page) == expected
-            assert "1 held · 1 followed · 2 to discover · 1 not checked" in _said(page, '[data-part="explore/meter"]')
+            assert "1 in library · 1 followed · 2 to discover · 1 not checked" in _said(page, '[data-part="explore/meter"]')
             assert _pill(page) == "All5"
 
             page.goto(f"{explored.origin}/studio/{SMALL_STUDIO}")
             page.locator(f'{_SCREEN} [data-part="tile"][data-mark]').first.wait_for()
             assert _marks(page)["9001"] == "partial"
             assert _marks(page)[followed] == "followed"
-            assert "2 held · 1 followed · 2 to discover · 1 not checked" in _said(page, '[data-part="explore/meter"]')
+            assert "2 in library · 1 followed · 2 to discover · 1 not checked" in _said(page, '[data-part="explore/meter"]')
             assert _pill(page) == "All6"
 
             # A filter's figure is the number of titles its list holds.
             page.goto(f"{explored.origin}/studio/{SMALL_STUDIO}?only=held")
             page.locator(f'{_SCREEN} [data-part="tile"][data-mark]').first.wait_for()
             assert sorted(_marks(page)) == ["101", "9001"]
-            assert _pill(page) == "Held2"
+            assert _pill(page) == "Inlibrary2"
 
 
 def test_the_way_back_runs_through_every_page_to_the_same_place(explored: Explored, browser: Browser) -> None:
@@ -430,7 +430,7 @@ def test_a_row_says_the_count_of_the_list_it_opens(explored: Explored, browser: 
         _stands_at(page, left)
         _scroll(page, 0)
         coming = page.locator(f'{_SCREEN} [data-part="explore/aside/upcoming"]')
-        assert "Coming · 2" in coming.inner_text()
+        assert "Upcoming · 2" in coming.inner_text()
         coming.click()
         page.wait_for_url("**part=upcoming**")
         page.locator(f'{_SCREEN} [data-part="tile"][data-provider-id="106"]').wait_for()
@@ -477,7 +477,7 @@ def test_a_title_two_pages_both_hold_is_listed_and_counted_once(explored: Explor
         # Sixty films, of which the one repeated place hides one.
         assert len(drawn) == 59
         assert _pill(page) == "All59"
-        assert "0 held · 59 to discover" in _said(page, '[data-part="explore/meter"]')
+        assert "0 in library · 59 to discover" in _said(page, '[data-part="explore/meter"]')
 
 
 def test_a_title_the_next_page_repeats_is_not_drawn_again(explored: Explored, browser: Browser) -> None:
