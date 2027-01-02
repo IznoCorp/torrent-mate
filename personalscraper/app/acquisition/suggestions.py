@@ -570,10 +570,11 @@ class Suggestions:
             # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
             # serves (row 939).
             own, viewed = ([], {}) if apart is not None and after is not None else self._own_viewed(actor, store)
+            deck = [] if apart is not None and after is not None else _whole(store)
             left = (
                 []
                 if apart is not None and after is not None
-                else self._left(actor, store, ownership, _whole(store), own, watched)
+                else self._left(actor, store, ownership, deck, own, watched)
             )
             if after is None:
                 totals = {"movie": 0, "show": 0}
@@ -592,9 +593,10 @@ class Suggestions:
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served], viewed)
             source = store.suggestions.source() or (own[0].provider if own else None)
-            # A DECK ANOTHER ACCOUNT'S FOLLOWS FED is an empty one to a reader it leaves no card of.
-            bare = apart is None and cursor is None and (source is None or not left)
-            bare = bare and self._nothing_to_resemble(actor, store)
+            # A DECK THE OTHERS' FOLLOWS ALONE FED is an empty one to a reader who follows nothing. Any other card in it
+            # has its own reason not to be shown: rejected, or of the kind not asked.
+            drawn = source is not None and any(row.reason != "similar_to_followed" for row in [*deck, *own])
+            bare = apart is None and cursor is None and not drawn and self._nothing_to_resemble(actor, store)
         book = self._titles.book() if self._titles is not None and any(one[2] for one in served) else None
         seasons = {_key_of(row): season for row, season in returns}
         items = tuple(

@@ -6,6 +6,7 @@ part, and two accounts follow different titles.
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import time
@@ -448,6 +449,20 @@ def test_a_silent_provider_is_said_never_an_empty_list(explored: Explored, brows
             assert "The metadata provider is not answering" in error.inner_text()
             assert page.locator(f'{_SCREEN} [data-part="surface-error/retry"]').is_visible()
             assert "No known title" not in _said(page)
+
+
+@pytest.mark.parametrize("viewport", [PHONE, DESKTOP], ids=["phone", "desktop"])
+def test_a_person_the_catalogue_ignores_is_said_so(
+    explored: Explored, browser: Browser, viewport: dict[str, int]
+) -> None:
+    """The page speaks of a person, not of a medium of the library, and offers no second try."""
+    context, page = _opened(browser, explored, "owner", viewport)
+    with context:
+        page.goto(f"{explored.origin}/person/999999")
+        page.get_by_text("The catalogue does not know this person.").wait_for()
+        assert page.locator(f'{_SCREEN} [data-part="surface-error/retry"]').count() == 0
+        if folder := os.environ.get("APP_E2E_SCREENS"):
+            page.screenshot(path=Path(folder) / f"person-not-known-{viewport['width']}.png")
 
 
 def test_a_title_two_pages_both_hold_is_listed_and_counted_once(explored: Explored, browser: Browser) -> None:

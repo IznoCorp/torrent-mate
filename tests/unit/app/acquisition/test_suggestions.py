@@ -614,6 +614,28 @@ class TestNothingToResemble:
 
         assert (page.items, page.nothing_to_resemble) == ((), True)
 
+    @pytest.mark.parametrize("rejected", [False, True], ids=["the other kind asked", "every card rejected"])
+    def test_a_deck_that_draws_on_what_is_popular_is_no_empty_one(
+        self, store: ConcreteAcquireStore, tmp_path: Path, rejected: bool
+    ) -> None:
+        """Over an empty library, a card kept from view for its own reason leaves the deck what it is."""
+        store.suggestions.replace_deck([_row("tmdb", "7", reason="popular_now")])
+        account = _actor().account_id
+        service = Suggestions(
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            open_ownership=_Library,
+            open_index=lambda: nullcontext(_NoTitles()),
+            cursor_key=lambda: b"k" * 32,
+            rejections=_Rejections({account: {("tmdb", "7", "show")}} if rejected else {}),
+            owner=lambda: "account-owner",
+            bus=EventBus(),
+            held=list,
+        )
+
+        page = service.read(_actor(), None, kind=None if rejected else "movie")
+
+        assert (page.items, page.nothing_to_resemble) == ((), False)
+
 
 def _walk(service: Suggestions, limit: int, **asked: object) -> list[str]:
     """Every card's provider id, page after page."""
