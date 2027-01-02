@@ -7564,7 +7564,7 @@
         "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
         "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
         "no_torrent_client": "Aucun client de torrents n'est configuré : rien ne peut être copié. Configurez-en un, puis relancez.",
-        "torrent_not_completed": "Le téléchargement n'est pas terminé dans qBittorrent : impossible de le copier. Laissez-le finir, puis relancez.",
+        "torrent_not_completed": "Le téléchargement n'est pas terminé dans le client de torrents : impossible de le copier. Laissez-le finir, puis relancez.",
         "client_off": "Le client de torrents est désactivé : aucun téléchargement à récupérer",
         "client_locked_out": "Le client de torrents a verrouillé l'accès",
         "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
