@@ -286,7 +286,7 @@ class SessionService:
         return self._account_actor(store, session.account_id)
 
     def current_actor(self, account_id: AccountId) -> Actor | None:
-        """The actor an account is now, for an act it left standing (a follow rule asking by itself).
+        """The actor an account is now, for an act it left standing.
 
         Args:
             account_id: The account.

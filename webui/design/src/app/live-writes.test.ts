@@ -17,7 +17,7 @@ const JOURNEYS = "/api/v1/acquisition/journeys";
 const INDEX = "/api/v1/maintenance/index-health";
 const JOURNAL = "/api/v1/maintenance/destructive-log";
 // A person's and a studio's pages mark each title as held or followed.
-const EXPLORE = ["/api/v1/people", "/api/v1/studios"];
+const EXPLORE = ["/api/v1/people", "/api/v1/studios", "/api/v1/sagas"];
 
 describe("what each of these events refreshes", () => {
   // Each event long after the one before: two reads of the library are held apart (`LIBRARY_EVERY_MS`).
@@ -28,8 +28,8 @@ describe("what each of these events refreshes", () => {
   it.each([
     ["AcquisitionChanged", ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons", ...EXPLORE]],
     ["SeriesUnfollowed",
-      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/rules", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons", ...EXPLORE]],
-    ["SuggestionsChanged", ["/api/v1/acquisition/suggestions", "/api/v1/acquisition/rules"]],
+      ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/library/incomplete", "/api/v1/media/seasons", ...EXPLORE]],
+    ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", "/api/v1/acquisition/to-handle", JOURNEYS, "/api/v1/staging/quarantine", "/api/v1/maintenance/disks", JOURNAL]],
     ["TrailerDownloaded", ["/api/v1/media", "/api/v1/maintenance/owed"]],

@@ -1,4 +1,4 @@
-"""The exploration routes: a person's titles and a studio's, each ONE call on the exploration service.
+"""The exploration routes: a person's titles, a studio's and a saga's, each ONE call on the exploration service.
 
 The contract files them under its ``media`` tag.
 """
@@ -20,6 +20,7 @@ from personalscraper.http_v1.models.explore import (
     PersonJob,
     PersonSectionName,
     PersonTitlesModel,
+    SagaTitlesModel,
     StudioSectionName,
     StudioTitlesModel,
     TitleKind,
@@ -37,6 +38,7 @@ StudioIdParam = Annotated[
     int,
     Path(alias="studioId", ge=1, le=SQLITE_MAX_INTEGER, description="the TMDB id of the studio, or of the network"),
 ]
+SagaIdParam = Annotated[int, Path(alias="sagaId", ge=1, le=SQLITE_MAX_INTEGER, description="the saga's TMDB id")]
 OfParam = Annotated[
     CompanyOf, Query(description="a studio, or a show's broadcaster (`network`): TMDB numbers them apart")
 ]
@@ -199,3 +201,33 @@ def read_studio_titles(
             page=page,
         )
     )
+
+
+@router.get(
+    "/sagas/{sagaId}/titles",
+    operation_id="readSagaTitles",
+    response_model=SagaTitlesModel,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=_RESPONSES,
+)
+def read_saga_titles(
+    saga_id: SagaIdParam,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> SagaTitlesModel:
+    """A saga's films, each saying where it stands.
+
+    Args:
+        saga_id: The saga.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The films.
+
+    Raises:
+        AppNotFound: ``media.not_found``.
+        AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.
+    """
+    return SagaTitlesModel.from_read(app_services.exploration.saga_titles(signed_in, saga_id))

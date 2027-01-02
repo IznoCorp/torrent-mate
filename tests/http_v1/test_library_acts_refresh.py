@@ -95,8 +95,7 @@ _LEAVE_IT: Final = frozenset(
     "grabSeasonForFollow grabForFollow rejectSuggestion undoSuggestionRejection "
     "showOtherSuggestions runDetection "
     "requeueJourney setJourneyYear answerJourneyAudio resolvePlexMatch abandonJourney dismissClosure removeDownload "
-    "previewRanking setAcquisitionProfile setAcquisitionPause createFollowRule updateFollowRule deleteFollowRule "
-    "requestRuleMatches refuseRuleMatch undoRuleMatchRefusal "
+    "previewRanking setAcquisitionProfile setAcquisitionPause "
     # RWK keeps its torrents for the ratio alone: none is ever filed.
     "runRatioPass takeRatioCandidate "
     # The trackers.

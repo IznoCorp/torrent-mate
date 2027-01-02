@@ -1209,8 +1209,6 @@ def preview_handover(
         for follow in follows:
             why = f", {'; '.join(follow.doubts)}" if follow.doubts else ""
             say(f"  {follow.row['title']} ({len(follow.wanted)} still wanted{why})")
-    sql = "SELECT COUNT(*) AS n FROM follow_rule WHERE deleted_at IS NULL"
-    say(f"follow rules that stay: {rows(preprod.stores.acquire_db, sql)[0]['n']}")
     marks = rejections(preprod, selection.accounts)
     every = rows(preprod.stores.app_db, "SELECT COUNT(*) AS n FROM suggestion_rejection")[0]["n"]
     say(f"« not interested » marks carried: {len(marks)}, waiting for an account not signed in: {every - len(marks)}")

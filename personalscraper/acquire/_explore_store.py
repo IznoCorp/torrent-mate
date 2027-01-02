@@ -1,6 +1,6 @@
 """``explore_kept`` sub-store (migration 067): the last list each exploration page read from the provider.
 
-Same pattern as ``_rule_store.py``. A list holds provider facts only, never what the library or an account knows: those
+A list holds provider facts only, never what the library or an account knows: those
 are read at each display. It is kept so that a page still shows something, with its date, when the provider does not
 answer. Bounded three ways: in age (TMDB's terms forbid keeping its information over six months), in number and in
 the size of one list.

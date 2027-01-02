@@ -14,7 +14,6 @@ import { configurationRoutes } from "./configuration";
 import { crossSeedRoutes } from "./cross-seed";
 import { decisionRoutes } from "./decisions";
 import { exploreRoutes } from "./explore";
-import { followRuleRoutes } from "./follow-rules";
 import { libraryRoutes } from "./library";
 import { offCatalogueRoutes } from "./off-catalogue";
 import { playbackRoutes } from "./playback";
@@ -54,7 +53,6 @@ export function routes(): MockRoute[] {
     ...mediaFilesRoutes(),
     ...exploreRoutes(),
     ...acquisitionRoutes(),
-    ...followRuleRoutes(),
     ...acquisitionVerbRoutes(),
     ...closureRoutes(),
     ...requesterRoutes(),

@@ -109,7 +109,7 @@ describe("what a form of the page holds unsent", () => {
   });
 
   it.each([
-    "features/follow-rules/rule-screen.tsx", "features/acquisition/by-identifier.tsx",
+    "features/acquisition/by-identifier.tsx",
     "features/maintenance/off-catalogue-form.tsx", "features/maintenance/quarantine.tsx",
     "features/library/selection-bar.tsx",
   ])("%s marks it", (file) => {

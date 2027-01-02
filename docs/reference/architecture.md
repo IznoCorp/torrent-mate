@@ -432,7 +432,7 @@ events, a hard import boundary (see Module relationships).
   (`core.ownership`, `core.delete_permit`: `acquire/delete_authority.py` implements `DeletePermit` and
   `SeedObligationRecorder`; a lookup it cannot read raises `ObligationsUnreadable`, which every deleter refuses on).
 - **Store**: `ConcreteAcquireStore` (`acquire/store.py`) backs `acquire.db` with sub-stores on one connection
-  (follow, wanted, seed, ratio, cross-seed, watch, aired catalogue, provenance, trackers, suggestions, follow rules, requesters, the
+  (follow, wanted, seed, ratio, cross-seed, watch, aired catalogue, provenance, trackers, suggestions, requesters, the
   candidates of a search). The larger ones live in their own `_*_store.py`. Writers serialise on `BEGIN IMMEDIATE`;
   reads take no lock; `build_acquire_store` returns an inert lazy handle, so a command that never touches acquisition
   state opens nothing.
@@ -479,7 +479,7 @@ readings apart do not list, has its obligation withdrawn; one it holds after a f
 | `detect.py`, `airing.py`, `cadence.py`, `catalogue.py` | what is wanted: aired-episode detection, the catalogue, the re-search cadence |
 | `reconcile.py`, `obligations.py`, `standing.py` | wanted ↔ library ↔ client; the obligation sweep; the ratio standing |
 | `ratio_cost.py`, `_ratio_store.py` | what a release costs in ratio and what a held torrent gives back: the arithmetic and its tables |
-| `follow_rules.py`, `_rule_store.py` | the follow rules: what a studio, a director, a collection, a title or an IMDb id matches, and what each rule asked for |
+| `provider_title.py` | a title nobody follows yet, as a provider's list gives it: what the library, the follows and the refusals are asked about it |
 | `suggestions_refresh.py`, `library_synopses.py` | the suggestions deck, then, with the calls it left, the library's synopses in the metadata language |
 | `cross_seed*.py` | the cross-seed engine, its quota and its publication |
 

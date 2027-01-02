@@ -1,8 +1,8 @@
 """Where each title of an exploration list stands: held, held in part, followed, refused.
 
-ONE LOCAL READING for any number of titles, and never a request per title. It is the reading the library and the
-follow rules make: ``LiveTitles.holds`` says what is held, ``CatalogueView.library_completeness`` what a held show
-lacks, the follows and the account's rejections the rest.
+ONE LOCAL READING for any number of titles, and never a request per title. It is the reading the library makes:
+``LiveTitles.holds`` says what is held, ``CatalogueView.library_completeness`` what a held show lacks, the follows and
+the account's rejections the rest.
 
 A title the library may hold without this reading seeing it is said ``unknown``, never ``missing``: the library could
 not be read whole, or it holds a title of that name with no TMDB id, by which the provider's lists name theirs.
@@ -16,11 +16,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from personalscraper.acquire.follow_rules import RuleMatch, title_words
+from personalscraper.acquire.provider_title import ProviderTitle, title_words
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
-from personalscraper.app.acquisition.follow_rules import Refusals
 from personalscraper.app.acquisition.model import FollowId
+from personalscraper.app.acquisition.refused_titles import Refusals
 from personalscraper.app.acquisition.suggestions import rejection_keys
 from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.library.listing import open_reader
@@ -149,7 +149,7 @@ class Marker:
         self._today = today
         self._max_film_bytes = max_film_bytes
 
-    def mark(self, actor: Actor, titles: Sequence[RuleMatch]) -> tuple[dict[tuple[str, int], Marked], bool]:
+    def mark(self, actor: Actor, titles: Sequence[ProviderTitle]) -> tuple[dict[tuple[str, int], Marked], bool]:
         """Say where each title stands.
 
         Args:
@@ -198,7 +198,7 @@ class Marker:
                 )
         return marks, library.unread
 
-    def _read_library(self, titles: Sequence[RuleMatch]) -> _Library:
+    def _read_library(self, titles: Sequence[ProviderTitle]) -> _Library:
         """Read the library once for a list.
 
         Args:
@@ -259,7 +259,7 @@ class Marker:
         return read[row.id]
 
 
-def _possession(library: _Library, title: RuleMatch, held_row: IndexItem | None) -> Possession:
+def _possession(library: _Library, title: ProviderTitle, held_row: IndexItem | None) -> Possession:
     """Whether the library holds a title; a doubt is said, never « not held »."""
     if held_row is not None and held_row.item_id in library.short:
         return "partial"
@@ -268,10 +268,10 @@ def _possession(library: _Library, title: RuleMatch, held_row: IndexItem | None)
     return "unknown" if library.unread or _may_be_held(title, library.untold) else "missing"
 
 
-def _with_ids(title: RuleMatch, ids: dict[str, int | str]) -> RuleMatch:
+def _with_ids(title: ProviderTitle, ids: dict[str, int | str]) -> ProviderTitle:
     """The title under every id it is known by."""
     tvdb, imdb = ids.get("tvdb"), ids.get("imdb")
-    return RuleMatch(
+    return ProviderTitle(
         kind=title.kind,
         tmdb_id=title.tmdb_id,
         title=title.title,
@@ -282,7 +282,7 @@ def _with_ids(title: RuleMatch, ids: dict[str, int | str]) -> RuleMatch:
     )
 
 
-def _may_be_held(title: RuleMatch, untold: dict[tuple[str, str], list[int | None]]) -> bool:
+def _may_be_held(title: ProviderTitle, untold: dict[tuple[str, str], list[int | None]]) -> bool:
     """Whether the library holds a title of that name and year that carries no TMDB id.
 
     Args:

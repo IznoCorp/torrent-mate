@@ -1,6 +1,7 @@
 // The exploration mocks draw every state the screens will need.
 import { afterEach, describe, expect, it } from "vitest";
 import { exploreRoutes } from "./handlers/explore";
+import { OPERATION_RIGHTS } from "./operation-rights";
 import { resetMockState } from "./state";
 import { settled } from "./router";
 
@@ -61,5 +62,14 @@ describe("the exploration mocks", () => {
     const { items, tally } = ask("readPersonTitles", { personId: "900002" }, "job=directing").payload;
     expect(tally.held + tally.followed + tally.missing).toBeLessThanOrEqual(items.length);
     expect(tally.missing).toBe(items.filter((one: { state: string }) => one.state === "none").length);
+  });
+
+  it("draws a saga's films, newest first, some still to come, to the asking accounts", () => {
+    const { items } = ask("readSagaTitles", { sagaId: "468552" }).payload;
+    const dates = items.map((one: { releaseDate: string | null }) => one.releaseDate ?? "");
+    expect(items.length).toBeGreaterThan(3);
+    expect(dates).toEqual([...dates].sort().reverse());
+    expect(ask("readSagaTitles", { sagaId: "2" }).payload.items.some((one: { upcoming: boolean }) => one.upcoming)).toBe(true);
+    expect(OPERATION_RIGHTS.readSagaTitles).toBe("acquisition.request");
   });
 });
