@@ -34,13 +34,13 @@ PersonalScraper Pipeline LIVE  canonical-live
 7/9 VERIFY
    verify: movie7.mkv — fixed
    2 OK, 1 skip, 1 err (5.0s)
-   movie9: verified (movies)
+   movie9: verified (films)
    movie8: blocked by verification — points not met: nfo_present
 
 8/9 TRAILERS
    trailers: movie8.mkv — blocked
    3 OK, 2 err (6.0s)
-   The trailers' state is held by another process
+   Another process is using the trailer status
 
 9/9 DISPATCH
    dispatch: movie9.mkv — cleaned
