@@ -159,6 +159,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.JOURNEY_YEAR_NOT_AWAITED: "This journey waits on no year: another cause blocks it, or it goes on.",
     RefusalCode.JOURNEY_AUDIO_NOT_AWAITED: "This journey asks nothing about its audio, or no longer.",
     RefusalCode.JOURNEY_NOTHING_TO_CONFIRM: "Plex shows no item for this folder: there is no match to confirm.",
+    RefusalCode.JOURNEY_PLEX_MATCH_CHANGED: "Plex shows another match than the one you answered.",
     RefusalCode.TUNNEL_MEDIUM_FILED: "The tunnel's medium is filed: it left the staging.",
     RefusalCode.DECISION_NOT_FOUND: "No decision answers this id.",
     RefusalCode.DECISION_NOT_PENDING: "This decision is already settled.",

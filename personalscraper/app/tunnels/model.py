@@ -457,6 +457,20 @@ class Tunnel:
         )
         return lifted if lifted is not None and lifted.reason is BlockReason.PLEX_MATCH else None
 
+    @property
+    def checks_match_again(self) -> bool:
+        """Whether a Plex match somebody was shown is being checked again: an answer to it waits for the check's end.
+
+        A check Plex does not answer is one still: it goes on by itself once Plex does.
+
+        Returns:
+            Whether it is.
+        """
+        under_way = self.state in MOVING_STATES or (
+            self.state is TunnelState.BLOCKED and self.block_reason is BlockReason.PLEX_UNREACHABLE
+        )
+        return under_way and self.rung is Rung.PLEX and self.lifted_match is not None
+
     def _require(self, move: str, *allowed: TunnelState) -> None:
         """Refuse a move the tunnel's state does not allow.
 
