@@ -1440,6 +1440,7 @@ class TestSharedPlexProfiles:
     def test_an_admin_reads_what_may_be_given_and_what_each_account_has(
         self, store: AppStore, accounts: RosterService, admin: Actor, published: list[AccountRightsChanged]
     ) -> None:
+        """The Plex Home profiles are offered, a friend's is not, and each account says its own."""
         sofa = _home_profile(store)
         _home_profile(store, 44, "Friend", Circle.FRIEND)
 
@@ -1460,6 +1461,7 @@ class TestSharedPlexProfiles:
     def test_one_profile_goes_to_several_accounts_and_is_taken_back(
         self, store: AppStore, accounts: RosterService, admin: Actor
     ) -> None:
+        """Giving twice changes nothing; taking back from one leaves the other."""
         sofa = _home_profile(store)
         accounts.set_shared_profile(admin, "account-guest", sofa, shared=True)
         accounts.set_shared_profile(admin, "account-household", sofa, shared=True)
@@ -1471,6 +1473,7 @@ class TestSharedPlexProfiles:
     def test_a_manager_who_is_not_admin_neither_reads_nor_sets_them(
         self, store: AppStore, accounts: RosterService, manager: Actor
     ) -> None:
+        """Refused before the account is looked up, and the roster says nothing of profiles."""
         sofa = _home_profile(store)
 
         refusal = _refusal(lambda: accounts.set_shared_profile(manager, "nobody", sofa, shared=True))
@@ -1483,6 +1486,7 @@ class TestSharedPlexProfiles:
     def test_an_unknown_account_or_a_profile_not_offered_is_not_found(
         self, store: AppStore, accounts: RosterService, admin: Actor
     ) -> None:
+        """Each is its own refusal, and nothing is written."""
         sofa = _home_profile(store)
         friend = _home_profile(store, 44, "Friend", Circle.FRIEND)
 
@@ -1496,6 +1500,7 @@ class TestSharedPlexProfiles:
     def test_a_deleted_accounts_rows_leave_with_it(
         self, store: AppStore, accounts: RosterService, admin: Actor
     ) -> None:
+        """The account's rows go with it."""
         sofa = _home_profile(store)
         accounts.set_shared_profile(admin, "account-guest", sofa, shared=True)
 

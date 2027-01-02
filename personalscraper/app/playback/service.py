@@ -23,7 +23,6 @@ from personalscraper.app.playback.model import (
     MediumPerson,
     NowRow,
     Person,
-    PersonRow,
     Playback,
     Played,
     Viewing,

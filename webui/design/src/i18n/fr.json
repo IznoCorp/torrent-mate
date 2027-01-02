@@ -4243,6 +4243,13 @@
       "roleHoldsNothing": "Ce rôle ne détient aucun droit.",
       "rightHeld": "autorisé",
       "rightNotHeld": "non autorisé",
+      "sharedProfiles": {
+        "what": "Profil Plex partagé : ce qui est regardé sur ce profil compte comme vu par cette personne.",
+        "grant": "Ajouter le profil « {{name}} »",
+        "withdraw": "Retirer le profil « {{name}} »",
+        "shared": "ajouté",
+        "notShared": "non ajouté"
+      },
       "makeAdmin": {
         "heading": "Donner le rôle Admin à {{name}} ?",
         "body": "Le rôle Admin contourne tous les droits, présents et à venir : comptes et mots de passe, configuration, pipeline, trackers, suppression de médias.",
@@ -6817,6 +6824,8 @@
       "admin_untouchable": "Un compte Admin ne se change que par un Admin.",
       "last_admin": "Refusé : le serveur resterait sans Admin.",
       "access_admin_only": "Seul un Admin coupe ou rétablit l'accès d'un compte.",
+      "profiles_admin_only": "Seul un Admin règle les profils Plex partagés.",
+      "profile_unknown": "Ce profil Plex ne peut pas être partagé.",
       "owner_access": "L'accès du propriétaire du serveur Plex ne se coupe jamais.",
       "own_access": "Votre propre accès ne se coupe pas d'ici.",
       "delete_admin_only": "Seul un Admin supprime un compte.",

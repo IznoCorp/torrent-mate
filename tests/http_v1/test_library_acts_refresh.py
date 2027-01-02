@@ -86,8 +86,8 @@ _LEAVE_IT: Final = frozenset(
     # The accounts, the notices, the configuration, the engine's levers.
     "signIn signOut changeOwnPassword setOwnLanguage revokeOwnSession updateNotificationPreference registerPushDevice "
     "unregisterPushDevice markNoticesRead signInWithPlex startPlexSignIn reassignRequester createAccount updateAccount "
-    "deleteAccount createRole updateRole deleteRole resetAccountPassword setAccountAccess setAccountSharedProfile updateSecrets "
-    "updateConfigurationFile restartWeb pausePipeline resumePipeline killPipeline setWatcher "
+    "deleteAccount createRole updateRole deleteRole resetAccountPassword setAccountAccess updateSecrets "
+    "setAccountSharedProfile updateConfigurationFile restartWeb pausePipeline resumePipeline killPipeline setWatcher "
     # The remote acts on players, never on the library.
     "commandRemote playOnDevice changeRemoteQueue stopPlayback "
     # The follows, the searches and the downloads: what they bring is filed by a journey.

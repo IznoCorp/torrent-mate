@@ -44,6 +44,7 @@ def _watched_on_sofa(app_store: AppStore, tmdb: int) -> None:
 def test_a_shared_profiles_viewing_is_seen_by_every_account_it_is_given_to(
     app_store: AppStore, acquire: ConcreteAcquireStore
 ) -> None:
+    """Both accounts have seen it and are seeded by it; the third is not."""
     sofa = _sofa(app_store)
     _watched_on_sofa(app_store, 5)
     assert seen_titles(app_store, _MINE) == set()
@@ -60,6 +61,7 @@ def test_a_shared_profiles_viewing_is_seen_by_every_account_it_is_given_to(
 
 
 def test_an_account_with_no_plex_link_counts_the_profile_it_is_given(app_store: AppStore) -> None:
+    """A password account has the shared profile's viewings alone."""
     sofa = _sofa(app_store)
     app_store.playback.set_shared(_PLAIN, sofa, shared=True)
 
@@ -67,6 +69,7 @@ def test_an_account_with_no_plex_link_counts_the_profile_it_is_given(app_store: 
 
 
 def test_taking_the_profile_back_stops_counting_it(app_store: AppStore) -> None:
+    """What counted is the account's own again."""
     sofa = _sofa(app_store)
     own = people_of(app_store, _MINE)
     app_store.playback.set_shared(_MINE, sofa, shared=True)
@@ -78,6 +81,7 @@ def test_taking_the_profile_back_stops_counting_it(app_store: AppStore) -> None:
 
 
 def test_a_cut_account_counts_nothing(app_store: AppStore) -> None:
+    """Neither its own identity nor what it shares."""
     app_store.playback.set_shared(_MINE, _sofa(app_store), shared=True)
     app_store.accounts.set_sign_in_allowed(_MINE, allowed=False, now=1)
 
@@ -85,6 +89,7 @@ def test_a_cut_account_counts_nothing(app_store: AppStore) -> None:
 
 
 def test_only_a_plex_home_profile_that_is_nobodys_account_may_be_shared(app_store: AppStore) -> None:
+    """A profile that becomes an account's identity counts for that account alone."""
     sofa = _sofa(app_store)
     assert [one.id for one in shareable(app_store)] == [sofa]
 
@@ -98,6 +103,7 @@ def test_only_a_plex_home_profile_that_is_nobodys_account_may_be_shared(app_stor
 
 
 def test_a_profile_that_left_the_home_stops_counting(app_store: AppStore) -> None:
+    """The row stays, and says nothing."""
     sofa = _sofa(app_store)
     app_store.playback.set_shared(_MINE, sofa, shared=True)
     _sofa(app_store, circle=Circle.FRIEND)
@@ -107,6 +113,7 @@ def test_a_profile_that_left_the_home_stops_counting(app_store: AppStore) -> Non
 
 
 def test_the_shared_profile_opens_nothing_of_the_playbacks(app_store: AppStore) -> None:
+    """Who the reader is, and what they may see, stay on their own link."""
     sofa = _sofa(app_store)
     app_store.playback.set_shared(_MINE, sofa, shared=True)
     view = PlaybackView(app_store, book=lambda: None, link_of=lambda account: (11, False, "11"))  # type: ignore[arg-type,return-value]

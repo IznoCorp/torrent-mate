@@ -684,9 +684,7 @@ class TestSetAccountSharedProfile:
         """200 with the account's profiles; the roster lists what may be given."""
         client = v1_client(role="admin")
         _add_account(client, "account-guest", "local-guest")
-        sofa = _services(client).app_store.playback.put_person(
-            33, plex_id=33, name="Sofa", circle=Circle.HOME, now=0
-        )
+        sofa = _services(client).app_store.playback.put_person(33, plex_id=33, name="Sofa", circle=Circle.HOME, now=0)
 
         response = client.put(f"/accounts/account-guest/shared-profiles/{sofa}", json={"shared": True})
 
