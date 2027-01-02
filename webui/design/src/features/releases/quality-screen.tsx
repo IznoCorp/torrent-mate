@@ -1,38 +1,28 @@
 // design/src/features/releases/quality-screen.tsx
 // The quality-profile screen (NOT the account page at `?page=profil`).
 //
-// IT OFFERS WHAT THE SERVER HOLDS, AND NOTHING ELSE. A follow's profile is the default one, and what this acquisition
-// changes in it for itself alone, in one write (`setAcquisitionProfile`): a resolution floor, one per requester, the
-// VOSTFR exception, and what it keeps to or puts first. The default profile, opened at `/quality/global`, is one
-// configuration setting: the audio a release must carry (`acquire.accepted_audio`).
+// IT OFFERS WHAT THE SERVER HOLDS, AND NOTHING ELSE. A follow's profile is the general one, and what this acquisition
+// changes in it for itself alone, in one write (`setAcquisitionProfile`): a minimum resolution, one per requester, the
+// VOSTFR exception, and what it keeps to or puts first. The general profile, opened at `/quality/global`, is its own
+// page (`general-profile.tsx`), written in the settings.
 //
 // « ENREGISTRER » SENDS, AND THE ANSWER IS SAID: the follow as the server answered it, with the floor in force;
 // the configuration's own refusal; or that the write is held.
 import { useState } from "react";
 import type { TFunction } from "i18next";
-import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams, useSearch } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
 import { nothingSought } from "../../lib/follow-outcome";
 import { useTakenBelow } from "./taken-below-read";
-import { Icon } from "../../ui/icon";
-import { type Release, type Resolution } from "../../features/releases/types";
-import { useStoreContent } from "../../lib/store-access";
+import { type Release } from "../../features/releases/types";
 import {
   actionButton,
   factsPanel,
   keyValueRow,
-  option,
-  optionKind,
-  optionLabel,
-  optionList,
-  optionMark,
   qualityHint,
   ruleNote,
-  sectionHeading,
-  sheetActions,
 } from "../../ui/variants";
 import { qualityGroup } from "../../features/releases/variants";
 import { toast } from "../../lib/shell-doors";
@@ -44,34 +34,26 @@ import { isOwn, isRequester } from "../../lib/rights";
 import { followKeyOf } from "../../lib/follow-key";
 import {
   FOLLOW_KEY_ADDRESS,
-  defaultProfileSaid,
-  saveAcceptedAudio,
   saveProfile,
   type ProfileParts,
-  useAcceptedAudio,
   useFollowAt,
+  useGeneralProfile,
   useHeldProfile,
 } from "../../lib/own-quality";
-import { pendingEdits } from "../../lib/pending-edits-door";
 import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { MediaKind } from "../../lib/held-identity";
-import { overrideWords, restricts, sameOverride, type ProfileOverride } from "../../lib/profile-override";
+import { floorWords, overrideWords, restricts, sameOverride, type Floor, type ProfileOverride } from "../../lib/profile-override";
 import { AddProfile } from "./profile-add";
 import { ExceptionChoice, FloorChoice, OverrideChoices, ProfileApplied, underFloor, type ProfileDraft } from "./profile-choices";
+import { GENERAL_PROFILE } from "./general-address";
+import { GeneralProfileScreen } from "./general-profile";
 import { ProfileFrame } from "./profile-frame";
+import { SaveAction } from "./save-action";
 import { onceAGesture } from "../../lib/one-gesture";
 
 /** What says when a follow is searched next: a sentence, or null while the schedule is unread. */
 export type NextSearchSaid = (follow: Partial<Schemas["Follow"]> & { status: string }) => string | null;
-
-// The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
-// address, not a name — the header says « profil par défaut », in the operator's words.
-const GLOBAL_PROFILE = "global";
-
-// The audio tiers the default profile may accept: the values `acquire.accepted_audio` takes. The sentence
-// describing each is the interface's (`screens.profile.audioOptions`).
-const AUDIO_OPTIONS = ["VF", "VOSTFR", "VO"];
 
 /** Nothing picked: the stored values are drawn. */
 const UNTOUCHED: ProfileDraft = {};
@@ -103,7 +85,9 @@ export function profileSaved(
     : nextSaid?.({ ...follow, status: follow.status }) ?? null;
   return [
     t("screens.profile.saved"),
-    sent.floor === undefined ? "" : t("screens.profile.savedFloor", { floor: now.quality ?? t("screens.profile.inForceDefault") }),
+    sent.floor === undefined ? "" : t("screens.profile.savedFloor", {
+      floor: now.quality == null ? t("screens.profile.inForceGeneral") : floorWords(now.quality, t),
+    }),
     sent.floor === undefined || !below ? "" : t("screens.profile.takenStays"),
     sent.subtitlesAccepted === undefined ? ""
       : t(now.subtitlesAccepted === true ? "screens.profile.savedException" : "screens.profile.savedNoException"),
@@ -114,78 +98,34 @@ export function profileSaved(
   ].filter((one) => one !== "").join(" ");
 }
 
+/** The minimum resolutions, lowest first. */
+const FLOORS: readonly Floor[] = ["any", "720p", "1080p", "2160p"];
+
 /**
- * Whether a floor chosen may move the one in force, which is the highest among the requesters'.
+ * Whether a floor chosen may move the one in force, which is the highest among the requesters', each who chose none
+ * counting for the general profile's.
  *
  * @param chosen The floor chosen, or null.
  * @param follow The follow.
+ * @param general The general profile's floor.
  * @returns False when another requester's higher floor stands whatever this one becomes.
  */
-export function floorMoves(chosen: Resolution | null, follow: Pick<Schemas["Follow"], "ownQuality" | "quality">): boolean {
-  const order = [null, "720p", "1080p", "2160p"];
-  const inForce = order.indexOf(follow.quality ?? null);
-  return order.indexOf(follow.ownQuality ?? null) === inForce || order.indexOf(chosen) > inForce;
+export function floorMoves(chosen: Floor | null, follow: Pick<Schemas["Follow"], "ownQuality" | "quality">, general: Floor): boolean {
+  const rank = (floor: string | null | undefined) => FLOORS.indexOf((floor ?? general) as Floor);
+  return rank(follow.ownQuality) === rank(follow.quality) || rank(chosen) > rank(follow.quality);
 }
 
 /**
  * How many of a medium's listed releases a floor keeps.
  *
- * @param floor The floor, or null for none.
+ * @param floor The floor that applies.
  * @param releases The releases on record for the medium.
  * @returns The count of releases at or above the floor.
  */
-function countKept(floor: Resolution | null, releases: Release[]): number {
-  const order: Record<string, number> = { "720p": 0, "1080p": 1, "2160p": 2 };
+function countKept(floor: Floor, releases: Release[]): number {
   return releases.filter(
-    (release) => floor === null || order[release.resolution] >= order[floor],
+    (release) => floor === "any" || FLOORS.indexOf(release.resolution as Floor) >= FLOORS.indexOf(floor),
   ).length;
-}
-
-/**
- * « Enregistrer », and what the server answered to the last press.
- *
- * @param props.offered Whether there is something to send.
- * @param props.saving Whether a write is under way.
- * @param props.outcome The last answer, in words, or null.
- * @param props.onSave The write.
- */
-export function SaveAction({
-  offered,
-  saving,
-  outcome,
-  onSave,
-}: {
-  offered: boolean;
-  saving: boolean;
-  outcome: string | null;
-  onSave: () => void;
-}) {
-  const { icons } = useEngineDrawing();
-  const { t } = useTranslation();
-  return (
-    <>
-      {outcome === null ? null : (
-        <p className={ruleNote()} role="status" data-part="profile/outcome">
-          {outcome}
-        </p>
-      )}
-      <div className={sheetActions()} data-part="sheet/actions">
-        <button
-          className={actionButton({ kind: "panelAction", tone: "primary" })}
-          data-part="sheet/action"
-          data-tone="primary"
-          data-save-profile=""
-          disabled={!offered || saving}
-          aria-busy={saving || undefined}
-          onClick={onSave}
-        >
-          <Icon paths={icons.check} />
-          {/* THE WRITE UNDER WAY IS SAID ON THE BUTTON THAT ASKED IT: disabled alone, it read as a tap not taken. */}
-          {saving ? t("screens.profile.saving") : t("screens.profile.save")}
-        </button>
-      </div>
-    </>
-  );
 }
 
 /**
@@ -203,6 +143,8 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   // A KEY NAMES NO MEDIUM TO A READER: the bar says the follow's title, and nothing until it is read.
   const title = follow?.title ?? (FOLLOW_KEY_ADDRESS.test(subject) ? "" : subject);
   // WHAT IS IN FORCE is the server's: the highest floor among the requesters whose role holds the right.
+  // WHAT THE TITLE STARTS FROM: unread, its choices wait for it, since each is said beside it.
+  const { data: general, isError: generalFailed, error: generalFailure } = useGeneralProfile();
   const settable =
     follow !== undefined &&
     key !== null &&
@@ -213,8 +155,8 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   const ownFloor = settable && isRequester(follow, rights);
   // A SAVE THE NETWORK HAS NOT TAKEN YET IS WHAT STANDS HERE: drawn, and what the next change is made over.
   const [waiting, rereadWaiting] = useHeldProfile(key);
-  const own = (follow?.ownQuality ?? null) as Resolution | null;
-  const stored = waiting?.floor === undefined ? own : waiting.floor as Resolution | null;
+  const own = (follow?.ownQuality ?? null) as Floor | null;
+  const stored = waiting?.floor === undefined ? own : waiting.floor as Floor | null;
   // THE CHOICE IS A DRAFT until « Enregistrer »: a field is left out while nothing was picked, and the stored one is
   // drawn. It outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it.
   const address = `/quality/${subject}`;
@@ -223,6 +165,8 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const chosen = draft.floor === undefined ? stored : draft.floor;
+  const generalFloor = general?.minResolution ?? "any";
+  const applies = (floor: Floor | null) => floor ?? generalFloor;
   const exception = draft.exception ?? storedException;
   const storedOverride = waiting?.override ?? follow?.profileOverride ?? NOTHING;
   const override = draft.override ?? storedOverride;
@@ -231,10 +175,10 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   const changes = settable
     ? Number(ownFloor && chosen !== stored) + Number(exception !== storedException) + Number(overrideMoved) : 0;
   // WHAT THE SAVE STARTS IS SAID BEFORE IT: the requests the profile refused are searched at once, and downloaded.
-  const searches = changes > 0 && (exception !== storedException || overrideMoved || floorMoves(chosen, follow!))
+  const searches = changes > 0 && (exception !== storedException || overrideMoved || floorMoves(chosen, follow!, generalFloor))
     ? follow?.refusedByProfile ?? 0 : 0;
   // THE FLOOR IN FORCE is the highest among the requesters': one's own lower one is not what applies.
-  const inForce = follow === undefined || chosen === own || !floorMoves(chosen, follow) ? follow?.quality ?? null : chosen;
+  const inForce = follow === undefined || chosen === own || !floorMoves(chosen, follow, generalFloor) ? (follow?.quality ?? null) as Floor | null : chosen;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
   const { data: listed } = useReleases(key === null ? null : [], key ?? "");
   const releases = listed ?? [];
@@ -284,7 +228,7 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   const save = useDraftSaid(address, { nameKey: "screens.profile.name", waiting: changes, save: write });
 
   return (
-    // A KEY NO STANDING FOLLOW CARRIES names no medium and is not the default profile: the bar says so, once the
+    // A KEY NO STANDING FOLLOW CARRIES names no medium and is not the general profile: the bar says so, once the
     // follows were read, and nothing before. A TITLE NOTHING FOLLOWS is headed the same way: the page of one
     // unfollowed medium read « Média non suivi » by key and its name by title.
     <ProfileFrame id={subject} label={unfollowed ? t("screens.profile.unknownMedium") : title ? baseTitle(title) : ""}>
@@ -294,24 +238,29 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
       {follow ? (
         <p className={qualityHint()} data-part="quality/in-force">
           {t("screens.profile.inForce", {
-            floor: follow.quality ?? t("screens.profile.inForceDefault"),
+            floor: general === undefined && follow.quality == null ? "…" : floorWords(applies((follow.quality ?? null) as Floor | null), t),
           })}
         </p>
       ) : null}
       {/* WHICH PROFILE APPLIES, AND WHAT THIS TITLE CHANGES IN IT: what is ticked now, for who may settle it. */}
       {follow ? (
-        <ProfileApplied floor={inForce} exception={exception} override={override} />
+        <ProfileApplied floor={inForce} exception={exception} override={override} general={general} />
       ) : null}
 
-      {settable ? (
+      {settable && general === undefined ? (
+        generalFailed ? <SurfaceError subject={t("screens.profile.generalSubject")} failure={generalFailure ?? undefined} /> : <Reading />
+      ) : settable && general !== undefined ? (
         <div className={qualityGroup()}>
           {ownFloor ? (
-            <FloorChoice floor={chosen} onChoose={(next) => choose({ ...draft, floor: next, ...(underFloor(override, next) === override ? {} : { override: underFloor(override, next) }) })} />
+            <FloorChoice floor={chosen} general={general.minResolution} onChoose={(next) => {
+              const under = underFloor(override, applies(next));
+              choose({ ...draft, floor: next, ...(under === override ? {} : { override: under }) });
+            }} />
           ) : (
             <p className={ruleNote()} data-part="profile/floor-not-own">{t(request ? "screens.profile.requestFloorNotOwn" : "screens.profile.floorNotOwn")}</p>
           )}
           <p className={qualityHint()} data-part="profile/shared">{t("screens.profile.shared")}</p>
-          <OverrideChoices override={override} floor={ownFloor ? chosen : null} onChange={(next) => choose({ ...draft, override: next })} />
+          <OverrideChoices override={override} floor={applies(ownFloor ? chosen : inForce)} general={general} onChange={(next) => choose({ ...draft, override: next })} />
           <ExceptionChoice accepted={exception} onChoose={(accepted) => choose({ ...draft, exception: accepted })} />
           {changesProfile ? (
             <button
@@ -356,7 +305,7 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
               t("screens.profile.noCandidates")
             ) : (
               <>
-                {countKept(chosen, releases)} {t("screens.profile.outOf")}{" "}
+                {countKept(applies(inForce), releases)} {t("screens.profile.outOf")}{" "}
                 {releases.length}
               </>
             )}
@@ -389,127 +338,6 @@ function FollowProfile({ subject, useNextSearchSaid }: { subject: string; useNex
   );
 }
 
-/** The default profile: the audio a release must carry, for every follow. */
-function DefaultProfile() {
-  const { t } = useTranslation();
-  // THE PENDING EDITS ARE RÉGLAGES' OWN TABLE, mutated in place: the store's version is what redraws their readers.
-  useStoreContent((content) => content.version);
-  const setting = useAcceptedAudio();
-  const writable = useRights().holds("configuration.write");
-  const [saving, setSaving] = useState(false);
-  const [outcome, setOutcome] = useState<string | null>(null);
-  const door = pendingEdits();
-  const pending = setting ? door?.pending(setting.identifier) : undefined;
-  const accepted = Array.isArray(pending?.value)
-    ? (pending.value as unknown[]).map(String)
-    : (setting?.value ?? []);
-
-  function toggle(tier: string): void {
-    if (!setting || door === undefined) return;
-    const next = AUDIO_OPTIONS.filter((one) =>
-      one === tier ? !accepted.includes(one) : accepted.includes(one),
-    );
-    // THE SETTING HOLDS AT LEAST ONE TIER: the last one checked is not unchecked.
-    if (next.length === 0) return;
-    setOutcome(null);
-    door.file(setting.identifier, next);
-  }
-
-  async function save(): Promise<void> {
-    if (!setting || door === undefined) return;
-    setOutcome(null);
-    setSaving(true);
-    try {
-      // THE SAME WRITE RÉGLAGES MAKES: the file's edits over the digest it was read at. Each outcome has its
-      // own sentence: a conflict is not a write that waits, and pressing again would never resolve it.
-      setOutcome(defaultProfileSaid(await saveAcceptedAudio(setting.identifier)));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // THE SAVE IS RÉGLAGES' OWN, so it writes every edit waiting there, in every file: the screen says so before
-  // the press rather than let its sentence speak of the profile alone.
-  const others = (door?.waiting() ?? 0) - (pending === undefined ? 0 : 1);
-
-  return (
-    <ProfileFrame id={GLOBAL_PROFILE} label={t("screens.profile.defaultProfileHeading")}>
-      <p className={qualityHint()}>
-        {t("screens.profile.leadBefore")}{" "}
-        <b>{t("screens.profile.leadEmphasis")}</b>{"\u00a0"}
-        {t("screens.profile.leadAfter")}
-      </p>
-      <p className={qualityHint()}>{t("screens.profile.defaultNote")}</p>
-
-      {setting === undefined ? <Reading /> : setting === null ? (
-        <div data-part="profile/not-settable">
-          <SurfaceError subject={t("screens.profile.audioSubject")} />
-        </div>
-      ) : !writable || door === undefined ? (
-        // READ-ONLY: what is accepted is said, and no control is drawn.
-        <p className={ruleNote()} data-part="profile/not-settable">
-          {t("screens.profile.acceptedNow", { audio: accepted.join(", ") })}{" "}
-          {t("screens.profile.readOnlyDefault")}
-        </p>
-      ) : (
-        <div className={qualityGroup()}>
-          <h2 className={sectionHeading()} data-part="heading">
-            {t("screens.profile.audioTracks")}
-          </h2>
-          <p className={qualityHint()}>{t("screens.profile.audioHint")}</p>
-          <p className={optionKind()}>{t("screens.profile.multiChoice")}</p>
-          <div className={optionList()} data-part="option/list">
-            {AUDIO_OPTIONS.map((tier) => {
-              const checked = accepted.includes(tier);
-              return (
-                <button
-                  key={tier}
-                  className={`${option()} check`}
-                  data-part="option"
-                  role="checkbox"
-                  aria-checked={checked}
-                  // The only tier checked stays checked: the setting holds at least one.
-                  disabled={checked && accepted.length === 1}
-                  data-qaud={tier}
-                  onClick={() => toggle(tier)}
-                >
-                  <span className={optionMark({ kind: "check" })} />
-                  <span className={optionLabel({ wraps: true })}>
-                    {tier}
-                    <small>{t(`screens.profile.audioOptions.${tier}`)}</small>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className={factsPanel()} data-part="panel">
-        <div className={keyValueRow()} data-part="key-value">
-          <span>{t("screens.profile.scope")}</span>
-          <span>{t("screens.profile.scopeAllFollows")}</span>
-        </div>
-      </div>
-
-      {setting && writable && door !== undefined && pending !== undefined && others > 0 ? (
-        <p className={ruleNote()} data-part="profile/others">
-          {t("screens.profile.othersToo", { count: others })}
-        </p>
-      ) : null}
-
-      {setting && writable && door !== undefined ? (
-        <SaveAction
-          offered={pending !== undefined}
-          saving={saving}
-          outcome={outcome}
-          onSave={() => void onceAGesture("save:accepted-audio", save)}
-        />
-      ) : null}
-    </ProfileFrame>
-  );
-}
-
 /**
  * A medium's profile: its follow's, or the one it is about to be added with.
  *
@@ -532,7 +360,7 @@ function MediumProfile({ subject, title, kind, useNextSearchSaid }: {
   // THE REQUEST'S CHOICES ARE SHOWN AS THEIRS to who made it alone: another member's follow starts from the profile.
   const held = request === true && follow !== undefined && isRequester(follow, rights)
     ? {
-      floor: (follow.ownQuality ?? null) as Resolution | null,
+      floor: (follow.ownQuality ?? null) as Floor | null,
       exception: follow.subtitlesAccepted === true,
       override: follow.profileOverride ?? NOTHING,
     }
@@ -545,10 +373,10 @@ function MediumProfile({ subject, title, kind, useNextSearchSaid }: {
 }
 
 /**
- * The quality profile's screen: the default profile's, or a medium's.
+ * The quality profile's screen: the general profile's, or a medium's.
  *
  * @param useNextSearchSaid Reads what says when a follow is searched next: Acquisition's words, which the route hands
- *     over (invariant 7). A hook, so that the default profile, which has no follow, reads no schedule.
+ *     over (invariant 7). A hook, so that the general profile, which has no follow, reads no schedule.
  * @returns The screen.
  */
 export function QualityScreen({ useNextSearchSaid }: { useNextSearchSaid: () => NextSearchSaid }) {
@@ -556,9 +384,9 @@ export function QualityScreen({ useNextSearchSaid }: { useNextSearchSaid: () => 
   const { title, kind } = useSearch({ from: "/quality/$name" });
   // Defensive: the door normalises on write, but an entry reached by a typed or bookmarked URL did not go through it.
   const id = raw.normalize("NFC");
-  // THE GLOBAL PROFILE IS NO MEDIUM: it has no releases of its own, no follow, and its scope is every follow.
-  return id === GLOBAL_PROFILE ? (
-    <DefaultProfile />
+  // THE GENERAL PROFILE IS NO MEDIUM: it has no releases of its own, no follow, and its scope is every follow.
+  return id === GENERAL_PROFILE ? (
+    <GeneralProfileScreen />
   ) : (
     <MediumProfile subject={id} title={title} kind={kind} useNextSearchSaid={useNextSearchSaid} />
   );

@@ -169,6 +169,11 @@ export function saidWithUnit(setting: Setting, value: unknown, said: string): st
   return `${said} ${unit}`;
 }
 
+/** The settings whose closed values have words of their own, by their last name. */
+const WORDED: ReadonlySet<string> = new Set([
+  "applies_to", "artwork_language", "min_resolution", "preferred_source", "preferred_codec",
+]);
+
 /**
  * The table that words a setting's closed values, by its key.
  *
@@ -180,7 +185,7 @@ function valueTable(key: string): string | null {
   // (preprod reading, 2026-12-27): one thing, one name.
   if (key.startsWith("genre_mapping.") || key === "anime_rule.maps_to") return "categories";
   const name = nameOf(key);
-  return name === "applies_to" || name === "artwork_language" ? name : null;
+  return WORDED.has(name) ? name : null;
 }
 
 /**

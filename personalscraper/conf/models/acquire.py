@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, get_args
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
@@ -161,6 +161,34 @@ class BandwidthConfig(_StrictModel):
 AudioChoice = Literal["VF", "VOSTFR", "VO"]
 
 
+#: The lowest resolution a release may have; ``any`` refuses none.
+FloorChoice = Literal["any", "720p", "1080p", "2160p"]
+#: What a release may be made from, and what it may be encoded with, as the ranking spells them.
+SourceChoice = Literal["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"]
+CodecChoice = Literal["x265", "x264", "AV1"]
+#: The one put first; ``ranking`` leaves the order to the ranking.
+SourceFirst = Literal["ranking", "BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"]
+CodecFirst = Literal["ranking", "x265", "x264", "AV1"]
+
+
+def _every_source() -> list[SourceChoice]:
+    """Return the default accepted sources: every one.
+
+    Returns:
+        The five of them.
+    """
+    return ["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"]
+
+
+def _h265_and_h264() -> list[CodecChoice]:
+    """Return the default accepted codecs: H.265 and H.264.
+
+    Returns:
+        ``["x265", "x264"]``.
+    """
+    return ["x265", "x264"]
+
+
 def _french_audio() -> list[AudioChoice]:
     """Return the default accepted audio: French alone.
 
@@ -186,6 +214,13 @@ class AcquireConfig(_StrictModel):
             quality profile lists none (row 857): ``VF`` (French audio, the default),
             ``VOSTFR`` (French subtitles only), ``VO`` (the original version). A release
             outside the list is refused by the acquisition's hard filter.
+        min_resolution: The general profile's minimum resolution (the operator, 2027-01-02): 1080p. A follow may set its
+            own, higher or lower, for itself alone.
+        accepted_sources: The sources the general profile accepts: every one. A release that names another is refused,
+            one that names none is not.
+        accepted_codecs: The video codecs it accepts, read the same way: H.265 and H.264, not AV1.
+        preferred_source: The source it puts first; ``ranking`` leaves it to the ranking.
+        preferred_codec: The codec it puts first: H.265.
         max_episode_size_gb: The size above which no release of an episode is taken, in decimal gigabytes
             (``acquire/cost_limits.py``): 3, for each episode a release names. Zero and below, NaN and Infinity are
             refused, for the three. A hard filter of the search, of the grab's own choice and of a release a person
@@ -223,6 +258,38 @@ class AcquireConfig(_StrictModel):
             "The audio a release must carry to be taken, for a follow whose quality profile lists none: "
             "VF (French audio), VOSTFR (French subtitles only), VO (the original version)."
         ),
+    )
+    # THE GENERAL QUALITY PROFILE (the operator, 2027-01-02), the same in every environment: « 1080p ou mieux », every
+    # source, H.265 first then H.264. What a follow changes, it changes for itself.
+    min_resolution: FloorChoice = Field(
+        default="1080p",
+        description="The lowest resolution a release may have, for a follow that sets none; any refuses none.",
+    )
+    accepted_sources: list[SourceChoice] = Field(
+        default_factory=_every_source,
+        min_length=1,
+        json_schema_extra={"choices": list(get_args(SourceChoice))},
+        description=(
+            "The sources a release may be made from, for a follow that keeps to none. All of them refuse nothing, and "
+            "a release that names no source is never refused by this list."
+        ),
+    )
+    accepted_codecs: list[CodecChoice] = Field(
+        default_factory=_h265_and_h264,
+        min_length=1,
+        json_schema_extra={"choices": list(get_args(CodecChoice))},
+        description=(
+            "The video codecs a release may be encoded with, for a follow that keeps to none. All of them refuse "
+            "nothing, and a release that names no codec is never refused by this list."
+        ),
+    )
+    preferred_source: SourceFirst = Field(
+        default="ranking",
+        description="The source put first among the releases accepted; ranking leaves the order to the ranking.",
+    )
+    preferred_codec: CodecFirst = Field(
+        default="x265",
+        description="The video codec put first among the releases accepted; ranking leaves the order to the ranking.",
     )
     # The operator, 2026-12-30: 3 for an episode, 15 for a film, 50 for a season, in every environment. The bound is
     # declared on the field, not only in the validator below: Réglages reads it here and refuses a zero as it is typed.
