@@ -615,6 +615,34 @@ def test_a_match_a_person_confirmed_stands_at_the_next_filing(world: _World, wro
     assert world.plex.matched == []
 
 
+def test_another_medium_of_the_confirmed_title_is_not_what_was_confirmed(world: _World) -> None:
+    """Neither has an id of the provider compared: Plex's own guid tells the two apart, the title does not."""
+    world.plex.candidates = []
+    world.plex.scan(world.folder, title="Amber Tide", own="plex://movie/chosen", added=1000)
+    assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    world.clock.now += 60
+    world.service.resolve_plex(_ADMIN, _ID)
+    world.plex.scan(world.folder, title="Amber Tide", own="plex://movie/namesake", added=1000)
+
+    assert _filed_again(world) is not TunnelRunOutcome.DONE
+
+
+def test_one_medium_plex_renamed_since_is_still_what_was_confirmed(world: _World) -> None:
+    """Two titles of one medium: the guid is the same, so nobody is asked again."""
+    world.plex.candidates = []
+    world.plex.scan(world.folder, title="Amber Tide", own="plex://movie/chosen", added=1000)
+    assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    world.clock.now += 60
+    world.service.resolve_plex(_ADMIN, _ID)
+    world.plex.scan(world.folder, title="The Amber Tide", own="plex://movie/chosen", added=1000)
+
+    assert _filed_again(world) is TunnelRunOutcome.DONE
+
+
 def test_the_confirmed_matches_read_for_a_dispatch_by_hand(world: _World, tmp_path: Path) -> None:
     """The confirmation of the card stands for a dispatch outside the journeys, for that folder and match alone."""
     world.plex.scan(world.folder, _WRONG, added=1000)
