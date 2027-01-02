@@ -3,6 +3,7 @@ import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
 import { gatedScreen } from "../app/screen-gate";
 import { DeviceScreen } from "../features/playback/device-screen";
+import { RemoteWithdrawn } from "../features/playback/remote-withdrawn";
 
 export const playbackRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -13,6 +14,7 @@ export const playbackRoute = createRoute({
 export const playbackDeviceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/playback/$deviceId",
-  // A PLAYBACK'S DETAIL NAMES WHO WATCHES: the remote's right alone does not open it.
-  component: gatedScreen(() => "play", DeviceScreen, ["playback.view"]),
+  // A TELEVISION'S REMOTE NAMES NOBODY and opens to the remote's right; a playback's detail names who watches, and
+  // the screen reads it only for who may see it.
+  component: gatedScreen(() => "play", DeviceScreen, ["playback.view", "playback.command"], RemoteWithdrawn),
 });

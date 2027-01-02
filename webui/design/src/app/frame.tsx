@@ -30,6 +30,7 @@ import { installPopoverHost } from "./popover-host";
 import { PopoverLayer } from "./popover-layer";
 import { installToastHost } from "./toast-host";
 import { PushOffer } from "../features/account/push-offer";
+import { RemoteStrip } from "../features/playback/remote-strip";
 import { TabBar } from "./tab-bar";
 
 /**
@@ -57,6 +58,7 @@ export function Frame(): ReactElement {
       <ActionButton />
       <BottomSlot />
       <PushOffer />
+      <RemoteStrip />
       <TabBar />
       <NavigationDrawer />
       <DialogLayer />

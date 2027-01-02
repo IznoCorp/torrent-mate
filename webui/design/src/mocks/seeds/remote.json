@@ -1,0 +1,357 @@
+{
+ "x-unseeded": "INVENTED: every television, title and figure. The repository is public.",
+ "shows": {
+  "tvdb:990101": {
+   "title": "Les Veilleurs de brume",
+   "kind": "show",
+   "owned": true,
+   "episodes": {
+    "1": [
+     {
+      "number": 1,
+      "title": "Le Gué",
+      "duration": 50
+     },
+     {
+      "number": 2,
+      "title": "La Cloche fêlée",
+      "duration": 50
+     },
+     {
+      "number": 3,
+      "title": "Sel et givre",
+      "duration": 50
+     },
+     {
+      "number": 4,
+      "title": "Le Registre",
+      "duration": 50
+     },
+     {
+      "number": 5,
+      "title": "Les Barques",
+      "duration": 50
+     },
+     {
+      "number": 6,
+      "title": "Une lampe au large",
+      "duration": 50
+     },
+     {
+      "number": 7,
+      "title": "Le Passeur",
+      "duration": 50
+     },
+     {
+      "number": 8,
+      "title": "Marée basse",
+      "duration": 50
+     }
+    ],
+    "2": [
+     {
+      "number": 1,
+      "title": "Le Retour",
+      "duration": 50
+     },
+     {
+      "number": 2,
+      "title": "Les Filets",
+      "duration": 50
+     },
+     {
+      "number": 3,
+      "title": "La Vigie",
+      "duration": 50
+     },
+     {
+      "number": 4,
+      "title": "Brouillard d'août",
+      "duration": 50
+     },
+     {
+      "number": 5,
+      "title": "La Maison sur pilotis",
+      "duration": 50
+     },
+     {
+      "number": 6,
+      "title": "Le Phare éteint",
+      "duration": 50
+     },
+     {
+      "number": 7,
+      "title": "Deux rives",
+      "duration": 50
+     },
+     {
+      "number": 8,
+      "title": "La Crue",
+      "duration": 50
+     }
+    ]
+   }
+  }
+ },
+ "televisions": [
+  {
+   "device": {
+    "id": 1,
+    "name": "Apple TV du salon",
+    "kind": "appleTv"
+   },
+   "controls": [
+    "play",
+    "pause",
+    "stop",
+    "seek",
+    "next",
+    "previous",
+    "jump",
+    "audio",
+    "subtitles"
+   ],
+   "audio": [
+    {
+     "id": 1,
+     "label": "Français 5.1",
+     "selected": true
+    },
+    {
+     "id": 2,
+     "label": "Anglais 5.1",
+     "selected": false
+    },
+    {
+     "id": 3,
+     "label": "Français, image décrite",
+     "selected": false
+    }
+   ],
+   "subtitles": [
+    {
+     "id": 1,
+     "label": "Français",
+     "selected": false
+    },
+    {
+     "id": 2,
+     "label": "Français, sourds et malentendants",
+     "selected": false
+    },
+    {
+     "id": 3,
+     "label": "Anglais",
+     "selected": false
+    }
+   ],
+   "now": {
+    "item": "q5",
+    "state": "playing",
+    "positionMs": 1274000,
+    "durationMs": 3002000,
+    "played": {
+     "kind": "episode",
+     "showTitle": "Les Veilleurs de brume",
+     "season": 2,
+     "episode": 5,
+     "title": "La Maison sur pilotis",
+     "poster": "assets/playback/brume.svg",
+     "medium": {
+      "provider": "tvdb",
+      "providerId": "990101"
+     }
+    }
+   },
+   "queue": [
+    {
+     "item": "q5",
+     "durationMs": 3000000,
+     "played": {
+      "kind": "episode",
+      "showTitle": "Les Veilleurs de brume",
+      "season": 2,
+      "episode": 5,
+      "title": "La Maison sur pilotis",
+      "poster": "assets/playback/brume.svg",
+      "medium": {
+       "provider": "tvdb",
+       "providerId": "990101"
+      }
+     }
+    },
+    {
+     "item": "q6",
+     "durationMs": 3000000,
+     "played": {
+      "kind": "episode",
+      "showTitle": "Les Veilleurs de brume",
+      "season": 2,
+      "episode": 6,
+      "title": "Le Phare éteint",
+      "poster": "assets/playback/brume.svg",
+      "medium": {
+       "provider": "tvdb",
+       "providerId": "990101"
+      }
+     }
+    },
+    {
+     "item": "q7",
+     "durationMs": 3000000,
+     "played": {
+      "kind": "episode",
+      "showTitle": "Les Veilleurs de brume",
+      "season": 2,
+      "episode": 7,
+      "title": "Deux rives",
+      "poster": "assets/playback/brume.svg",
+      "medium": {
+       "provider": "tvdb",
+       "providerId": "990101"
+      }
+     }
+    },
+    {
+     "item": "q8",
+     "durationMs": 3000000,
+     "played": {
+      "kind": "episode",
+      "showTitle": "Les Veilleurs de brume",
+      "season": 2,
+      "episode": 8,
+      "title": "La Crue",
+      "poster": "assets/playback/brume.svg",
+      "medium": {
+       "provider": "tvdb",
+       "providerId": "990101"
+      }
+     }
+    }
+   ],
+   "markers": [
+    {
+     "kind": "intro",
+     "startMs": 60000,
+     "endMs": 150000
+    }
+   ],
+   "chapters": []
+  },
+  {
+   "device": {
+    "id": 2,
+    "name": "Télé de la chambre",
+    "kind": "television"
+   },
+   "controls": [
+    "play",
+    "pause",
+    "stop",
+    "seek"
+   ],
+   "audio": [],
+   "subtitles": [],
+   "now": {
+    "item": "f1",
+    "state": "paused",
+    "positionMs": 4720000,
+    "durationMs": 6655000,
+    "played": {
+     "kind": "movie",
+     "title": "Minuit à Port-Clair",
+     "year": 2024,
+     "poster": "assets/playback/port.svg",
+     "medium": {
+      "provider": "tmdb",
+      "providerId": "990201"
+     }
+    }
+   },
+   "chapters": [
+    {
+     "title": "Le quai",
+     "startMs": 0
+    },
+    {
+     "title": "La lettre",
+     "startMs": 1320000
+    },
+    {
+     "title": "Minuit",
+     "startMs": 3050000
+    },
+    {
+     "title": "Le dernier bac",
+     "startMs": 4680000
+    },
+    {
+     "title": "L'aube",
+     "startMs": 5900000
+    }
+   ],
+   "markers": []
+  },
+  {
+   "device": {
+    "id": 5,
+    "name": "Box Android du bureau",
+    "kind": "other"
+   },
+   "controls": [
+    "play",
+    "pause",
+    "stop",
+    "seek",
+    "next",
+    "previous",
+    "jump",
+    "audio",
+    "subtitles",
+    "volume"
+   ],
+   "audio": [
+    {
+     "id": 1,
+     "label": "Français",
+     "selected": true
+    },
+    {
+     "id": 2,
+     "label": "Anglais",
+     "selected": false
+    }
+   ],
+   "subtitles": [
+    {
+     "id": 1,
+     "label": "Français",
+     "selected": false
+    }
+   ],
+   "volume": 45,
+   "chapters": [],
+   "markers": []
+  },
+  {
+   "device": {
+    "id": 6,
+    "name": "Lecteur de l'atelier",
+    "kind": "other"
+   },
+   "controls": [
+    "play",
+    "pause"
+   ],
+   "audio": [],
+   "subtitles": [],
+   "seen": true,
+   "chapters": [],
+   "markers": []
+  }
+ ],
+ "outdated": {
+  "version": "2026.24.1",
+  "requiredVersion": "2027.0"
+ }
+}

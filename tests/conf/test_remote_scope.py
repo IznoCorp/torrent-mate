@@ -17,9 +17,9 @@ def _config(devices: list[str] | None) -> Config:
     return cast(Config, SimpleNamespace(playback=PlaybackConfig(remote_devices=devices)))
 
 
-def test_the_remote_is_off_and_lists_no_device_unless_told() -> None:
+def test_the_remote_is_on_and_lists_no_device_unless_told() -> None:
     """The defaults."""
-    assert (PlaybackConfig().remote, PlaybackConfig().remote_devices) == (False, None)
+    assert (PlaybackConfig().remote, PlaybackConfig().remote_devices) == (True, None)
 
 
 @pytest.mark.parametrize("environment", ["dev", "staging"])

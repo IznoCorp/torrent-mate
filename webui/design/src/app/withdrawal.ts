@@ -11,8 +11,9 @@ import { panel, toast } from "../lib/shell-doors";
  * A ROLE TAKEN AWAY TURNED THE PAGE INTO ANOTHER WITHOUT A WORD, a follow's panel still open over it on a phone.
  *
  * @param opens Whether rights open what is drawn.
+ * @param saidInPlace Whether the screen says it itself, where it stood: a message over it would say it twice.
  */
-export function useWithdrawal(opens: (rights: Rights) => boolean): void {
+export function useWithdrawal(opens: (rights: Rights) => boolean, saidInPlace = false): void {
   const rights = useRights();
   const before = useRef<Rights | null>(null);
   useLayoutEffect(() => {
@@ -20,7 +21,7 @@ export function useWithdrawal(opens: (rights: Rights) => boolean): void {
     before.current = rights.known ? rights : null;
     if (!left) return;
     if (panel.isOpen()) panel.close();
-    toast?.show({ message: i18next.t("navigation.pageWithdrawn") });
+    if (!saidInPlace) toast?.show({ message: i18next.t("navigation.pageWithdrawn") });
   });
 }
 

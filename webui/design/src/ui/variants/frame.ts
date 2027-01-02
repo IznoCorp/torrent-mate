@@ -24,7 +24,7 @@ import { CURRENT_PLACE } from "./controls";
    class name, so the list is the record and the variants are the spelling.
 
      20  the table's header      `tableHead` (ui/variants/table.ts) · a list's zone kept over it in a screen `filterZone` (ui/variants/controls.ts)
-     29  the connection's notice over a page `connectionNotice` (ui/variants/layout.ts)
+     29  the connection's notice over a page `connectionNotice` (ui/variants/layout.ts) · the remote's strip `strip` (features/playback/remote-variants.ts)
      30  the action button        `addAction` (ui/variants/frame.ts)
      40  the shell's top bar `.topbar` (index.html) · the settings save bar `saveBar` (features/settings/variants.ts) · the drawer pinned on a desktop `drawerPinned` (ui/variants/frame.ts)
      44  the sheet beside its list `sheetBeside` (ui/variants/layout.ts)
@@ -138,7 +138,7 @@ export const tabBarLabel = cva("lb overflow-hidden text-ellipsis whitespace-nowr
    already taken in `ui/variants/controls.ts` by the panel's own full-width
    button — two different things, and the barrel re-exports both. */
 export const addAction = cva(
-  "fab absolute right-[var(--mq-fab-offset)] bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--mq-fab-offset))] "
+  "fab absolute right-[var(--mq-fab-offset)] bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-strip-h,0px)+var(--mq-fab-offset))] "
     + "w-[var(--mq-fab-size)] h-[var(--mq-fab-size)] rounded-full [border:0] bg-primary text-primary-foreground "
     + "grid place-items-center [box-shadow:var(--mq-shadow-fab)] z-30 "
     // A LABELLED BUTTON IN THE TOP BAR on a desktop (choice 1A): it floats no more.
@@ -234,7 +234,7 @@ export const messageHost = cva(
       // not drawn, and a message measured from the tab bar alone lay over
       // « Enregistrer » — the tap did nothing for its five seconds (B-317).
       edge: {
-        bottom: "bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px)+16px)]",
+        bottom: "bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-strip-h,0px)+var(--tm-save-bar-h,0px)+16px)]",
         top: "top-[calc(max(env(safe-area-inset-top),var(--tm-screen-bar-bottom,0px))+16px)] "
           // ON A DESKTOP NOTHING HOLDS A VERB ALONG THE COLUMN'S FOOT while a layer is open — the
           // sheet is at the side (DECIDED 3), the confirmation centred and bounded — so the message
