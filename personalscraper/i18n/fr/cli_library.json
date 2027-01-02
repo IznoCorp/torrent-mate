@@ -737,8 +737,10 @@
     },
     "kept": {
       "busy": "une autre opération est en cours sur ce média, à relancer ensuite",
-      "refused": "le fichier n'a pas pu être écrit",
-      "changed": "le fichier a changé depuis"
+      "refused": "le fichier n'a pas pu être lu ou écrit",
+      "changed": "le fichier a changé depuis",
+      "missing": "le fichier n'est pas là, son ancien texte est gardé pour plus tard",
+      "unmounted": "son disque n'est pas branché, l'ancien texte est gardé pour plus tard"
     },
     "rewrite_line": "{{file}} : à réécrire ({{elements}})",
     "rewritten_line": "{{file}} : réécrit ({{elements}})",

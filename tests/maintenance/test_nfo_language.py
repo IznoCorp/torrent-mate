@@ -5,6 +5,7 @@ Every show and every text here is invented; the provider is a double holding wha
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from personalscraper.lock import library_folder_lock
 from personalscraper.maintenance.nfo_language import (
     NfoLanguage,
     NotRewritten,
+    Undone,
     repair_nfo_language,
     undo_nfo_language,
 )
@@ -338,3 +340,133 @@ def test_a_folder_another_operation_holds_is_left(test_config: Config, show: Pat
     assert [one.kept for one in found.shows] == [NotRewritten.BUSY]
     assert _tree(show) == before
     assert told == []
+
+
+def _undo(config: Config) -> Undone:
+    """Take the last run back for real.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        What was done.
+    """
+    return undo_nfo_language(config, apply=True, on_written=lambda _folder: None)
+
+
+def _why(undone: Undone) -> list[tuple[str, NotRewritten]]:
+    """The files left, and why.
+
+    Args:
+        undone: The result.
+
+    Returns:
+        ``(name, reason)`` by name.
+    """
+    return sorted((one.file.name, one.why) for one in undone.kept)
+
+
+def test_an_unmounted_disk_loses_no_former_bytes(test_config: Config, show: Path) -> None:
+    """A disk that is not there changed nothing: every file is said, and the next taking back restores it."""
+    before = _tree(show)
+    _run(test_config, apply=True)
+    disk = show.parent.parent
+    away = disk.with_name(f"{disk.name}.away")
+    disk.rename(away)
+
+    undone = _undo(test_config)
+
+    assert (undone.restored, {why for _, why in _why(undone)}) == ([], {NotRewritten.UNMOUNTED})
+    assert len(undone.kept) == 4
+    away.rename(disk)
+    assert len(_undo(test_config).restored) == 4
+    assert _tree(show) == before
+
+
+def test_a_file_missing_or_unreadable_keeps_its_former_bytes(test_config: Config, show: Path) -> None:
+    """Only a file that is there and was changed by somebody else is given up."""
+    before = _tree(show)
+    _run(test_config, apply=True)
+    missing = show / "tvshow.nfo"
+    aside = show / "aside"
+    missing.rename(aside)
+    unreadable = show / "Saison 01" / "S01E01.nfo"
+    unreadable.chmod(0)
+
+    undone = _undo(test_config)
+
+    assert len(undone.restored) == 2
+    assert _why(undone) == [("S01E01.nfo", NotRewritten.REFUSED), ("tvshow.nfo", NotRewritten.MISSING)]
+    aside.rename(missing)
+    unreadable.chmod(0o644)
+    assert len(_undo(test_config).restored) == 2
+    assert _tree(show) == before
+
+
+def test_a_torn_last_line_of_the_record_is_read_as_absent(test_config: Config, show: Path) -> None:
+    """A run killed while it kept a file's bytes had not written that file."""
+    before = _tree(show)
+    _run(test_config, apply=True)
+    records = Path(test_config.paths.data_dir) / "nfo_language"
+    (record,) = records.iterdir()
+    with record.open("ab") as handle:
+        handle.write(b'{"path": "/tor')
+    (records / f"{int(record.stem) + 1}{record.suffix}").write_bytes(b'{"pa')
+
+    assert len(_undo(test_config).restored) == 4
+    assert _tree(show) == before
+
+
+def test_the_record_costs_what_it_holds_and_not_its_square(
+    test_config: Config, show: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each file's bytes are written to the record once."""
+    written: list[int] = []
+    real = os.write
+
+    def counting(fd: int, data: bytes) -> int:
+        written.append(real(fd, data))
+        return written[-1]
+
+    monkeypatch.setattr(os, "write", counting)
+    _run(test_config, apply=True)
+    monkeypatch.undo()
+
+    (record,) = (Path(test_config.paths.data_dir) / "nfo_language").iterdir()
+    nfos = sum(one.stat().st_size for one in show.rglob("*.nfo"))
+    # The folder lock writes a few bytes of its own.
+    assert sum(written) <= record.stat().st_size + nfos + 200
+
+
+def _twice(text: str) -> str:
+    """A double-encoded text, as a provider may serve it.
+
+    Args:
+        text: The clean text.
+
+    Returns:
+        Its UTF-8 bytes read as cp1252.
+    """
+    return text.encode("utf-8").decode("cp1252")
+
+
+def test_a_double_encoded_provider_text_is_no_better(test_config: Config, show: Path) -> None:
+    """Neither a title nor a summary the provider holds corrupted is written over a clean one."""
+
+    class _Corrupted(_Catalogue):
+        def series_text(self, series_id: int, language: str | None) -> ProviderText:
+            if language != "fra":
+                return super().series_text(series_id, language)
+            return ProviderText(_twice("La Lanterne dorée"), _twice("Un fabricant dévoilé."))
+
+        def episode_texts(self, series_id: int, language: str | None) -> list[EpisodeText]:
+            if language != "fra":
+                return super().episode_texts(series_id, language)
+            return [EpisodeText("901", 1, 1, ProviderText(_twice("La Mèche"), _twice("Allumée.")))]
+
+    before = _tree(show)
+
+    found, _ = _run(test_config, apply=True, catalogue=_Corrupted())
+
+    assert _said(found) == ([], [])
+    assert _tree(show) == before

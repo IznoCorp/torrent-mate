@@ -241,7 +241,10 @@ TVDB, in the configured language (`scraper.language`), in its default language, 
 
 Only the content of a rewritten element changes; every other byte stays, and no file is moved or renamed. Before a file
 is written its former bytes are kept in `<data_dir>/nfo_language/`, one record per run. `--undo` lists, and `--undo
---apply` puts back, what the last run wrote; a file changed since is left and said. A show TVDB does not answer for is
+--apply` puts back, what the last run wrote; a file changed since is left and said. A file's former bytes leave the record
+(one appended line per file) only once it has them again, or is there and changed by somebody else: one whose disk is not
+mounted, or that is missing, unreadable or held, keeps them and is said. A text the provider holds double-encoded is
+never written. A show TVDB does not answer for is
 not written and is named as not read, as are a disk, a folder or an NFO that cannot be read. A show with no TVDB id is
 counted and not compared. Each show is written under its folder's lock, then the index owes it a reading and Plex is
 told. A configured language TVDB cannot be asked in refuses the run.

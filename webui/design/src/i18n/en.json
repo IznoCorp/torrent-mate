@@ -5192,7 +5192,9 @@
       "dryRunAvailable": "available",
       "dryRunFirst": "required first",
       "destructiveEmphasis": "This command deletes.",
+      "rewriteEmphasis": "This command rewrites texts in files.",
       "destructiveNote": " The dry run stays on as long as nothing has shown what would be destroyed: an “are you sure?” gets answered without reading, a list gets looked at. Run it dry, read what it names, then run it for real.",
+      "rewriteNote": " It deletes nothing, and the last run can be undone on the command line. The dry run stays required: run it dry, read what it names, then run it for real.",
       "runDry": "Run dry",
       "run": "Run",
       "asked": "Request sent…",
@@ -5561,6 +5563,8 @@
         "confirmText": "The {{from}} dry run named what the command touches.",
         "confirmWarning": "What is deleted or rewritten does not come back.",
         "confirmWarningRest": " The command acts on the library as it is now.",
+        "confirmRewrite": "Texts in files are about to be rewritten.",
+        "confirmRewriteRest": " The last run can be undone on the command line. The command acts on the library as it is now.",
         "cancel": "Cancel"
       },
       "waiting": {
@@ -5590,7 +5594,8 @@
     "risks": {
       "ro": "changes nothing",
       "write": "writes",
-      "destructive": "deletes"
+      "destructive": "deletes",
+      "rewrite": "rewrites texts"
     },
     "secret": {
       "set": "set",

@@ -737,8 +737,10 @@
     },
     "kept": {
       "busy": "another operation is under way on this title, run it again afterwards",
-      "refused": "the file could not be written",
-      "changed": "the file has changed since"
+      "refused": "the file could not be read or written",
+      "changed": "the file has changed since",
+      "missing": "the file is not there, its former text is kept for a later try",
+      "unmounted": "its disk is not connected, the former text is kept for a later try"
     },
     "rewrite_line": "{{file}}: to rewrite ({{elements}})",
     "rewritten_line": "{{file}}: rewritten ({{elements}})",
