@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
+from personalscraper.app.library.listing import on_a_mounted_volume
 from personalscraper.app.library.provider_episodes import ProviderEpisodes
 from personalscraper.conf import resolver
 from personalscraper.core import disk_space
@@ -215,7 +216,8 @@ class NewShows(ShowFolders):
         name, category, catalogue = facts
         free: dict[str, float] = {}
         for disk in self._config.disks:
-            if disk.path.is_dir():
+            # An unplugged disk leaves a plain folder on the system's own volume: never a place to file on.
+            if disk.path.is_dir() and on_a_mounted_volume(disk.path.resolve()):
                 if os.path.lexists(resolver.folder_for(self._config, disk, category) / name):
                     return None
                 free[disk.id] = disk_space.free_for_filing(disk.path) / _GIB

@@ -1648,6 +1648,18 @@ def _away(desk: Desk) -> None:
     desk.shelf.mounts.discard(desk.shelf.root.parent.resolve())
 
 
+@pytest.mark.parametrize("disk", ["folder_left", "gone"])
+def test_a_waiting_undo_says_the_disk_is_not_connected(desk: Desk, orbit: int, disk: str) -> None:
+    """An undo that waits its turn names what it touches: a disk unplugged is said away, never unreadable."""
+    done = _corrected(desk, orbit)
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    _away(desk)
+    if disk == "gone":
+        desk.shelf.root.rename(desk.shelf.root.with_name("elsewhere"))
+
+    assert _refusal(lambda: desk.corrections.going_back(done.id, view.seen))[1] == "disk_unreachable"
+
+
 def _silent(desk: Desk) -> None:
     """The torrent client does not answer."""
     desk.client_down = True

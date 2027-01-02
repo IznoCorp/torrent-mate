@@ -3940,7 +3940,8 @@
           "showSame": "The same show: {{title}}",
           "search": "Search another show",
           "notHeld": "{{title}} · new",
-          "searchNone": "No show bears that title."
+          "searchNone": "No show bears that title.",
+          "seasonsNone": "The seasons of this show cannot be read: the provider does not answer, or lists none."
         },
         "lately": "Recent corrections",
         "was": "{{title}} · before: {{name}}",

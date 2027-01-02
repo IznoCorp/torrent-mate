@@ -405,6 +405,8 @@ act's states, where each failure lands and what protects a file): every new name
 then `correctEpisode` renames the video and its companions (subtitles, NFO, images: `app/library/episode_moves.py`), writes the
 episode's NFO again, and makes the index (`indexer/episode_files.py`), the seeding records, the journal and Plex follow. A file
 of another show is moved to that show, in the library or new to it (`app/library/new_show.py` makes its folder).
+A folder to make or to take back, and a copy between two disks, wait their turn: the section draws the act while it waits,
+with « Annuler ». A disk unplugged since the last scan is said not connected, never unreadable.
 
 - What goes along is of a known kind only. What is of the episode but may be another video's stays, and is named in the preview
   (`left`). Hidden files (macOS's `._`) count for nothing. Names are compared in one Unicode form: HFS+ lists them decomposed.

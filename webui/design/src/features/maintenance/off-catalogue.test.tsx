@@ -38,7 +38,7 @@ const written = (text: string) => text.replaceAll("'", "&#x27;");
 
 const { accept, correct, dismiss, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
 const { OffCatalogue } = await import("./off-catalogue");
-const { CorrectionForm, isReading, PreviewLines, targetOf } = await import("./off-catalogue-form");
+const { CorrectionForm, isReading, listsNoSeason, PreviewLines, targetOf } = await import("./off-catalogue-form");
 const { refusalWords } = await import("../../lib/refusal");
 
 const say = (key: string, options?: Record<string, string | number>) =>
@@ -432,4 +432,14 @@ it("says the new names are being read from the last key typed until they are hel
   expect(isReading(target, true, true)).toBe(true);
   expect(isReading(target, true, false)).toBe(false);
   expect(isReading(null, false, false)).toBe(false);
+});
+
+// The hint is of an empty list: a re-read that fails keeps the seasons read before, and they are still offered.
+it("says no season can be read only where none is listed", () => {
+  const listed = { seasons: [{ number: 1 }] };
+  expect(listsNoSeason({ isFetching: false, isError: true, data: listed })).toBe(false);
+  expect(listsNoSeason({ isFetching: false, isError: true })).toBe(true);
+  expect(listsNoSeason({ isFetching: false, isError: false, data: { seasons: [] } })).toBe(true);
+  expect(listsNoSeason({ isFetching: true, isError: true })).toBe(false);
+  expect(listsNoSeason({ isFetching: false, isError: false })).toBe(false);
 });
