@@ -150,3 +150,24 @@ describe("the tracker panel's guidance under a ratio floor", () => {
     expect(said).not.toContain(AT_THE_FLOOR);
   });
 });
+
+describe("a tracker's cross-seed switched off", () => {
+  // Read again after its running ones were stopped: nothing of this visit says so, the count does.
+  const detail = (active: number) => {
+    reads.trackers = [{ ...healthy, crossSeed: { ...healthy.crossSeed, active } }];
+    return renderToStaticMarkup(createElement(() => rendererFor("crossSeedSwitch")!({
+      type: "crossSeedSwitch", tracker: "rivertrack", summary: (reads.trackers[0] as Tracker).crossSeed, switched: null,
+    })));
+  };
+
+  it("says none is in progress when none is", async () => {
+    await i18next.changeLanguage("en");
+    expect(detail(0)).toContain("and none is in progress");
+    expect(detail(0)).not.toContain("continue until");
+  });
+
+  it("says those in progress continue when some are", async () => {
+    await i18next.changeLanguage("en");
+    expect(detail(2)).toContain("continue until they are stopped");
+  });
+});

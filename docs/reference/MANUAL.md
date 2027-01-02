@@ -150,6 +150,9 @@ can be taken back while it waits, and says how it ended.
 
 A panel leads to the releases found, to what this title alone changes in the quality profile, and to its journey, step by step.
 
+Every acquisition starts from one general quality profile, by default 1080p or better, every source, H.265 first then
+H.264. What a title changes in it holds for that title alone; the general one is edited in « Réglages ».
+
 ### Découvrir
 
 Suggestions, as a list, as posters or as a pile of cards to swipe. They come from what you watched on Plex, from the library
@@ -180,8 +183,8 @@ the remote control alone: nobody's playbacks, nobody's history, not even one's o
 
 The remote control commands the televisions from a phone, for who holds `playback.command` (the household and the Admin by
 default): play, pause, seek, stop, volume, language and subtitles, the next episode, a queue of what comes after, and « Lire
-sur » from a medium's sheet. It lists the Plex players found on the Plex server's local network, and says so under it: one
-that is elsewhere cannot be commanded. A button a television cannot obey is not drawn; ending a playback asks
+sur » from a medium's sheet. It lists the Plex players found on the Plex server's local network, and says so under it: only
+the Plex applications that accept a remote appear. A button a television cannot obey is not drawn; ending a playback asks
 `playback.stop`. It is on unless `playback.remote` is switched off, and `playback.remote_devices` narrows the devices that may
 be commanded ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)). Still missing: no command has been given to a real
 television.

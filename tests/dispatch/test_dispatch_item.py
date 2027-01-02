@@ -43,6 +43,7 @@ from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
+from personalscraper.core import disk_space
 from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision, veto
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.dispatch import _item
@@ -210,7 +211,7 @@ def _patch_disk_usage(monkeypatch: pytest.MonkeyPatch, free_by_path: dict[str, i
                 return _Usage()
         return real_disk_usage(path)
 
-    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake)
+    monkeypatch.setattr("shutil.disk_usage", _fake)
 
 
 class _FakeTransfer:
@@ -641,6 +642,67 @@ def test_new_media_moves_via_move_new_and_never_journals(
     assert len(dispatched) == 1
     assert dispatched[0].action == "moved"
     assert dispatched[0].source == "dispatch.movie"
+
+
+@pytest.mark.parametrize(
+    ("promised", "chosen"),
+    [(0, "disk2"), (200 * _GB, "disk2"), (400 * _GB, "disk3")],
+    ids=["nothing_promised", "still_the_most_free", "no_longer_the_most_free"],
+)
+def test_new_media_goes_to_the_most_free_disk_once_the_filings_under_way_are_taken_off(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    promised: int,
+    chosen: str,
+) -> None:
+    """The move rules are unchanged with nothing promised; a filing under way holds its room while it copies."""
+    _patch_disk_usage(
+        monkeypatch,
+        {
+            str(char_disks[0]): 100 * _GB,
+            str(char_disks[1]): 500 * _GB,
+            str(char_disks[2]): 200 * _GB,
+            str(char_disks[3]): 50 * _GB,
+        },
+    )
+    # The invented disks share one volume: each is told apart by its folder.
+    monkeypatch.setattr(
+        disk_space,
+        "_device",
+        lambda path: next((n for n, d in enumerate(char_disks) if Path(path).is_relative_to(d)), 9),
+    )
+    source = _make_media_dir(tmp_path / "staging_src", "Invented Lantern (2023)", {"movie.mkv": b"\x00" * 4096})
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    during: list[int | None] = []
+
+    def _fake_move_new(src: Path, dst: Path, capability: object = None, leave: object = None) -> bool:
+        during.append(disk_space.promised_by_filings(dst.parent.parent))
+        return True
+
+    monkeypatch.setattr(dispatcher, "_move_new", _fake_move_new)
+    spec = _spec(
+        existing_action="replaced",
+        transfer_fn=_FakeTransfer(success=True, destroyed=True),
+        bus_source="dispatch.movie",
+    )
+
+    try:
+        with disk_space.filing_promise(char_disks[1], promised, landing=()):
+            result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.disk == chosen
+    # The copy's own size is promised on the disk chosen, beside the other filing's when it is the same one.
+    assert during == [4096 + (promised if chosen == "disk2" else 0)]
+    assert [disk_space.promised_by_filings(disk) for disk in char_disks] == [0, 0, 0, 0]
 
 
 # ---------------------------------------------------------------------------
@@ -1405,7 +1467,7 @@ def _patch_disk_filled_while_waiting(
             return _Usage()
         return real_disk_usage(path)
 
-    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake)
+    monkeypatch.setattr("shutil.disk_usage", _fake)
 
 
 @pytest.mark.parametrize("disk_lock", [True, False])

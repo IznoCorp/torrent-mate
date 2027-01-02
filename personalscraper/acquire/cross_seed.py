@@ -18,6 +18,7 @@ from personalscraper.acquire._cross_seed_support import (
     _build_local_layout,
     _candidate_id,
     _media_type_for,
+    _searched_name,
     same_files,
 )
 from personalscraper.acquire.domain import CrossSeedReason, CrossSeedWrite
@@ -217,7 +218,8 @@ class CrossSeedService:
             info_hash: V1 info-hash of the completed source torrent.
             trackers: The only trackers this pass may search, among the due ones; ``None`` for all.
             by_hand: A person asked: the re-search window is ignored, nothing else is.
-            release_name: The name to search under; ``None`` reads the client's display name.
+            release_name: The name to search under; ``None`` reads the client's display name,
+                less the extension of a single file.
 
         Returns:
             A :class:`CrossSeedResult` describing injected/rejected/skipped.
@@ -259,7 +261,7 @@ class CrossSeedService:
             return result
 
         # 5. The trackers still due.
-        name = release_name or item.name
+        name = release_name or _searched_name(item.name, local_layout)
         media_type = _media_type_for(name)
         due, skip_reason = self._due(item, media_type, trackers=trackers, by_hand=by_hand)
         if skip_reason is not None:

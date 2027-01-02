@@ -97,7 +97,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -139,6 +138,7 @@ from personalscraper.app.library.new_show import DescribedShow, ShowFolders, tak
 from personalscraper.app.library.off_catalogue import OffCatalogue, ShowOfFile
 from personalscraper.app.store.correction_repository import Correction
 from personalscraper.app.tunnels.model import TunnelState
+from personalscraper.core import disk_space
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text, is_same_or_under
@@ -1442,7 +1442,7 @@ class EpisodeCorrections:
                 raise _Blocked(CorrectionBlock.NAME_TOO_LONG)
             size = sum(os.lstat(root / move.old).st_size for move in moves)
             # The dispatch's own rule: the floor kept, and room for one and a half times what arrives.
-            if shutil.disk_usage(there).free < max(self._min_free_gb * _GIB, size * 1.5):
+            if disk_space.free_for_filing(there) < max(self._min_free_gb * _GIB, size * 1.5):
                 raise _Blocked(CorrectionBlock.NO_SPACE)
         nfo = nfo_before = None
         nfo_new = nfo_of(moves[0].new, [move.new for move in moves])

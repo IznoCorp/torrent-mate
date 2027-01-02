@@ -33,6 +33,10 @@ _SCRIPTS = ("deploy.sh", "deploy-staging.sh", "start-preprod.sh", "build-app.sh"
 _NPM = """#!/usr/bin/env bash
 printf '%s\\n' "npm $*" >> "$TM_CALLS"
 [ "npm $*" = "${TM_FAILS:-}" ] && exit 1
+if [ "$1" = "ci" ]; then
+  rm -rf node_modules
+  mkdir node_modules
+fi
 if [ "$*" = "run build:app" ]; then
   mkdir -p dist/gate
   echo '<html><head></head></html>' > dist/index.html
@@ -181,6 +185,7 @@ class Deploy:
         (self.clone / "webui" / "design").mkdir(parents=True)
         (self.clone / "webui" / ".gitignore").write_text("dist/\nnode_modules/\n", encoding="utf-8")
         (self.clone / "webui" / "design" / "package.json").write_text("{}", encoding="utf-8")
+        (self.clone / "webui" / "design" / "package-lock.json").write_text("{}", encoding="utf-8")
 
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
@@ -312,6 +317,69 @@ def test_the_prod_deploy_builds_publishes_stamps_and_restarts_the_two_apps(prod:
     assert "curl http://127.0.0.1:8710/api/v1/health" in calls
     # The tree stays clean: the next deploy's guard accepts it.
     assert prod._git(prod.clone, "status", "--porcelain") == ""
+
+
+def _deploys_again(deploy: Deploy, sha: str) -> subprocess.CompletedProcess[str]:
+    """Run a further production deploy, the stand-in supervisor held under its first pid again.
+
+    Args:
+        deploy: The environment.
+        sha: The commit the health route answers.
+
+    Returns:
+        The finished process.
+    """
+    (deploy.root / "pm2.pid").unlink(missing_ok=True)  # a restart is seen by a new pid
+    return deploy.run("deploy.sh", serves=sha)
+
+
+def _installs(deploy: Deploy) -> int:
+    """How many times the deploys so far installed the application's dependencies.
+
+    Args:
+        deploy: The environment.
+
+    Returns:
+        The count of `npm ci` calls.
+    """
+    return sum(1 for line in deploy.called() if line.startswith("npm ci "))
+
+
+def test_a_second_deploy_with_the_same_lockfile_reinstalls_nothing(prod: Deploy) -> None:
+    """The dependencies on disk are those the lockfile names: they are not removed and written again."""
+    for _ in range(2):
+        done = _deploys_again(prod, prod.sha)
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    assert _installs(prod) == 1
+    assert prod.called().count("npm run build:app") == 2
+
+
+@pytest.mark.parametrize("changed", ["package-lock.json", "package.json"])
+def test_a_deploy_reinstalls_when_the_dependencies_named_change(prod: Deploy, changed: str) -> None:
+    """A changed lockfile, or a manifest the lockfile may no longer match, is installed again."""
+    assert prod.run("deploy.sh", serves=prod.sha).returncode == 0
+    (prod.clone / "webui" / "design" / changed).write_text('{"changed": true}', encoding="utf-8")
+    prod._git(prod.clone, "add", "-A")
+    prod._git(prod.clone, "commit", "-q", "-m", "a dependency")
+    prod._git(prod.clone, "push", "-q", "origin", "prod")
+    sha = prod._git(prod.clone, "rev-parse", "HEAD")
+
+    done = _deploys_again(prod, sha)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _installs(prod) == 2
+
+
+def test_a_deploy_after_a_failed_install_installs_again(prod: Deploy) -> None:
+    """An install that failed leaves nothing that reads as installed."""
+    failed = prod.run("deploy.sh", serves=prod.sha, TM_FAILS="npm ci --no-audit --no-fund")
+    assert failed.returncode != 0
+
+    done = prod.run("deploy.sh", serves=prod.sha)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _installs(prod) == 2
 
 
 def test_the_prod_deploy_fails_when_the_supervisor_does_not_come_back(prod: Deploy) -> None:

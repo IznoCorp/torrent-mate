@@ -256,7 +256,8 @@ def generate_report(
     # --- Disk free space (from live DiskStatus objects) ---
     if disk_statuses:
         for ds in disk_statuses:
-            if hasattr(ds, "config") and hasattr(ds, "free_space_gb"):
+            # A disk that is not read is unknown: it is left out, never shown as full.
+            if hasattr(ds, "config") and hasattr(ds, "free_space_gb") and getattr(ds, "is_mounted", True):
                 report.disk_free_gb[ds.config.id] = ds.free_space_gb
 
     # --- Validation data ---

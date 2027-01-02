@@ -26,7 +26,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
-from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
+from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -116,7 +116,7 @@ def _search(
         store=store,
         orchestrator=orchestrator,
         event_bus=EventBus(),
-        config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
+        config=SimpleNamespace(acquire=AcquireConfig(min_resolution="any")),  # type: ignore[arg-type]
     )
     with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
         service.run_search(limit=10)

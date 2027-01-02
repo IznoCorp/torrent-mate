@@ -108,7 +108,6 @@ real qBittorrent.
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -128,6 +127,7 @@ from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.file_footprint import FileFootprints
 from personalscraper.api.torrent._base import client_name, list_whole, lookup_scoped, triage_skip_reason
+from personalscraper.core import disk_space
 from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.outages import OUTAGES
 from personalscraper.core.source_absent import every_content_missing
@@ -496,7 +496,7 @@ def _free_bytes(path: str) -> int:
     Raises:
         OSError: The volume could not be read.
     """
-    return shutil.disk_usage(path).free
+    return disk_space.usage(path).free
 
 
 def _root_withheld(item: TorrentItem) -> WithheldBecause | None:

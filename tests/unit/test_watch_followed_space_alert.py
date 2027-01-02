@@ -11,13 +11,13 @@ minimum, so every completed followed episode (Loups garous, Nocturne, Dexter) wa
 
 from __future__ import annotations
 
+import shutil
 from collections import namedtuple
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-import personalscraper.app.supervisor.watching as watch_module
 from personalscraper.acquire._provenance_store import ProvenanceRow
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import RoleKind
@@ -27,11 +27,13 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.watching import _alert_followed_space_deferrals
+from personalscraper.core import disk_space
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import volume_name
 from personalscraper.i18n import Language
 from personalscraper.indexer.events import DiskFullWarning
+from personalscraper.ingest import deferral
 from personalscraper.push.dispatch import DispatchReport
 from tests.conftest import LoggedEvents
 
@@ -105,13 +107,13 @@ class _Client:
 
     def get_by_hashes(self, hashes: set[str]) -> list[SimpleNamespace]:
         """Return the torrent with its size, as the client reports it."""
-        return [SimpleNamespace(hash=h, size_bytes=15 * _GIB) for h in hashes]
+        return [SimpleNamespace(hash=h, size_bytes=15 * _GIB, content_path=None) for h in hashes]
 
 
 @pytest.fixture
 def staging_31_gib_free(monkeypatch: pytest.MonkeyPatch) -> None:
     """The staging disk holds 31 GiB free (prod, 2026-12-18)."""
-    monkeypatch.setattr(watch_module.shutil, "disk_usage", lambda _path: _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB))
 
 
 def _alert(
@@ -212,7 +214,7 @@ def test_an_unreadable_staging_space_is_logged_and_the_next_row_is_still_read(
             raise OSError("staging unreachable")
         return _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB)
 
-    monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
     bus = _Bus()
     alerted: set[str] = set()
 
@@ -244,7 +246,7 @@ def _staging_reads(monkeypatch: pytest.MonkeyPatch, answers: list[bool]) -> None
             raise OSError("staging unreachable")
         return _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB)
 
-    monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
 
 
 def _told(bus: _Bus) -> list[tuple[int | None, tuple[str, ...]]]:
@@ -366,3 +368,47 @@ def test_the_alert_reaches_the_operators_push_with_the_default_preferences(tmp_p
         assert dict(push.sent[0][1].params) == {"disk": volume_name(_STAGING), "item": "a followed download"}
     finally:
         store.close()
+
+
+def test_a_deferral_the_promises_alone_cause_tells_nobody_and_marks_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy under way defers the torrent; the operator is told only once the disk itself is short, and once."""
+    free = [100 * _GIB]
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: _DiskUsage(931 * _GIB, 0, free[0]))
+    monkeypatch.setattr(deferral, "_clones_in_place", lambda _source, _dest: False)
+    content = tmp_path / "downloaded.mkv"
+    content.write_bytes(b"x")
+    torrent = SimpleNamespace(hash=FOLLOWED_HASH, name="held", ratio=1.0, content_path=content, size_bytes=15 * _GIB)
+    bus = _Bus()
+    alerted: set[str] = set()
+
+    def _cycle() -> dict[str, str]:
+        deferred = deferral.classify_deferrals([torrent], min_ratio=0.0, ingest_dir=tmp_path, min_free_gb=20)
+        _alert_followed_space_deferrals(
+            deferred,
+            store=SimpleNamespace(provenance=_Provenance(), follow=_Follows()),  # type: ignore[arg-type]
+            event_bus=bus,  # type: ignore[arg-type]
+            torrent_client=_Client(),  # type: ignore[arg-type]
+            ingest_dir=tmp_path,
+            config=SimpleNamespace(
+                thresholds=SimpleNamespace(min_free_space_staging_gb=20),
+                indexer=SimpleNamespace(db_path=None),
+                paths=SimpleNamespace(staging_dir=tmp_path),
+            ),  # type: ignore[arg-type]
+            alerted=alerted,
+            told_unreadable=set(),
+        )
+        return deferred
+
+    with disk_space.filing_promise(tmp_path, 70 * _GIB, landing=()):
+        assert _cycle() == {FOLLOWED_HASH: "insufficient_space"}
+    assert (_told(bus), alerted) == ([], set())
+    assert _cycle() == {}
+
+    free[0] = 5 * _GIB
+    _cycle()
+    _cycle()
+
+    assert [said for said, _items in _told(bus)] == [5 * _GIB]
+    assert alerted == {FOLLOWED_HASH}

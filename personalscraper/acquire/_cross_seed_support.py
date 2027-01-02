@@ -19,6 +19,7 @@ from guessit import guessit as guess
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.torrent._layout import TorrentLayout
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -113,6 +114,25 @@ def _media_type_for(name: str) -> MediaType:
     except Exception as exc:
         logger.warning("acquire.cross_seed.guessit_failed", name=name, error=str(exc))
     return MediaType.MOVIE
+
+
+def _searched_name(name: str, layout: TorrentLayout) -> str:
+    """Return the name a tracker is asked for a torrent: its release's, never its file's.
+
+    A torrent of a single file bears the file's name, its extension included, and a tracker lists the release
+    without it. Only such a torrent loses it: a folder ending in ``.TS`` names a source, not a file.
+
+    Args:
+        name: The torrent's name in the client.
+        layout: Its files.
+
+    Returns:
+        The name to search under.
+    """
+    stem, _, extension = name.rpartition(".")
+    if stem and extension.lower() in VIDEO_EXTENSIONS and [path for path, _size in layout.files] == [name]:
+        return stem
+    return name
 
 
 def _normalize_qbit_files(

@@ -266,3 +266,16 @@ def test_a_shorter_reading_replaces_the_cache_once_a_later_one_confirms_it(store
     _detect(store, _registry(tvdb))
 
     assert [(s, e) for s, e, _t, _d in _cache(store, fid)] == [(1, 1)]
+
+
+def test_a_tvdb_id_is_asked_of_no_other_source() -> None:
+    """TVDB away and a third source in the chains: the show is skipped, its TVDB id handed to nobody."""
+    from personalscraper.acquire.airing import poll_catalog
+
+    other = _Provider("trakt", {1: [(1, "2026-03-01")]})
+    fs = SimpleNamespace(id=1, title="Show", shown_title="Show", media_ref=MediaRef(tvdb_id=468000))
+
+    catalogs = poll_catalog([fs], _registry(other), today=TODAY)  # type: ignore[list-item]
+
+    assert catalogs == []
+    assert other.calls == []
