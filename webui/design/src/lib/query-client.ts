@@ -341,7 +341,8 @@ export function signedInId(): string | undefined {
  */
 export async function askWhoIsSignedIn(): Promise<string> {
   const path = `${SERVER_BASE}/auth/me`;
-  const answer = await globalThis.fetch(path);
+  // WITH A READ'S DEADLINE: the queue waits on this, and a question a network swallows held it for ever.
+  const answer = await globalThis.fetch(path, { signal: AbortSignal.timeout(ANSWER_DEADLINE_MS) });
   if (!answer.ok) throw await failureOf(answer, `GET ${path}`);
   return (await answer.json() as { id: string }).id;
 }
