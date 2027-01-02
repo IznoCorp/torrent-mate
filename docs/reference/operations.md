@@ -313,11 +313,40 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D11 | `personalscraper library-catalogue-refresh`: the shows v0 filed since its own refresh have no catalogue yet, and would say no aired count until 6 h. A run reads 50 of them: it is run again until it says `remaining` 0. Then `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list**: carried follows the library holds whole end on the first night (nine of 24 at the rehearsal of 2026-12-31) | 1 min a run, 37 s | as D8. **The last step after which going back loses nothing** |
 | D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`; the preprod's again, stopped at D8b: `pm2 start personalscraper-preprod-watch`; then `pm2 save`. The search runs at 15:10 as well as at 3:10: started before 15:10, the first real search, and its downloads, are that afternoon's | both supervisors hold their lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else; within the hour the library's cards read French ([Scheduling](#scheduling): `suggestions-refresh` asks for their synopses by itself, twice for about 1,000 media) | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
 | D13 | Nothing to switch on: D3b carried cross-seed and RWK as the preprod holds them (his ruling of 2027-01-01); publication stays off (his ruling of 2026-12-26). Once production's supervisor runs, RWK is set to **« off » on the preprod** (in Réglages, « Mode de RWK »), so the 100 GB are not spent twice; the torrents it holds go on seeding there until their obligations end | c411's page shows cross-seed on, publication off; the Trackers page shows RWK with its room, no « no tag » nor « no folder »; the preprod's shows it off | *1 min* | — |
-| D14 | The operator's phone: the application opened, sign-in, notifications allowed, a test one received | on his phone | *5 min* | — |
+| D14 | The phones: the sentence below sent to each person, then the operator's own: the application opened, sign-in, notifications allowed, a test one received ([What a phone that holds v0 sees](#what-a-phone-that-holds-v0-sees)) | on his phone | *5 min* | — |
 | D15 | v1's poller: `pm2 start ecosystem.config.js --only torrentmate-autodeploy`, then `pm2 save` | its next pass logs both clones « up to date » | *2 min* | `pm2 delete torrentmate-autodeploy`: a deploy is then made by hand |
 
 Without an interface: D2 to D5, *about 10 minutes*. Without automatic downloads: D2 to D12, *about 1 h 30*. The torrent client
 never stops: torrents go on downloading and seeding. Between D2 and D15 no push to `staging` reaches the preprod.
+
+### What a phone that holds v0 sees
+
+Played on 2027-01-02 with the two real builds at one local address, in Chromium (Android, desktop) and WebKit (iPhone), on
+invented data. The installed icon stays: both versions have the same address, the same scope and the same identity (`/`), and v1's
+worker is served at v0's worker's address (`/sw.js`).
+
+| When | What the person sees |
+| --- | --- |
+| D2 to D5, nothing answers | v0 from its own store, on its sign-in page; signing in there fails. Nothing is lost |
+| v0 opened after D5 | v0's sign-in page for three seconds at most, then v1's, with no gesture |
+| v0 left open, then taken back in hand | the same, within five seconds |
+| v0 left open and looked at all along | « Reconnexion… » and lists that stay as they were, until v0 looks for its next version: every 15 minutes |
+| Signing in | asked once: v1 never reads v0's session (`tm_session`), which is left in the browser for the way back |
+| A former address | v1's sign-in page, then the home. Signed in, the addresses v1 does not serve (`/control`, `/pipeline`, `/config`, `/scraping`, `/registry`, `/medias`, `/systeme`, `/controle`) say « introuvable » with a link home: no redirection, his ruling |
+| Notifications | v0 had none: nothing rings twice. v1 proposes them, and each person allows them on each device |
+| The way back | the next opening, or the page taken back in hand (the sign-in page too), is v0 again, its session still good if it was less than 30 days old |
+
+What no code can do, and is said to the people instead:
+
+- A v0 kept under the eyes changes at its next look only. Closing the application and opening it again is enough.
+- The icon and the name on the home screen are redrawn by the phone when it likes; an iPhone keeps the former ones until the
+  application is installed again. It works as it is.
+- On an iPhone, notifications exist in the installed application alone, never in Safari.
+
+The sentence to send, once D12 is done:
+
+> « TorrentMate a changé de version. Fermez l'application, rouvrez-la, puis connectez-vous avec Plex. Si l'ancien écran
+> s'affiche encore, attendez quelques secondes. Pour être prévenu, acceptez les notifications quand elle le propose. »
 
 ### Starting the previous version again
 
