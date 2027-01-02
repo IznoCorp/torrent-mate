@@ -7008,7 +7008,7 @@
         },
         "backup_old": {
           "title": "Sauvegarde des données en retard",
-          "body": "La sauvegarde de la nuit n'est pas arrivée : la dernière bonne a plus de 36 heures. À regarder sur la machine."
+          "body": "La sauvegarde de la nuit n'est pas arrivée : la dernière bonne a plus de 36 heures. À regarder sur la machine."
         }
       },
       "supervisor_down": {
@@ -7122,7 +7122,7 @@
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
         "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas, ou Plex ne les montrait pas, depuis plus d'un jour.",
         "plex_gone": "Médias supprimés encore dans Plex : prévenu depuis plus d'un jour, il les affichait toujours.",
-        "backup_old": "Sauvegarde des données en retard : la dernière bonne avait plus de 36 heures."
+        "backup_old": "Sauvegarde des données en retard : la dernière bonne avait plus de 36 heures."
       },
       "supervisor_down": "Moteur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
