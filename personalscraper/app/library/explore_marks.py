@@ -4,12 +4,17 @@ ONE LOCAL READING for any number of titles, and never a request per title. It is
 ``LiveTitles.holds`` says what is held, ``CatalogueView.library_completeness`` what a held show lacks, the follows and
 the account's rejections the rest.
 
+A follow written under a TVDB id alone shares no id with a title the provider names by its TMDB one. The two are
+joined by the ids a store holds side by side, and where no store holds that TVDB id, by title, year and kind when
+both state them and nothing else fits either. A doubt joins nothing.
+
 A title the library may hold without this reading seeing it is said ``unknown``, never ``missing``: the library could
 not be read whole, or it holds a title of that name with no TMDB id, by which the provider's lists name theirs.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
@@ -21,13 +26,13 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.acquisition.refused_titles import Refusals
-from personalscraper.app.acquisition.suggestions import rejection_keys
+from personalscraper.app.acquisition.suggestions import media_ref_of, rejection_keys, whole_deck
 from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.library.listing import open_reader
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import FollowedSeries
+    from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.suggestions import RejectionStore
@@ -39,6 +44,10 @@ __all__ = ["Marked", "Marker", "Possession", "State"]
 
 type Possession = Literal["held", "partial", "missing", "unknown"]
 type State = Literal["held", "partial", "followed", "none", "unknown"]
+
+
+#: The TMDB ids a store holds beside a TVDB id, by kind and TVDB id.
+type _Pairs = dict[tuple[str, int], set[int]]
 
 
 class _Ownership(Protocol):
@@ -96,6 +105,8 @@ class _Library:
         rows: The held row of each TMDB id, by kind.
         untold: The years of the held titles with no TMDB id, by kind and name.
         short: The seasons held and out of each held show with an aired episode missing, by row.
+        pairs: The TMDB ids its rows hold beside a TVDB id.
+        untied: The rows with a TVDB id and no TMDB one: their kind, TVDB id, names and year.
         film_bytes: What a film usually weighs, ``None`` when nothing tells.
         unread: The library could not be read whole.
     """
@@ -104,6 +115,8 @@ class _Library:
     rows: dict[tuple[str, int], IndexItem]
     untold: dict[tuple[str, str], list[int | None]]
     short: dict[int, tuple[int, int]]
+    pairs: _Pairs
+    untied: list[tuple[str, int, set[str], int | None]]
     film_bytes: int | None
     unread: bool
 
@@ -163,11 +176,13 @@ class Marker:
         marks: dict[tuple[str, int], Marked] = {}
         with closing(self._open_store()) as store:
             follows: dict[tuple[str, str, str], list[FollowedSeries]] = {}
-            for row in store.follow.list_all():
+            rows = store.follow.list_all()
+            for row in rows:
                 if row.scope != "follow" or row.removed_at is not None:
                     continue
                 for provider, one, kind in rejection_keys(row.media_ref, row.kind):
                     follows.setdefault((kind, provider, one), []).append(row)
+            joined = _joined(store, rows, follows, library, titles)
             refused = Refusals(self._rejections.refusals(actor))
             mine: dict[int, bool] = {}
             sees_others = actor.holds(Right.ACQUISITION_SEE_OTHERS)
@@ -182,6 +197,7 @@ class Marker:
                     for provider, one, kind in rejection_keys(known.ref, known.kind)
                     for row in follows.get((kind, provider, one), ())
                 }
+                followers.update((row.id, row) for row in joined.get(title.key, ()))
                 own = [self._asked_by(actor, store, row, mine) for row in followers.values()]
                 possession = _possession(library, known, held_row)
                 short = library.short.get(held_row.item_id) if held_row is not None else None
@@ -213,15 +229,22 @@ class Marker:
         by_tmdb: dict[tuple[str, int], IndexItem] = {}
         untold: dict[tuple[str, str], list[int | None]] = {}
         short: dict[int, tuple[int, int]] = {}
+        pairs: _Pairs = {}
+        untied: list[tuple[str, int, set[str], int | None]] = []
         film_bytes = None
         try:
             with open_reader(self._index) as reader:
                 for row in reader.live_items():
-                    tmdb_id = row.ids.get("tmdb")
+                    tmdb_id, tvdb_id = row.ids.get("tmdb"), row.ids.get("tvdb")
+                    if isinstance(tmdb_id, int) and isinstance(tvdb_id, int):
+                        pairs.setdefault((row.kind, tvdb_id), set()).add(tmdb_id)
                     if isinstance(tmdb_id, int):
                         by_tmdb.setdefault((row.kind, tmdb_id), row)
                         continue
-                    for name in {_name(one) for one in (row.title, row.original_title) if one} - {""}:
+                    names = {_name(one) for one in (row.title, row.original_title) if one} - {""}
+                    if isinstance(tvdb_id, int):
+                        untied.append((row.kind, tvdb_id, names, row.year))
+                    for name in names:
                         untold.setdefault((row.kind, name), []).append(row.year)
                 listed = [by_tmdb[key] for one in titles if (key := one.key) in by_tmdb and one.kind == "show"]
                 if listed:
@@ -236,7 +259,7 @@ class Marker:
             unread = True
         if film_bytes is not None and self._max_film_bytes is not None:
             film_bytes = min(film_bytes, int(self._max_film_bytes))
-        return _Library(live, by_tmdb, untold, short, film_bytes, unread)
+        return _Library(live, by_tmdb, untold, short, pairs, untied, film_bytes, unread)
 
     def _asked_by(self, actor: Actor, store: AcquireStore, row: FollowedSeries, read: dict[int, bool]) -> bool:
         """Whether the account is one of a follow's requesters, asked of the store once.
@@ -257,6 +280,116 @@ class Marker:
                 one.account_id == actor.account_id for one in follow.requesters_or_owner(self._owner())
             )
         return read[row.id]
+
+
+def _joined(
+    store: AcquireStore,
+    rows: Sequence[FollowedSeries],
+    follows: dict[tuple[str, str, str], list[FollowedSeries]],
+    library: _Library,
+    titles: Sequence[ProviderTitle],
+) -> dict[tuple[FollowKind, int], list[FollowedSeries]]:
+    """Find the listed titles of the follows that are known by a TVDB id alone, no provider asked.
+
+    Args:
+        store: The open store.
+        rows: Every follow row, standing or not.
+        follows: The standing follows, by each id they are known by.
+        library: What the library says of the list.
+        titles: The titles of the list.
+
+    Returns:
+        The follows of each title they are joined to, by ``(kind, tmdb id)``; a follow in doubt is joined to none.
+    """
+    alone = {
+        row.id: row
+        for held in follows.values()
+        for row in held
+        if row.media_ref.tvdb_id is not None and row.media_ref.tmdb_id is None
+    }
+    if not alone:
+        return {}
+    pairs = {key: set(ids) for key, ids in library.pairs.items()}
+    for kind, ref in (
+        *((row.kind, row.media_ref) for row in rows),
+        *((card.kind, media_ref_of(card.provider, card.provider_id, card.external_ids)) for card in whole_deck(store)),
+    ):
+        if ref is not None and ref.tvdb_id is not None and ref.tmdb_id is not None:
+            pairs.setdefault((kind, ref.tvdb_id), set()).add(ref.tmdb_id)
+    listed = {title.key: title for title in titles}
+    # The listed titles a store holds a TVDB id for: none of them is the title of a TVDB id no store pairs.
+    paired = {(kind, tmdb_id) for (kind, _), ids in pairs.items() for tmdb_id in ids}
+    unpaired = {key: title for key, title in listed.items() if key not in paired}
+    joined: dict[tuple[FollowKind, int], list[FollowedSeries]] = {}
+    for row in alone.values():
+        assert row.media_ref.tvdb_id is not None  # chosen for it
+        known = pairs.get((row.kind, row.media_ref.tvdb_id))
+        if known is not None:
+            # THE IDS SETTLE IT, and two TMDB ids beside one TVDB id settle nothing.
+            key = (row.kind, next(iter(known)))
+            if len(known) == 1 and key in listed:
+                joined.setdefault(key, []).append(row)
+            continue
+        found = _only_namesake(store, row, rows, library.untied, unpaired)
+        if found is not None:
+            joined.setdefault(found, []).append(row)
+    return joined
+
+
+def _only_namesake(
+    store: AcquireStore,
+    row: FollowedSeries,
+    rows: Sequence[FollowedSeries],
+    untied: Sequence[tuple[str, int, set[str], int | None]],
+    listed: dict[tuple[FollowKind, int], ProviderTitle],
+) -> tuple[FollowKind, int] | None:
+    """Find the one title of a follow's name, year and kind, where nothing else fits on either side.
+
+    Args:
+        store: The open store.
+        row: A follow known by a TVDB id alone.
+        rows: Every follow row.
+        untied: The held rows with a TVDB id and no TMDB one.
+        listed: The titles of the list no store holds a TVDB id for.
+
+    Returns:
+        The title's key; ``None`` when the year or the name is not stated, none fits, or two do.
+    """
+    assert row.id is not None  # read from the store
+    stated = store.follow.get(row.id)
+    names = {_name(one) for one in (row.title, row.original_title) if one} - {""}
+    if stated is None or stated.year is None:
+        return None
+    fits = [
+        key
+        for key, title in listed.items()
+        if title.kind == row.kind
+        and title.year == stated.year
+        and not names.isdisjoint({_name(title.title), _name(title.original_title)})
+    ]
+    if len(fits) != 1:
+        return None
+    title = listed[fits[0]]
+    either = names | ({_name(title.title), _name(title.original_title)} - {""})
+    # A held one of that name and year under another TVDB id fits the listed title as well as the follow does.
+    if any(
+        kind == row.kind
+        and tvdb_id != row.media_ref.tvdb_id
+        and year in (None, stated.year)
+        and not either.isdisjoint(held)
+        for kind, tvdb_id, held, year in untied
+    ):
+        return None
+    namesakes: Counter[str] = Counter()
+    for other in rows:
+        if other.id is None or other.kind != row.kind:
+            continue
+        if not names.isdisjoint({_name(other.title), _name(other.original_title or "")}):
+            # One medium may hold several rows; a year unknown may be that year.
+            full = store.follow.get(other.id)
+            if full is not None and full.year in (None, stated.year):
+                namesakes[other.media_ref.name] += 1
+    return fits[0] if len(namesakes) == 1 else None
 
 
 def _possession(library: _Library, title: ProviderTitle, held_row: IndexItem | None) -> Possession:

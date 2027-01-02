@@ -945,7 +945,7 @@ class TestReadSuggestions:
         monkeypatch.setenv("TRAKT_CLIENT_ID", "present")
         monkeypatch.setenv("TMDB_API_KEY", "present")
         _deck(acquire, 25)
-        client = v1_client(rights=_REQUEST)
+        client = v1_client(rights=_REQUEST | {Right.CONFIGURATION_VIEW})
 
         first = client.get("/acquisition/suggestions").json()
         second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()

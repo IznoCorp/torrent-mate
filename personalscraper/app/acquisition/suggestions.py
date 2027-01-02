@@ -97,6 +97,7 @@ __all__ = [
     "cursor_key_path",
     "media_ref_of",
     "rejection_keys",
+    "whole_deck",
 ]
 
 #: Cards a page carries when the caller names no limit.
@@ -276,7 +277,7 @@ class SuggestionPage:
         after: The ``after`` that continues the deck, or ``None`` when this page ends it.
         no_source: The recommenders that are no source, and why, when the deck has none to be refilled from;
             told on the deck's first page only (empty when it has one, on a later page, or when this service
-            is not told).
+            is not told). A reader without ``configuration.view`` is given none to list, the value still true.
         nothing_to_resemble: The deck is empty and nothing is held nor followed: no title can bring a suggestion;
             told on the first page only.
         source: The provider the deck was fed by (the first source that answered, row 924); ``None`` when the
@@ -458,6 +459,20 @@ def _keyed_by(suggestion_id: str) -> SuggestionKey:
     return (read["provider"], read["provider_id"], read["kind"])
 
 
+class _Withheld(tuple[MissingSource, ...]):
+    """The sources of a reader who is not told them: none listed, and still « no source », so still true."""
+
+    __slots__ = ()
+
+    def __bool__(self) -> bool:
+        """Say the deck has no source, whatever is listed.
+
+        Returns:
+            ``True``.
+        """
+        return True
+
+
 class Suggestions:
     """Read the suggestions deck for one account, and keep what it rejects."""
 
@@ -570,7 +585,7 @@ class Suggestions:
             # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
             # serves (row 939).
             own, viewed = ([], {}) if apart is not None and after is not None else self._own_viewed(actor, store)
-            deck = [] if apart is not None and after is not None else _whole(store)
+            deck = [] if apart is not None and after is not None else whole_deck(store)
             left = (
                 []
                 if apart is not None and after is not None
@@ -613,12 +628,16 @@ class Suggestions:
             for row, card, stands in served
         )
         # A page short of its limit read the deck to its end: nothing follows it.
+        missing = (
+            () if apart is not None or after is not None or self._sources_missing is None else self._sources_missing()
+        )
+        # THE SOURCES AND THEIR SECRETS ARE CONFIGURATION (§ 17).
+        if missing and not actor.holds(Right.CONFIGURATION_VIEW):
+            missing = _Withheld()
         return SuggestionPage(
             items=items,
             after=items[-1].cursor if len(items) == limit else None,
-            no_source=()
-            if apart is not None or after is not None or self._sources_missing is None
-            else self._sources_missing(),
+            no_source=missing,
             nothing_to_resemble=bare,
             source=source,
             totals=totals,
@@ -918,7 +937,7 @@ class Suggestions:
             # THE SAME CARDS AS A PAGE SERVES.
             watched = [] if self._watchlist is None else list(self._watchlist(actor))
             own, _ = self._own_viewed(actor, store)
-            cards = self._left(actor, store, ownership, _whole(store), own, watched)
+            cards = self._left(actor, store, ownership, whole_deck(store), own, watched)
             read = [_key_of(row) for row in cards if kind is None or row.kind == kind]
             marked = store.suggestions.seen(actor.account_id)
             restarted = bool(read) and all(key in marked for key in read)
@@ -938,11 +957,16 @@ class Suggestions:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming ``suggestionId`` when it is no card's handle.
-            AppNotFound: ``suggestion.not_found`` when no card of the deck bears it.
+            AppNotFound: ``suggestion.not_found`` when no card of the reader's deck bears it.
         """
         title = _keyed_by(suggestion_id)
         with closing(self._open_store()) as store:
             card = store.suggestions.card(*title)
+            # THE DECK HOLDS FOR THIS READER THE CARDS A PAGE MAY SERVE IT, by the same rule (:meth:`_own_taste`):
+            # any other is no card to it.
+            if card is not None:
+                with closing(self._open_ownership()) as ownership:
+                    card = next(iter(self._own_taste(actor, store, ownership, [card])), None)
             if card is None:
                 card = next((row for row in self._own_viewed(actor, store)[0] if _key_of(row) == title), None)
         if card is None and self._watchlist is not None:
@@ -1117,7 +1141,7 @@ def _ref_tokens(ref: MediaRef, kind: str) -> set[tuple[str, ...]]:
     return numbered | ({("imdb", ref.imdb_id)} if ref.imdb_id is not None else set())
 
 
-def _whole(store: AcquireStore) -> list[SuggestionRow]:
+def whole_deck(store: AcquireStore) -> list[SuggestionRow]:
     """Read the deck whole, in deck order.
 
     Args:
