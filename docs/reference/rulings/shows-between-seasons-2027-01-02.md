@@ -8,9 +8,12 @@ Replaces « a show merely up to date stays followed » (2026-12-29).
 - **One followed for its next season stays.** « Au bout d'un an, je la rajoute, bah là, à ce moment-là, je veux qu'elle reste. » It is the one
   somebody followed after its last episode, with nothing of it left to bring; each follower's own date counts.
 - **Return.** A new season is proposed once: followed, or never proposed again (« il faudrait que je le rajoute manuellement »).
+- **An announced season comes back a month before it starts**, not at its announcement. « Pour les séries qui doivent revenir en suivi on
+  les fait revenir en suivi que 1 mois avant la sortie des épisodes. » A season starting on 9 July is proposed from 9 June. A show still
+  followed is not concerned: an announcement keeps it followed.
 - **A show that lacks episodes or seasons never asks** because of them, two episodes in one file included: only a season AFTER the last one
   held is new. Which of those already out are worth proposing is judged on examples by the operator. Until their answers, the rule
-  (`personalscraper/app/acquisition/new_seasons.py`, its four constants its only settings): announced, or started within three months,
+  (`personalscraper/app/acquisition/new_seasons.py`, its constants its only settings): starting within a month, or started within three months,
   within a year for who watches the show (one merely tried is not watched); at least 80 % of the last season held; at least half the seasons
   before it. Shown in « Découvrir », the filter's « Nouvelles saisons ».
 - **One that has waited too long is proposed to leave.** « Des séries qui n'auraient pas d'épisodes pendant trop longtemps… seraient aussi

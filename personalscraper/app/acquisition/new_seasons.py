@@ -4,7 +4,8 @@ A SHOW THAT LACKS EPISODES NEVER ASKS BECAUSE OF THEM: a hole, an older season, 
 one file, all stand at or before the last season held. Only a season AFTER it is new.
 
 :func:`season_to_propose` says which season, and :meth:`NewSeason.out_lately` whether everybody is told of it: one out
-for longer is proposed only to who watches the show. Their four constants are the only settings.
+for longer is proposed only to who watches the show. One announced is proposed a month before it starts, not sooner.
+Their five constants are the only settings.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ NEW_FOR: Final = timedelta(days=365)
 
 #: For how long it is to everybody.
 LATELY: Final = timedelta(days=92)
+
+#: How long before its first episode an announced season is proposed (the operator, 2027-01-02: « 1 mois avant »).
+AHEAD: Final = timedelta(days=30)
 
 #: The share of the last season held that says the show is kept up, not merely tried: one or two episodes apart, which
 #: a file holding two of them explains.
@@ -78,7 +82,7 @@ class NewSeason:
             today: The reference date.
 
         Returns:
-            True for a season announced, or started within :data:`LATELY`.
+            True for a season about to start, or started within :data:`LATELY`.
         """
         return self.airs_on >= today - LATELY
 
@@ -94,8 +98,8 @@ def season_to_propose(
         today: The reference date.
 
     Returns:
-        The first season after the last one held, and its first day; ``None`` when no later season is announced or
-        out lately, or when the show is not kept up.
+        The first season after the last one held, and its first day; ``None`` when no later season starts within
+        :data:`AHEAD` or is out lately, or when the show is not kept up.
     """
     kept = {(season, episode) for season, episode in held if season > 0}
     if not kept:
@@ -106,6 +110,8 @@ def season_to_propose(
     for season, _, day in dated:
         if season > last:
             starts[season] = min(day, starts.get(season, day))
+    # One too far ahead does not count, nor does it bring back an older one that nobody took.
+    starts = {season: day for season, day in starts.items() if day <= today + AHEAD}
     if not starts or max(starts.values()) < today - NEW_FOR:
         return None
     aired = {(season, episode) for season, episode, day in dated if season <= last and day <= today}

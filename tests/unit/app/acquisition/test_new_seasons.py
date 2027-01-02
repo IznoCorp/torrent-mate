@@ -51,9 +51,22 @@ _LATELY = date(2026, 11, 2)
         ),
         pytest.param(
             _held(1, 10),
-            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2027, 6, 1)),
-            (2, date(2027, 6, 1)),
-            id="announced",
+            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2027, 2, 1)),
+            (2, date(2027, 2, 1)),
+            id="a-month-ahead",
+        ),
+        pytest.param(
+            _held(1, 10),
+            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2027, 2, 2)),
+            None,
+            id="announced-too-far-ahead",
+        ),
+        # The one announced does not bring back, months before, an older one nobody took; its month does.
+        pytest.param(
+            _held(1, 10),
+            _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _TWO_YEARS_AGO) + _season(3, 8, date(2027, 7, 9)),
+            None,
+            id="an-old-one-waits-for-the-next",
         ),
         # TWO EPISODES IN ONE FILE, or one missing: the show is kept up, and what it lacks is not what is proposed.
         pytest.param(
@@ -88,7 +101,7 @@ _LATELY = date(2026, 11, 2)
 def test_which_season_is_proposed(
     held: set[tuple[int, int]], listed: list[tuple[int, int, date | None]], expected: tuple[int, date] | None
 ) -> None:
-    """A season after the last one held, announced or lately out, of a show that is kept up."""
+    """A season after the last one held, about to start or lately out, of a show that is kept up."""
     assert season_to_propose(held, listed, _TODAY) == expected
 
 
