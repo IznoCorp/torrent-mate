@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.api.metadata._contracts import TvDetailsProvider
 from personalscraper.conf.classifier import _read_nfo_category
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, in_trailers_folder, is_extras_path, is_sample_path
@@ -28,6 +29,7 @@ from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
+from personalscraper.scraper._match import details_failed
 from personalscraper.scraper._other_works import names_only_another_show, say_names_another
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
@@ -644,8 +646,7 @@ class TvServiceWriteMixin:
             )
         except Exception as exc:  # noqa: BLE001 — surfaced as a fail-soft result
             result.error = f"Get details failed: {exc}"
-            result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(exc).__name__
-            result.action = "error"
+            details_failed(self._registry, TvDetailsProvider, source, exc, result)
             log.error("forced_show_details_failed", source=source, provider_id=provider_id, error=str(exc))
             return None
         api_title = str(show_data.get("name") or show_data.get("title") or title)
@@ -712,8 +713,7 @@ class TvServiceWriteMixin:
             episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name, unread=unread)
             if unread:
                 result.error = f"Get episodes failed: {unread[0]}"
-                result.code, result.error_class = StepReasonCode.SCRAPE_DETAILS_FAILED, type(unread[0]).__name__
-                result.action = "error"
+                details_failed(self._registry, TvDetailsProvider, source, unread[0], result)
                 log.error("forced_show_episodes_failed", provider=source, provider_id=provider_id, error=str(unread[0]))
                 return result
         elif by_grab and any(stated_show_year(one.name) for one in show_dir.rglob("*")):

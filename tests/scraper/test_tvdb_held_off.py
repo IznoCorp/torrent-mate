@@ -27,16 +27,18 @@ from tests._destruction_journal import RecordingJournal
 
 
 class _Network:
-    """Answers TMDB's requests with nothing found; stays silent for the hosts in :attr:`silent`.
+    """Answers TMDB's requests with :attr:`shows`; stays silent for the hosts in :attr:`silent`.
 
     Attributes:
         silent: The hosts that do not answer.
+        shows: What TMDB finds, whatever the title.
         asked: The addresses asked, in order.
     """
 
     def __init__(self) -> None:
         """Start with TVDB silent."""
         self.silent = {"thetvdb"}
+        self.shows: list[dict[str, object]] = []
         self.asked: list[str] = []
 
     def request(self, _method: str, url: str, **_kw: object) -> requests.Response:
@@ -48,7 +50,7 @@ class _Network:
             **_kw: The rest.
 
         Returns:
-            An empty page.
+            A page.
 
         Raises:
             requests.ReadTimeout: The host is silent.
@@ -59,7 +61,9 @@ class _Network:
         response = requests.Response()
         response.status_code = 200
         response.headers["content-type"] = "application/json"
-        response._content = json.dumps({"page": 1, "results": [], "total_results": 0, "total_pages": 1}).encode()
+        found = self.shows if "/search/tv" in url else []
+        page = {"page": 1, "results": found, "total_results": len(found), "total_pages": 1}
+        response._content = json.dumps(page).encode()
         return response
 
 
@@ -112,12 +116,29 @@ def registry(network: _Network, told: list[ProviderExhaustedEvent]) -> ProviderR
     )
 
 
-def _scraped(registry: ProviderRegistry, staging: Path) -> tuple[StepReasonCode | None, str, str | None]:
+def _show(provider_id: int, name: str, year: int = 2020) -> dict[str, object]:
+    """One show as TMDB's search gives it.
+
+    Args:
+        provider_id: Its id.
+        name: Its title.
+        year: The year it began.
+
+    Returns:
+        It.
+    """
+    return {"id": provider_id, "name": name, "original_name": name, "first_air_date": f"{year}-01-01"}
+
+
+def _scraped(
+    registry: ProviderRegistry, staging: Path, followed: frozenset[tuple[str, int]] = frozenset()
+) -> tuple[StepReasonCode | None, str, str | None]:
     """Scrape one staged show.
 
     Args:
         registry: The registry.
         staging: Where the show is staged.
+        followed: The shows a person follows.
 
     Returns:
         The result's code, its action and the question it asks a person, if any.
@@ -128,6 +149,7 @@ def _scraped(registry: ProviderRegistry, staging: Path) -> tuple[StepReasonCode 
     scraper = Scraper(
         MagicMock(), NamingPatterns(), event_bus=EventBus(), registry=registry, journal=RecordingJournal()
     )
+    scraper._followed_ids = {"tvshow": followed}
     result = scraper.scrape_tvshow_folder(folder)
     return result.code, result.action, result.decision_trigger
 
@@ -187,3 +209,94 @@ def test_a_season_of_a_tvdb_held_off_is_unread_never_empty(registry: ProviderReg
     episodes = fetch_season_with_fallback(1, providers, unread)
 
     assert (episodes, [type(one).__name__ for one in unread]) == ({}, ["CircuitOpenError"])
+
+
+_TITLE = "A Show Nobody Knows"
+_DOUBTS = {
+    "one weak title": [_show(1, "A Show Nobody Has Ever Known Before", 2003)],
+    "two namesakes": [_show(1, _TITLE), _show(2, _TITLE)],
+}
+
+
+@pytest.mark.parametrize("held_off", [True, False], ids=["circuit open", "timeout"])
+@pytest.mark.parametrize("doubt", _DOUBTS)
+def test_a_doubt_of_tmdb_waits_for_a_silent_tvdb(
+    registry: ProviderRegistry,
+    network: _Network,
+    told: list[ProviderExhaustedEvent],
+    tmp_path: Path,
+    doubt: str,
+    held_off: bool,
+) -> None:
+    """TVDB, asked first, could have settled it: nobody is asked while it is silent, and the journey waits for it."""
+    network.shows = _DOUBTS[doubt]
+    if held_off:
+        _hold_off(registry, "tvdb")
+    told.clear()
+
+    code, action, question = _scraped(registry, tmp_path)
+
+    assert (code, action, question) == (StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, "error", None)
+    silent = ("circuit_open", None) if held_off else ("network", "ReadTimeout")
+    assert [[(str(one.provider), one.reason, one.detail) for one in event.attempted] for event in told] == [
+        [("tvdb", *silent), ("tmdb", "empty_result", None)]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("shows", "followed"),
+    [([_show(1, _TITLE)], frozenset()), (_DOUBTS["two namesakes"], frozenset({("tmdb", 2)}))],
+    ids=["a certain match", "a followed namesake"],
+)
+def test_what_settles_without_tvdb_goes_on(
+    registry: ProviderRegistry,
+    network: _Network,
+    tmp_path: Path,
+    shows: list[dict[str, object]],
+    followed: frozenset[tuple[str, int]],
+) -> None:
+    """TMDB certain, or a person having named the show: the scrape asks for its sheet, and waits for nobody."""
+    network.shows = shows
+    _hold_off(registry, "tvdb")
+    network.asked.clear()
+
+    code, _, question = _scraped(registry, tmp_path, followed)
+
+    assert (code is StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, question) == (False, None)
+    wanted = 2 if followed else 1
+    assert any(f"/tv/{wanted}" in url for url in network.asked)
+
+
+@pytest.mark.parametrize("held_off", [True, False], ids=["circuit open", "timeout"])
+@pytest.mark.parametrize("kind", ["show", "film"])
+def test_an_identity_already_known_waits_for_its_silent_provider(
+    registry: ProviderRegistry,
+    network: _Network,
+    told: list[ProviderExhaustedEvent],
+    tmp_path: Path,
+    kind: str,
+    held_off: bool,
+) -> None:
+    """A followed show, a film a person named: its sheet unread for lack of an answer was a refusal to relaunch."""
+    provider = "tvdb" if kind == "show" else "tmdb"
+    network.silent = {"thetvdb", "themoviedb"}
+    if held_off:
+        _hold_off(registry, provider)
+    told.clear()
+    folder = tmp_path / "A Medium (2020)"
+    folder.mkdir()
+    scraper = Scraper(
+        MagicMock(), NamingPatterns(), event_bus=EventBus(), registry=registry, journal=RecordingJournal()
+    )
+
+    with patch("personalscraper.scraper.tv_service_write.assert_all_within_sandbox"):
+        if kind == "show":
+            scraper._follow_tvdb_resolver = lambda _folder: 77
+            result = scraper.scrape_tvshow_folder(folder)
+        else:
+            result = scraper.scrape_movie_forced(folder, 77)
+
+    assert (result.code, result.action) == (StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, "error")
+    assert [(str(one.provider), one.reason) for one in told[-1].attempted] == [
+        (provider, "circuit_open" if held_off else "network")
+    ]

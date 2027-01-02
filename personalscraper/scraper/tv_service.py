@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.api.metadata._contracts import TvDetailsProvider
 from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
-from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir, series_title
@@ -18,7 +17,7 @@ from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
-from personalscraper.scraper._match import failure_reason, run_chain, say_held_off
+from personalscraper.scraper._match import failure_reason, run_chain, say_unanswered, went_unanswered
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import (
     _tvdb_series_to_show_data as _tvdb_series_to_show_data,
@@ -454,7 +453,7 @@ class TvServiceMixin:
         # What TVDB answered without holding the title: offered to a person when TMDB does no better.
         unsure: list[tuple[Any, list[Any]]] = []
         tvdb: dict[str, Any] = {}
-        asked: list[str] = []
+        asked: dict[str, Exception | None] = {}
 
         def _tvdb_failed(exc: Exception) -> None:
             """Say that TMDB stands in for TVDB, as run_chain does when TVDB fails the first question."""
@@ -468,8 +467,13 @@ class TvServiceMixin:
 
         def _attempt_match(provider: Any) -> tuple[Any, list[Any]] | None:
             """Match one TV provider; ``None`` when it answers nothing, or when TVDB does not hold the title."""
-            asked.append(str(getattr(provider, "provider_name", "")))
-            best, cands = match_tvshow_single_detailed(provider, title, year, local_seasons=local_seasons, **tvdb)
+            name = str(getattr(provider, "provider_name", ""))
+            asked[name] = None
+            try:
+                best, cands = match_tvshow_single_detailed(provider, title, year, local_seasons=local_seasons, **tvdb)
+            except Exception as exc:
+                asked[name] = exc
+                raise
             is_tvdb = getattr(provider, "provider_name", "") == "tvdb"
             if is_tvdb:
                 tvdb.update(tvdb=provider, on_tvdb_error=_tvdb_failed)
@@ -488,17 +492,12 @@ class TvServiceMixin:
         if unsure and (matched is None or matched[0].confidence < unsure[0][0].confidence):
             matched = unsure[0]
         if matched is None and failure is None:
-            failure = say_held_off(self._registry, TvDetailsProvider, item_context, tuple(asked))
+            failure = say_unanswered(self._registry, TvDetailsProvider, item_context, asked)
         if matched is None and failure is not None:
             # No provider answered with a show, and one errored — run_chain already emitted
             # ProviderExhaustedEvent. Preserve the legacy fail-soft shape: the
             # last underlying exception detail carries into ``result.error``.
-            detail = failure.last_exception if failure.last_exception is not None else failure
-            result.error = f"Match failed: {detail}"
-            result.code, result.error_class = StepReasonCode.SCRAPE_MATCH_FAILED, type(detail).__name__
-            if isinstance(detail, CircuitOpenError):
-                result.code, result.error_class = StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, None
-            result.action = "error"
+            self._match_failed(result, failure)
             return None
 
         match: Any
@@ -545,6 +544,10 @@ class TvServiceMixin:
                     kept=None if held is None else held | followed,
                 )
         trigger = classify_decision_trigger(match, candidates)
+        if trigger is not None and (failure := say_unanswered(self._registry, TvDetailsProvider, item_context, asked)):
+            # A DOUBT is no question for a person while the provider that stayed silent may settle it.
+            self._match_failed(result, failure)
+            return None
         if trigger is not None:
             apply_decision_to_result(result, match, candidates, trigger, held)
             if trigger == "below_threshold":
@@ -643,6 +646,20 @@ class TvServiceMixin:
 
         resolved_title = self._strip_trailing_year(self._resolve_title(match.api_title, show_data, "tvshow"))
         return match, show_data, tmdb_id, resolved_title
+
+    @staticmethod
+    def _match_failed(result: ScrapeResult, failure: ProviderExhausted) -> None:
+        """Write why a show could not be matched: the providers were silent, or the match itself failed.
+
+        Args:
+            result: The result, mutated in place.
+            failure: The chain that ran out.
+        """
+        detail = failure.last_exception if failure.last_exception is not None else failure
+        result.action, result.error = "error", f"Match failed: {detail}"
+        result.code, result.error_class = StepReasonCode.SCRAPE_MATCH_FAILED, type(detail).__name__
+        if went_unanswered(detail):
+            result.code, result.error_class = StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE, None
 
     def _build_episode_map(
         self,
