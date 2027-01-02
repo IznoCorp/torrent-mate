@@ -83,11 +83,6 @@ const Column = ({ children, label }: { children: ReactNode; label?: string }) =>
 
 /** What a television's row says under its name. */
 function deviceWords(one: Device): string {
-  if (one.state === "outdated") {
-    return one.version && one.requiredVersion
-      ? i18next.t(`${say}outdated`, { version: one.version, required: one.requiredVersion })
-      : i18next.t(`${say}outdatedUnknown`);
-  }
   if (one.state === "seen") return i18next.t(`${say}silent`);
   return one.playing ? i18next.t(`${say}plays`, { title: titleOf(one.playing) }) : i18next.t(`${say}ready`);
 }
@@ -101,7 +96,7 @@ function Devices({ chosen }: { chosen: number }): ReactElement {
       <Column label={t(`${say}televisions`)}>
         {devices.map((one) => (
           <Radio key={one.device.id} part="remote/device-choice" checked={one.device.id === chosen} label={one.device.name}
-            hint={deviceWords(one)} disabled={one.state === "outdated"}
+            hint={deviceWords(one)}
             onClick={() => closeThenApply(() => {
               if (location.pathname.startsWith("/playback/")) openRemote(one.device.id, true);
               else chooseDevice(one.device.id);

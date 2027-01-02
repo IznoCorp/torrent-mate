@@ -2757,7 +2757,6 @@
       "DeviceKind": {
         "description": "What a device is, as the interface draws it.",
         "enum": [
-          "appleTv",
           "television",
           "phone",
           "tablet",
@@ -12650,7 +12649,6 @@
           "playback.ended",
           "playback.plex_away",
           "remote.off",
-          "remote.outdated",
           "remote.device_gone",
           "remote.not_listed",
           "remote.moved",
@@ -12959,7 +12957,7 @@
       },
       "RemoteAnswer": {
         "additionalProperties": false,
-        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.\n    chapters: The chapters of what plays.\n    markers: Its credits.\n    version: The application's version, for ``outdated``.\n    required_version: The first version that takes commands, for ``outdated``.",
+        "description": "One device's remote.\n\nAttributes:\n    device: It.\n    state: ``ready`` when listed and answering else ``silent``.\n    played: What is on it, with nobody named.\n    now: What the device says it plays.\n    controls: The commands that may be offered, and no other.\n    audio: The audio tracks.\n    subtitles: The subtitle tracks.\n    volume: 0 to 100.\n    queue: Its queue.\n    last_act: The last command taken.\n    chapters: The chapters of what plays.\n    markers: Its credits.",
         "properties": {
           "audio": {
             "items": {
@@ -13032,22 +13030,10 @@
               }
             ]
           },
-          "requiredVersion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requiredversion"
-          },
           "state": {
             "enum": [
               "ready",
-              "silent",
-              "outdated"
+              "silent"
             ],
             "title": "State",
             "type": "string"
@@ -13058,17 +13044,6 @@
             },
             "title": "Subtitles",
             "type": "array"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
           },
           "volume": {
             "anyOf": [
@@ -13166,7 +13141,7 @@
       },
       "RemoteDeviceModel": {
         "additionalProperties": false,
-        "description": "One device of the remote's list. It names nobody.\n\nAttributes:\n    device: It.\n    state: ``ready``, ``seen`` when it has been and is not now, ``outdated`` when its application is too old.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.\n    version: The application's version, for ``outdated``.\n    required_version: The first version that takes commands, for ``outdated``.\n    playing_state: Whether what it plays runs or is paused.",
+        "description": "One device of the remote's list. It names nobody.\n\nAttributes:\n    device: It.\n    state: ``ready``, ``seen`` when it has been and is not now.\n    playing: What it plays.\n    seen_at: When it was last heard of, epoch seconds.\n    playing_state: Whether what it plays runs or is paused.",
         "properties": {
           "device": {
             "$ref": "#/components/schemas/PlaybackDeviceModel"
@@ -13196,17 +13171,6 @@
             ],
             "title": "Playingstate"
           },
-          "requiredVersion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requiredversion"
-          },
           "seenAt": {
             "title": "Seenat",
             "type": "number"
@@ -13214,22 +13178,10 @@
           "state": {
             "enum": [
               "ready",
-              "seen",
-              "outdated"
+              "seen"
             ],
             "title": "State",
             "type": "string"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
           }
         },
         "required": [
@@ -13242,7 +13194,7 @@
       },
       "RemoteDevicesAnswer": {
         "additionalProperties": false,
-        "description": "The televisions that may be commanded here.\n\nAttributes:\n    devices: The ready ones first, Apple TVs before the others.\n    ever_ready: Whether any television has ever taken commands here.",
+        "description": "The televisions that may be commanded here.\n\nAttributes:\n    devices: The ready ones first.\n    ever_ready: Whether any television has ever taken commands here.",
         "properties": {
           "devices": {
             "items": {
@@ -17873,7 +17825,8 @@
               "similar_to_followed",
               "on_plex_watchlist",
               "popular_now",
-              "new_season"
+              "new_season",
+              "for_you"
             ],
             "title": "Code",
             "type": "string"

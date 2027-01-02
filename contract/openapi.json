@@ -12897,7 +12897,7 @@
         "operationId": "readRemoteDevices",
         "x-rights": "playback.command",
         "summary": "The devices that may be commanded here",
-        "description": "The televisions that may be commanded here: those ready, those that were ready within the last 30 days, and those whose Plex application is too old (`outdated`). The ready ones first, Apple TVs before the others. Phones, tablets, browsers, devices away from home and devices the environment does not list (`playback.remote_devices`) are left out. Empty, with `everReady` false, while the remote is off (`playback.remote`). Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.",
+        "description": "The televisions that may be commanded here: those ready, and those that were ready within the last 30 days. The ready ones first. Phones, tablets, browsers, devices away from home and devices the environment does not list (`playback.remote_devices`) are left out. Empty, with `everReady` false, while the remote is off (`playback.remote`). Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.",
         "tags": [
           "remote"
         ],
@@ -12916,7 +12916,7 @@
                     },
                     "everReady": {
                       "type": "boolean",
-                      "description": "whether any television has ever taken commands here: until then an account holding only `playback.command` is shown no entry"
+                      "description": "whether any television has ever taken commands here: until then a sheet offers nothing to start"
                     }
                   },
                   "required": [
@@ -12955,7 +12955,7 @@
         "operationId": "readRemote",
         "x-rights": "playback.command",
         "summary": "One device's remote",
-        "description": "What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
+        "description": "What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.",
         "tags": [
           "remote"
         ],
@@ -13010,8 +13010,7 @@
                       "type": "string",
                       "enum": [
                         "ready",
-                        "silent",
-                        "outdated"
+                        "silent"
                       ]
                     },
                     "subtitles": {
@@ -13023,19 +13022,6 @@
                     "volume": {
                       "type": [
                         "integer",
-                        "null"
-                      ]
-                    },
-                    "version": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "the application's version, for `outdated`"
-                    },
-                    "requiredVersion": {
-                      "type": [
-                        "string",
                         "null"
                       ]
                     },
@@ -13096,7 +13082,7 @@
         "operationId": "commandRemote",
         "x-rights": "playback.command",
         "summary": "Send one command",
-        "description": "One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.outdated`, `remote.not_accepted`, `remote.no_answer` (503): an unanswered command is said so, never taken.",
+        "description": "One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.not_accepted`, `remote.no_answer` (503): an unanswered command is said so, never taken.",
         "tags": [
           "remote"
         ],
@@ -13314,8 +13300,7 @@
                       "type": "string",
                       "enum": [
                         "ready",
-                        "silent",
-                        "outdated"
+                        "silent"
                       ]
                     },
                     "subtitles": {
@@ -13327,19 +13312,6 @@
                     "volume": {
                       "type": [
                         "integer",
-                        "null"
-                      ]
-                    },
-                    "version": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "the application's version, for `outdated`"
-                    },
-                    "requiredVersion": {
-                      "type": [
-                        "string",
                         "null"
                       ]
                     },
@@ -14905,9 +14877,10 @@
               "similar_to_followed",
               "on_plex_watchlist",
               "popular_now",
-              "new_season"
+              "new_season",
+              "for_you"
             ],
-            "description": "`new_season`: a show of the library whose season `season`, newer than the last one held, starts within a month or is lately out, told to who watches the show; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
+            "description": "`for_you`: chosen for the reader, without saying from what; it stands for `similar_to_viewed` where the account does not hold `playback.view`, so that nothing tells it its viewings are kept; `new_season`: a show of the library whose season `season`, newer than the last one held, starts within a month or is lately out, told to who watches the show; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone and only when it holds `playback.view`; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed"
           },
           "titles": {
             "type": "array",
@@ -21861,8 +21834,7 @@
           "remote.moved",
           "remote.not_accepted",
           "remote.no_answer",
-          "remote.episode_needed",
-          "remote.outdated"
+          "remote.episode_needed"
         ],
         "description": "WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`."
       },
@@ -24995,7 +24967,6 @@
       },
       "PlaybackDeviceKind": {
         "enum": [
-          "appleTv",
           "television",
           "phone",
           "tablet",
@@ -25872,24 +25843,9 @@
             "type": "string",
             "enum": [
               "ready",
-              "seen",
-              "outdated"
+              "seen"
             ],
-            "description": "`ready`: it takes commands now. `seen`: it has taken them before and does not answer for now (Plex closed, television off). `outdated`: its Plex application is older than the first one that takes commands; `version` and `requiredVersion` say which."
-          },
-          "version": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "the application's version, for `outdated`"
-          },
-          "requiredVersion": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "the first version that takes commands, for `outdated`"
+            "description": "`ready`: it takes commands now. `seen`: it has taken them before and does not answer for now (Plex closed, television off)."
           }
         },
         "required": [

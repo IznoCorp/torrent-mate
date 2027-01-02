@@ -15,7 +15,6 @@
 //
 // NOTHING IS HANDED OVER. The engine writes `#view` nowhere, so the container
 // is React's whole: no other writer can detach the portal's children under it.
-import { useRemoteEverReady } from "../lib/remote-offered";
 import { useLayoutEffect } from "react";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
@@ -75,7 +74,6 @@ export function PageHost(): ReactElement | null {
   const phase = state.phase as string | undefined;
   const migrated = rowFor(page);
   const rights = useRights();
-  const everReady = useRemoteEverReady();
   const account = useAccount();
   useDay();
   const { t } = useTranslation();
@@ -103,8 +101,7 @@ export function PageHost(): ReactElement | null {
   // MEANWHILE THE PAGE SAYS SO: on a slow network it was blank under its header, with nothing to tell a page that
   // comes from one that never will. And an account that could not be read says why, with « Réessayer ». A session
   // that is over (401) is the sign-in's to say, over the whole page.
-  // A PAGE THAT MAY OPEN ON WHAT THE SERVER HOLDS waits for that answer too.
-  if (migrated.opens && (!rights.known || (everReady === undefined && migrated.alsoOpens && !opensFor(migrated, rights)))) {
+  if (migrated.opens && !rights.known) {
     if (account.isError && isRequestFailure(account.error) && account.error.status === SIGNED_OUT) return null;
     return createPortal(
       <div className={body({ bounded: migrated.root === "body" })} data-part="page/opening" aria-busy={account.isError ? undefined : "true"}>

@@ -20,20 +20,16 @@ class RemoteDeviceModel(ContractModel):
 
     Attributes:
         device: It.
-        state: ``ready``, ``seen`` when it has been and is not now, ``outdated`` when its application is too old.
+        state: ``ready``, ``seen`` when it has been and is not now.
         playing: What it plays.
         seen_at: When it was last heard of, epoch seconds.
-        version: The application's version, for ``outdated``.
-        required_version: The first version that takes commands, for ``outdated``.
         playing_state: Whether what it plays runs or is paused.
     """
 
     device: PlaybackDeviceModel
-    state: Literal["ready", "seen", "outdated"]
+    state: Literal["ready", "seen"]
     playing: MediumPlayedModel | None = None
     seen_at: float
-    version: str | None = None
-    required_version: str | None = None
     playing_state: Literal["playing", "paused"] | None = None
 
     @classmethod
@@ -51,8 +47,6 @@ class RemoteDeviceModel(ContractModel):
             state=one.state,
             playing=None if one.playing is None else MediumPlayedModel.of(one.playing),
             seen_at=one.seen_at,
-            version=one.version,
-            required_version=one.required_version,
             playing_state=one.playing_state,
         )
 
@@ -61,7 +55,7 @@ class RemoteDevicesAnswer(ContractModel):
     """The televisions that may be commanded here.
 
     Attributes:
-        devices: The ready ones first, Apple TVs before the others.
+        devices: The ready ones first.
         ever_ready: Whether any television has ever taken commands here.
     """
 
@@ -192,7 +186,7 @@ class RemoteAnswer(ContractModel):
 
     Attributes:
         device: It.
-        state: ``ready`` when listed and answering, ``outdated`` when its application is too old, else ``silent``.
+        state: ``ready`` when listed and answering else ``silent``.
         played: What is on it, with nobody named.
         now: What the device says it plays.
         controls: The commands that may be offered, and no other.
@@ -203,12 +197,10 @@ class RemoteAnswer(ContractModel):
         last_act: The last command taken.
         chapters: The chapters of what plays.
         markers: Its credits.
-        version: The application's version, for ``outdated``.
-        required_version: The first version that takes commands, for ``outdated``.
     """
 
     device: PlaybackDeviceModel
-    state: Literal["ready", "silent", "outdated"]
+    state: Literal["ready", "silent"]
     played: MediumPlayedModel | None = None
     now: RemoteNowModel | None = None
     controls: list[Verb]
@@ -219,8 +211,6 @@ class RemoteAnswer(ContractModel):
     last_act: RemoteLastActModel | None = None
     chapters: list[RemoteChapterModel]
     markers: list[RemoteMarkerModel]
-    version: str | None = None
-    required_version: str | None = None
 
     @classmethod
     def of(cls, remote: Remote) -> RemoteAnswer:
@@ -274,8 +264,6 @@ class RemoteAnswer(ContractModel):
                 RemoteMarkerModel.model_validate({"kind": one.kind, "start_ms": one.start_ms, "end_ms": one.end_ms})
                 for one in remote.markers
             ],
-            version=remote.version,
-            required_version=remote.required_version,
         )
 
 

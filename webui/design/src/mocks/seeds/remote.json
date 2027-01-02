@@ -97,8 +97,8 @@
   {
    "device": {
     "id": 1,
-    "name": "Apple TV du salon",
-    "kind": "appleTv"
+    "name": "Télé du salon",
+    "kind": "television"
    },
    "controls": [
     "play",
@@ -349,9 +349,5 @@
    "chapters": [],
    "markers": []
   }
- ],
- "outdated": {
-  "version": "2026.24.1",
-  "requiredVersion": "2027.0"
- }
+ ]
 }

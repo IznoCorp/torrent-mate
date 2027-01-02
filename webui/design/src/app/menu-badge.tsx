@@ -9,7 +9,6 @@
 // THE BUTTON IS STATIC MARKUP, and it stays so: the badge is portalled into the
 // box of its icon, which leaves its place, its `data-drawer` and its accessible
 // name untouched.
-import { useRemoteEverReady } from "../lib/remote-offered";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 
@@ -37,8 +36,6 @@ export function MenuBadge(): ReactElement | null {
   // BY RIGHTS, the same filter as the bar (M3: « le badge du menu compte par
   // droits »): a row the account cannot open adds nothing.
   const rights = useRights();
-  // A page may open on what the server holds: drawn again when that is known.
-  useRemoteEverReady();
   const count = NAVIGATION.filter((row) => !row.inBar && row.group !== undefined && opensFor(row, rights))
     .reduce((sum, row) => sum + (row.badge ? row.badge() : 0), 0);
   if (!icon || !count) return null;

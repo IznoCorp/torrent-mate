@@ -22,10 +22,9 @@ def test_the_remote_is_on_and_lists_no_device_unless_told() -> None:
     assert (PlaybackConfig().remote, PlaybackConfig().remote_devices) == (True, None)
 
 
-@pytest.mark.parametrize("environment", ["dev", "staging"])
-def test_a_sandbox_commands_no_device_that_is_not_listed(monkeypatch: pytest.MonkeyPatch, environment: str) -> None:
-    """The real Plex server is shared: an unlisted television is never acted on."""
-    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+def test_development_commands_no_device_that_is_not_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Automated trials run there beside the real Plex server: an unlisted television is never acted on."""
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
 
     assert not may_command(_config(None), "tv-1")
     assert not may_command(_config([]), "tv-1")
@@ -33,9 +32,12 @@ def test_a_sandbox_commands_no_device_that_is_not_listed(monkeypatch: pytest.Mon
     assert may_command(_config(["tv-1"]), "tv-1")
 
 
-def test_production_commands_every_device_unless_a_list_is_written(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("environment", ["prod", "staging"])
+def test_every_announced_device_is_commanded_unless_a_list_is_written(
+    monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
     """A list narrows it."""
-    monkeypatch.setenv("PERSONALSCRAPER_ENV", "prod")
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
 
     assert may_command(_config(None), "tv-1")
     assert not may_command(_config(["tv-2"]), "tv-1")
