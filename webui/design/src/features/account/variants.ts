@@ -31,7 +31,7 @@ export const accountField = cva(
  * first token of its base, and a base left empty is a factory no reader can pair.
  */
 export const accountBody = cva("account-body", {
-  variants: { cut: { true: "[&_.fn]:text-muted-foreground [&_.fr]:opacity-70", false: "" } },
+  variants: { cut: { true: "[&_.fn]:text-muted-foreground", false: "" } },
   defaultVariants: { cut: false },
 });
 
@@ -68,8 +68,8 @@ export const sessionRow = cva("session-row [&>div:first-child>div]:text-balance"
     state: {
       current: "",
       rest: "",
-      ending: "opacity-60",
-      held: "opacity-70",
+      ending: "text-muted-foreground",
+      held: "text-muted-foreground",
       refused: "",
     },
   },
