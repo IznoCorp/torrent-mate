@@ -7,12 +7,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
-  port: { id: "port", scrollTop: 0, querySelectorAll: () => [] as unknown[] },
+  port: { id: "port", scrollTop: 0, querySelectorAll: () => [] as unknown[], getBoundingClientRect: () => ({ top: 0, bottom: 800 }) },
   frames: [] as (() => void)[],
+  hands: new Map<string, () => void>(),
 }));
 
 vi.stubGlobal("document", { querySelector: () => null, getElementById: () => world.port });
 vi.stubGlobal("requestAnimationFrame", (frame: () => void) => world.frames.push(frame));
+vi.stubGlobal("addEventListener", (hand: string, heard: () => void) => world.hands.set(hand, heard));
+vi.stubGlobal("removeEventListener", () => undefined);
 vi.mock("./history-bridge", async () => {
   const { createMemoryHistory } = await import("@tanstack/react-router");
   return { history: createMemoryHistory({ initialEntries: ["/media"] }) };
@@ -35,6 +38,19 @@ beforeEach(() => {
   entries.push("/add");
   draw();
   world.port.scrollTop = 0;
+});
+
+describe("the reader's hand", () => {
+  it("wins over the place being put back", () => {
+    world.port.scrollTop = 361;
+    entries.push("/media/tmdb/2002");
+    world.port.scrollTop = 0;
+    entries.back();
+    world.hands.get("wheel")?.();
+    world.port.scrollTop = 40;
+    draw();
+    expect(world.port.scrollTop).toBe(40);
+  });
 });
 
 describe("a list left from its panel", () => {
