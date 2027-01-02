@@ -83,6 +83,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/config/schema": ("readSettings",),
     "/api/v1/config/status": ("readConfigurationStatus",),
     "/api/v1/config/files/ranking.json5": ("readConfigurationFile",),
+    "/api/v1/acquisition/general-profile": ("readGeneralProfile",),
     "/api/v1/trackers": ("readTrackers",),
     "/api/v1/trackers/ledger": ("readTrackerLedger",),
     "/api/v1/trackers/ratio-costs": ("readRatioCosts",),

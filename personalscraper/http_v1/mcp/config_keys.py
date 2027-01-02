@@ -32,6 +32,7 @@ PERMITTED: Final = _keys(
     r"ranking\.(criteria|min_seeders|bonuses\.[a-z_]+)",
     # Follows, searches, downloads.
     r"acquire\.(max_(episode|film|season)_size_gb|freeleech_only_trackers|prefer_low_ratio_cost|accepted_audio)",
+    r"acquire\.(min_resolution|accepted_codecs|accepted_sources|preferred_codec|preferred_source)",
     r"acquire\.cadence\.(tiers|cutoff_days)",
     r"acquire\.bandwidth\.(per_torrent|global)_(down|up)",
     r"thresholds\.[a-z0-9_]+",

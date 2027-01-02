@@ -2275,6 +2275,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/general-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The general quality profile, which every acquisition starts from and may change for itself alone
+         * @description ONE PROFILE FOR THE WHOLE APPLICATION (the operator, 2027-01-02), written in the settings alone (`acquire.min_resolution`, `acquire.accepted_audio`, `acquire.accepted_sources`, `acquire.accepted_codecs`, `acquire.preferred_source`, `acquire.preferred_codec`) and read by whoever may ask for a medium. What an acquisition changes, it changes for itself (`setAcquisitionProfile`).
+         */
+        get: operations["readGeneralProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/followed/{followedId}/profile": {
         parameters: {
             query?: never;
@@ -5273,6 +5293,29 @@ export interface components {
              */
             language?: "MULTI" | "VFF" | "VFQ" | "VF";
         };
+        GeneralProfile: {
+            /**
+             * @description the lowest resolution taken; `any` refuses none
+             * @enum {string}
+             */
+            minResolution: "any" | "720p" | "1080p" | "2160p";
+            /** @description the audio a release must carry, one of them at least */
+            audio: ("VF" | "VOSTFR" | "VO")[];
+            /** @description the sources accepted; a release that names another is refused, one that names none is not */
+            sources: ("BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip")[];
+            /** @description the video codecs accepted, read the same way */
+            codecs: ("x265" | "x264" | "AV1")[];
+            /**
+             * @description the source put first, or the ranking's order
+             * @enum {string}
+             */
+            preferredSource: "ranking" | "BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip";
+            /**
+             * @description the codec put first, or the ranking's order
+             * @enum {string}
+             */
+            preferredCodec: "ranking" | "x265" | "x264" | "AV1";
+        };
         JoinedProfile: {
             /** @description others' standing follow or request is joined: the add sets its own floor alone */
             joins: boolean;
@@ -5282,10 +5325,10 @@ export interface components {
         /** @description what a person chose of ONE acquisition's quality profile, while adding it (so that its first search reads it) or afterwards. A PART LEFT OUT CHANGES NOTHING, and is not one emptied on purpose: a null floor, `subtitlesAccepted` false, an empty `override` each take a choice back. It asks the right `acquisition.quality.own`. The floor is the caller's own; the two others are the acquisition's: AN ACCOUNT THAT JOINS a follow others asked for does not replace them, and the follow answered says which apply. Afterwards, the waiting requests the profile refused are searched again, once, in one pass that takes no other */
         ChosenProfile: {
             /**
-             * @description the caller's own resolution floor, or null for none; the highest among the requesters whose role holds the right is in force
+             * @description the caller's own minimum resolution: `any` takes every one, null follows the general profile's; the highest among the requesters whose role holds the right is in force
              * @enum {string|null}
              */
-            floor?: "720p" | "1080p" | "2160p" | null;
+            floor?: "any" | "720p" | "1080p" | "2160p" | null;
             /** @description whether the acquisition also takes a release in the original version subtitled in French (VOSTFR); French audio stays the rule of every other (the operator, 2026-12-23), and always goes first in this one */
             subtitlesAccepted?: boolean;
             /** @description the whole override, replacing the one that stands; empty, the acquisition goes back to the profile */
@@ -11783,6 +11826,30 @@ export interface operations {
                 };
             };
             409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readGeneralProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the profile, as the settings hold it now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralProfile"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

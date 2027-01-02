@@ -9509,6 +9509,42 @@
         ]
       }
     },
+    "/acquisition/general-profile": {
+      "get": {
+        "operationId": "readGeneralProfile",
+        "x-rights": "acquisition.request",
+        "summary": "The general quality profile, which every acquisition starts from and may change for itself alone",
+        "description": "ONE PROFILE FOR THE WHOLE APPLICATION (the operator, 2027-01-02), written in the settings alone (`acquire.min_resolution`, `acquire.accepted_audio`, `acquire.accepted_sources`, `acquire.accepted_codecs`, `acquire.preferred_source`, `acquire.preferred_codec`) and read by whoever may ask for a medium. What an acquisition changes, it changes for itself (`setAcquisitionProfile`).",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the profile, as the settings hold it now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneralProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "the settings' own values."
+      }
+    },
     "/acquisition/followed/{followedId}/profile": {
       "get": {
         "operationId": "readJoinedProfile",
@@ -20561,6 +20597,90 @@
           }
         }
       },
+      "GeneralProfile": {
+        "type": "object",
+        "required": [
+          "minResolution",
+          "audio",
+          "sources",
+          "codecs",
+          "preferredSource",
+          "preferredCodec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "minResolution": {
+            "type": "string",
+            "enum": [
+              "any",
+              "720p",
+              "1080p",
+              "2160p"
+            ],
+            "description": "the lowest resolution taken; `any` refuses none"
+          },
+          "audio": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "VF",
+                "VOSTFR",
+                "VO"
+              ]
+            },
+            "description": "the audio a release must carry, one of them at least"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BluRay",
+                "WEB-DL",
+                "WEBRip",
+                "HDTV",
+                "DVDRip"
+              ]
+            },
+            "description": "the sources accepted; a release that names another is refused, one that names none is not"
+          },
+          "codecs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "x265",
+                "x264",
+                "AV1"
+              ]
+            },
+            "description": "the video codecs accepted, read the same way"
+          },
+          "preferredSource": {
+            "type": "string",
+            "enum": [
+              "ranking",
+              "BluRay",
+              "WEB-DL",
+              "WEBRip",
+              "HDTV",
+              "DVDRip"
+            ],
+            "description": "the source put first, or the ranking's order"
+          },
+          "preferredCodec": {
+            "type": "string",
+            "enum": [
+              "ranking",
+              "x265",
+              "x264",
+              "AV1"
+            ],
+            "description": "the codec put first, or the ranking's order"
+          }
+        }
+      },
       "JoinedProfile": {
         "type": "object",
         "required": [
@@ -20592,12 +20712,13 @@
               "null"
             ],
             "enum": [
+              "any",
               "720p",
               "1080p",
               "2160p",
               null
             ],
-            "description": "the caller's own resolution floor, or null for none; the highest among the requesters whose role holds the right is in force"
+            "description": "the caller's own minimum resolution: `any` takes every one, null follows the general profile's; the highest among the requesters whose role holds the right is in force"
           },
           "subtitlesAccepted": {
             "type": "boolean",

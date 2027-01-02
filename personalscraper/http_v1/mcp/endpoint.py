@@ -305,8 +305,8 @@ class McpEndpoint:
 
         under_way = self._running.get(access_id, 0)
         if under_way >= CALLS_AT_ONCE:
-            refused = _Refused(_INVALID_REQUEST, "Too many requests under way for this access.", status=429)
-            await _error(None, refused)(scope, receive, send)
+            busy = _Refused(_INVALID_REQUEST, "Too many requests under way for this access.", status=429)
+            await _error(None, busy)(scope, receive, send)
             return
         self._running[access_id] = under_way + 1
         try:
@@ -315,8 +315,8 @@ class McpEndpoint:
             if body is not None:
                 await BodyLimit(serve, max_bytes=MAX_BODY_BYTES)(scope, body, send)
         except TimeoutError:
-            refused = _Refused(_INVALID_REQUEST, "The body took too long to arrive.", status=408)
-            await _error(None, refused)(scope, receive, send)
+            late = _Refused(_INVALID_REQUEST, "The body took too long to arrive.", status=408)
+            await _error(None, late)(scope, receive, send)
         finally:
             self._running[access_id] -= 1
             if not self._running[access_id]:
@@ -615,11 +615,11 @@ class McpEndpoint:
             prepared = prepare(tool, arguments)
             if may and tool.name in CONFIRMED:
                 model, prepared = validated(tool, prepared)
-                if tool.name == "updateConfigurationFile" and (refused := refused_keys(model.edits)):
+                if tool.name == "updateConfigurationFile" and (barred := refused_keys(model.edits)):
                     return _refusal(
                         RefusalCode.ACCESS_CLOSED,
                         "Nothing was saved. An assistant does not change: "
-                        + "; ".join(f"`{name}` ({reason})" for name, reason in refused.items()),
+                        + "; ".join(f"`{name}` ({reason})" for name, reason in barred.items()),
                     )
                 asked = Asked(path=prepared.path_values, body=model)
                 names = await NAMERS[tool.name](asked, self._reader(request, access, tools))

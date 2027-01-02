@@ -98,6 +98,8 @@ export const QUARANTINE_KEY = ["/api/v1/staging/quarantine"] as const;
 export const DEPENDENCIES_KEY = ["/api/v1/system/dependencies"] as const;
 /** TorrentMate's own services. */
 export const SERVICES_KEY = ["/api/v1/system/services"] as const;
+/** The general quality profile, which every acquisition starts from. */
+export const GENERAL_PROFILE_KEY = ["/api/v1/acquisition/general-profile"] as const;
 /** The trackers. */
 export const TRACKERS_KEY = ["/api/v1/trackers"] as const;
 /** The trackers' accounts, day by day. */

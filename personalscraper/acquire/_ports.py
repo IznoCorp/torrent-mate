@@ -1106,6 +1106,7 @@ class RequesterSubStore(Protocol):
         active: bool,
         scope: FollowScope | None = None,
         left_ask: FollowRequester | None = None,
+        or_general: bool = False,
     ) -> bool:
         """Write a follow's requesters, projection and scope in one transaction; return the prior ``active``."""
         ...

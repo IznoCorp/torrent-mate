@@ -1,10 +1,10 @@
 // What the quality screen reads and writes: the account's own floor on one acquisition and the floor in force
-// (§ 17; round 10 Q6), and the default profile's accepted audio. The screen belongs to the releases feature and
+// (§ 17; round 10 Q6), and the general profile. The screen belongs to the releases feature and
 // may import neither the acquisition feature nor the settings one (invariant 7), so both live here.
 //
 // THE SERVER HOLDS TWO THINGS, and the screen offers no control beyond them: what one acquisition changes in the
 // profile, in one write (`setAcquisitionProfile`: the caller's own floor, the VOSTFR exception, the override), and the
-// audio every other accepts (`acquire.accepted_audio`, a configuration setting written as Réglages writes any other).
+// general profile every acquisition starts from (six `acquire.*` settings, written as Réglages writes any other).
 import { useCallback, useEffect, useState } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
@@ -17,10 +17,23 @@ import { useUiState } from "./store-access";
 import type { Schemas } from "./contract-schemas";
 import { neverHeldWords } from "./unsent-words";
 import type { ProfileOverride } from "./profile-override";
-import { FOLLOWS_KEY, SETTINGS_KEY } from "./query-keys";
+import { FOLLOWS_KEY, GENERAL_PROFILE_KEY, SETTINGS_KEY } from "./query-keys";
 
-/** The setting that holds the audio a release must carry, for every follow. */
-export const ACCEPTED_AUDIO_KEY = "acquire.accepted_audio";
+/** The general profile, as the server serves it. */
+export type GeneralProfile = Schemas["GeneralProfile"];
+
+/** The setting each part of the general profile is written in. */
+const GENERAL_SETTINGS = {
+  minResolution: "acquire.min_resolution",
+  audio: "acquire.accepted_audio",
+  sources: "acquire.accepted_sources",
+  codecs: "acquire.accepted_codecs",
+  preferredSource: "acquire.preferred_source",
+  preferredCodec: "acquire.preferred_codec",
+} as const satisfies { [Part in keyof GeneralProfile]: string };
+
+/** One part of the general profile. */
+export type GeneralPart = keyof typeof GENERAL_SETTINGS;
 
 /** The follows of the world on show, as the acquisition feature caches them. */
 function useFollows(): Schemas["Follow"][] | undefined {
@@ -203,39 +216,47 @@ async function saveOn(client: QueryClient, path: string, body: Record<string, un
   }
 }
 
-/** The accepted audio as the catalogue serves it, and the identifier its edit is filed under. */
-export type AcceptedAudio = {
-  /** `<file>:<key>`, as the pending edits name a setting. */
-  identifier: string;
-  /** The audio tiers the file holds. */
-  value: string[];
-};
+/** The general profile as its settings hold it, and the identifier each part's edit is filed under. */
+export type GeneralSettings = { value: GeneralProfile; identifiers: Record<GeneralPart, string> };
 
 /**
- * The default profile's accepted audio, read from the settings catalogue.
+ * The general profile, read from the settings catalogue by who may write it.
  *
- * @returns The setting; undefined while the catalogue is unread, null when it serves no such setting or failed.
+ * @returns Its settings; undefined while the catalogue is unread, null when it serves one of them not or failed.
  */
-export function useAcceptedAudio(): AcceptedAudio | null | undefined {
+export function useGeneralSettings(): GeneralSettings | null | undefined {
   const { data, isError } = useQuery({
     queryKey: SETTINGS_KEY,
     queryFn: async () => read<Schemas["SettingsTopic"][]>("/api/v1/config/schema"),
   });
   if (isError) return null;
   if (data === undefined) return undefined;
-  const setting = data.flatMap((topic) => topic.settings).find((one) => one.key === ACCEPTED_AUDIO_KEY);
-  if (setting === undefined || !Array.isArray(setting.raw)) return null;
-  return { identifier: `${setting.file}:${setting.key}`, value: (setting.raw as unknown[]).map(String) };
+  const settings = data.flatMap((topic) => topic.settings);
+  const parts = Object.entries(GENERAL_SETTINGS).map(([part, key]) => [part, settings.find((one) => one.key === key)] as const);
+  if (parts.some(([, setting]) => setting?.raw == null)) return null;
+  return {
+    value: Object.fromEntries(parts.map(([part, setting]) => [part, setting!.raw])) as unknown as GeneralProfile,
+    identifiers: Object.fromEntries(parts.map(([part, setting]) => [part, `${setting!.file}:${setting!.key}`])) as Record<GeneralPart, string>,
+  };
 }
 
 /**
- * What a save of the default profile came to.
+ * The general profile every acquisition starts from, as whoever may ask for a medium reads it.
+ *
+ * @returns The read.
+ */
+export function useGeneralProfile() {
+  return useQuery({ queryKey: GENERAL_PROFILE_KEY, queryFn: async () => read<GeneralProfile>(GENERAL_PROFILE_KEY[0]) });
+}
+
+/**
+ * What a save of the general profile came to.
  *
  * `waiting` is a write that left and is kept until the network is back; `conflict` is a file that moved on disk
  * under the edit, which no further press resolves; `blocked` is an edit left unsent because another edit of the
  * same file was refused.
  */
-export type DefaultProfileSaved =
+export type GeneralProfileSaved =
   | { kind: "saved" }
   | { kind: "waiting" }
   | { kind: "conflict" }
@@ -243,7 +264,7 @@ export type DefaultProfileSaved =
   | { kind: "refused"; words: string };
 
 /**
- * Saves the pending edit of the accepted audio — the write Réglages makes — and answers what came of it.
+ * Saves the pending edits of the general profile — the write Réglages makes — and answers what came of it.
  *
  * THE ANSWER IS READ OFF THE EDITS THEMSELVES: a refusal the server gave is kept on the setting, an edit gone was
  * written, and an edit still pending was not — because its file moved on disk (a conflict), because its write is
@@ -252,10 +273,10 @@ export type DefaultProfileSaved =
  * A SAVE THAT THROWS IS AN ANSWER TOO: the pending edits' save rethrows what is not a request's failure, and a
  * screen left waiting on it would keep its button busy and say nothing.
  *
- * @param identifier The setting's `<file>:<key>`.
+ * @param identifiers Each edited setting's `<file>:<key>`.
  * @returns What the save came to; « waiting » too when no feature owns the pending edits.
  */
-export async function saveAcceptedAudio(identifier: string): Promise<DefaultProfileSaved> {
+export async function saveGeneralProfile(identifiers: readonly string[]): Promise<GeneralProfileSaved> {
   const door = pendingEdits();
   if (door === undefined) return { kind: "waiting" };
   try {
@@ -263,15 +284,16 @@ export async function saveAcceptedAudio(identifier: string): Promise<DefaultProf
   } catch (failure) {
     return { kind: "refused", words: refusalWords(failure, "refusals.internal") };
   }
-  const refusal = door.refusal(identifier);
+  const refusal = identifiers.map((one) => door.refusal(one)).find((one) => one !== undefined);
   if (refusal !== undefined) return { kind: "refused", words: failureWords(refusal) ?? refusalWords(refusal, "refusals.internal") };
-  if (door.pending(identifier) === undefined) return { kind: "saved" };
-  if (door.conflicted(identifier)) return { kind: "conflict" };
-  return { kind: door.held(identifier) ? "waiting" : "blocked" };
+  const left = identifiers.filter((one) => door.pending(one) !== undefined);
+  if (left.length === 0) return { kind: "saved" };
+  if (left.some((one) => door.conflicted(one))) return { kind: "conflict" };
+  return { kind: left.some((one) => door.held(one)) ? "waiting" : "blocked" };
 }
 
 // The sentence of each outcome that is not the server's own refusal.
-const DEFAULT_PROFILE_SAID = {
+const GENERAL_PROFILE_SAID = {
   saved: "screens.profile.savedDefault",
   waiting: "screens.profile.held",
   conflict: "screens.profile.conflictDefault",
@@ -279,15 +301,15 @@ const DEFAULT_PROFILE_SAID = {
 } as const;
 
 /**
- * Says what a save of the default profile came to.
+ * Says what a save of the general profile came to.
  *
  * @param answered The save's outcome.
+ * @param audio Whether the accepted audio was part of it: the web process keeps the one it started with
+ *     (`app/configuration/switches.py` reads the rest again at each pass), so a restart is owed for it alone.
  * @returns The sentence the screen draws.
  */
-export function defaultProfileSaid(answered: DefaultProfileSaved): string {
+export function generalProfileSaid(answered: GeneralProfileSaved, audio: boolean): string {
   if (answered.kind === "refused") return answered.words;
-  const said = i18next.t(DEFAULT_PROFILE_SAID[answered.kind]);
-  // A WRITTEN FILE OWES A RESTART (`app/configuration/restart.py`): a supervisor's pass reads the configuration
-  // afresh, the web process keeps the one it started with. Réglages draws that banner; this screen says it.
-  return answered.kind === "saved" ? `${said} ${i18next.t("screens.profile.restartOwed")}` : said;
+  const said = i18next.t(GENERAL_PROFILE_SAID[answered.kind]);
+  return answered.kind === "saved" && audio ? `${said} ${i18next.t("screens.profile.restartOwed")}` : said;
 }

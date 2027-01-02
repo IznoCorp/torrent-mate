@@ -177,6 +177,11 @@
       "schedules.enabled": "Passes scheduled by the application",
       "acquire.db_path": "Acquisitions database location",
       "acquire.accepted_audio": "Accepted soundtrack languages",
+      "acquire.min_resolution": "Minimum resolution",
+      "acquire.accepted_sources": "Accepted sources",
+      "acquire.accepted_codecs": "Accepted video codecs",
+      "acquire.preferred_source": "Preferred source",
+      "acquire.preferred_codec": "Preferred video codec",
       "acquire.max_episode_size_gb": "Maximum size of an episode (GB)",
       "acquire.max_film_size_gb": "Maximum size of a film (GB)",
       "acquire.max_season_size_gb": "Maximum size of a season (GB)",
@@ -482,6 +487,11 @@
       "scraper.artwork_language": "The language of the posters of films, shows and seasons. “The medium's original language”: a French poster for a French film, an American one for an American film; failing that, and for backgrounds: English, then French, then no text. A poster already in place is not replaced.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
       "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF, French track (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH); VOSTFR, French subtitles; VO, original version.",
+      "acquire.min_resolution": "The lowest resolution accepted, for every follow that does not choose another.",
+      "acquire.accepted_sources": "The sources accepted, for every follow that does not choose others. A release whose name does not say its source is not set aside.",
+      "acquire.accepted_codecs": "The video codecs accepted, for every follow that does not choose others. A release whose name does not say its codec is not set aside.",
+      "acquire.preferred_source": "The source that comes first among those accepted. “As the ranking” leaves the order to the release ranking.",
+      "acquire.preferred_codec": "The video codec that comes first among those accepted. “As the ranking” leaves the order to the release ranking.",
       "acquire.max_episode_size_gb": "No heavier release is taken for an episode, by the engine or when you pick one yourself. A double or a triple episode is allowed that much for each of its episodes; a pack of more than three is held to it in all. A release whose tracker states no size is refused too. In decimal gigabytes: 3 GB is 2.79 GiB, the unit sizes are shown in.",
       "acquire.max_film_size_gb": "No heavier release is taken for a film, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 15 GB is 13.97 GiB, the unit sizes are shown in.",
       "acquire.max_season_size_gb": "No heavier release is taken for a whole season, by the engine or when you pick one yourself. A release whose tracker states no size is refused too. In decimal gigabytes: 50 GB is 46.57 GiB, the unit sizes are shown in.",
@@ -649,6 +659,15 @@
           "original": "The medium's original language",
           "fr": "French",
           "en": "English"
+        },
+        "min_resolution": {
+          "any": "Every resolution"
+        },
+        "preferred_source": {
+          "ranking": "As the ranking"
+        },
+        "preferred_codec": {
+          "ranking": "As the ranking"
         }
       }
     },
@@ -662,7 +681,7 @@
   "screens": {
     "playback": {
       "remote": {
-        "network": "Plex players are looked for on the server's local network. Those elsewhere cannot be commanded.",
+        "network": "Plex players are looked for on the server's local network. Only the Plex applications that accept a remote appear.",
         "msg": {
           "notAnswered": "The television did not answer. Nothing changed here.",
           "retry": "Try again",
@@ -1831,23 +1850,16 @@
     },
     "profile": {
       "joinedChoices": "This title is already asked for: you choose your own minimum resolution only, and the highest asked applies. The sources, codecs, tracks and VOSTFR above are those in force.",
-      "requestNote": "This request starts from the default profile and changes only what you choose here, for itself alone. If you follow the show, these choices stay; otherwise they end with the request.",
+      "requestNote": "This request starts from the general profile. What you change here holds for it alone. If you follow the show, these choices stay; otherwise they end with the request.",
       "scopeThisRequest": "this request only",
       "requestRulenote": "If this profile no longer accepts any torrent, the request reports it once the queued search has run.",
       "requestNotOwn": "You do not set this request's quality: only an account that made it, whose role chooses its quality, can.",
       "requestFloorNotOwn": "You did not make this request: its minimum resolution is set by the accounts that did.",
       "back": "Back",
-      "defaultProfile": "default profile",
-      "defaultProfileHeading": "Default profile",
       "unknownMedium": "Medium not followed",
-      "leadBefore": "This profile",
-      "leadEmphasis": "filters",
-      "leadAfter": ": it eliminates what will never do. It does not order — what survives is separated by the global ranking.",
       "minResolution": "Minimum resolution",
-      "minResolutionHint": "A floor, not a list: everything below it is discarded.",
+      "minResolutionHint": "Everything below it is discarded.",
       "singleChoice": "Single choice",
-      "noFloor": "No floor of my own",
-      "noFloorHint": "I rule out no resolution",
       "orBetter": "or better",
       "hint720": "Excludes everything below 720p",
       "hint1080": "Excludes 720p and below",
@@ -1869,11 +1881,9 @@
         "VOSTFR": "French subtitles",
         "VO": "Original version"
       },
-      "inForce": "In force: {{floor}} — the highest quality requested by those who can choose it.",
-      "inForceDefault": "the default profile",
+      "inForce": "Resolution in force: {{floor}}. Where several accounts ask for this title, the highest applies.",
       "audioHint": "A release must carry at least one of the checked tracks. At least one track stays checked.",
-      "followNote": "This follow starts from the default profile and changes only what you choose here, for itself alone: the profile itself does not move, and what you leave follows it.",
-      "defaultNote": "The default profile sets the audio tracks a release must carry, for every follow. The minimum resolution is set follow by follow.",
+      "followNote": "This follow starts from the general profile. What you change here holds for this follow alone; the rest follows the general profile.",
       "exceptionHeading": "VOSTFR exception",
       "exceptionHint": "French audio stays the rule of every follow. Tick this for this title to also accept the original version with French subtitles; a French version always comes first.",
       "acceptSubtitles": "Accept VOSTFR",
@@ -1887,15 +1897,11 @@
       "blockedDefault": "Nothing was written: another pending setting of the same file was refused. Fix it in Settings, then save.",
       "othersToo_one": "“Save” also writes {{count}} other setting pending in Settings.",
       "othersToo_other": "“Save” also writes the {{count}} other settings pending in Settings.",
-      "notFollowed": "This medium is not followed: it has no floor to set.",
+      "notFollowed": "This medium is not followed: it has no quality to set.",
       "notOwn": "You do not set this follow's quality: only an account that asked for it, whose role chooses its quality, can.",
       "floorNotOwn": "You did not ask for this follow: its minimum resolution is set by the accounts that did.",
-      "acceptedNow": "Accepted tracks: {{audio}}.",
-      "readOnlyDefault": "Your role does not change the configuration.",
-      "audioSubject": "the audio tracks setting",
       "name": "Quality profile",
-      "applied": "Profile applied",
-      "titleChanges": "This title changes",
+      "titleChanges": "Changed for this title",
       "changesNothing": "nothing",
       "only": "{{values}} only",
       "first": "{{value}} first",
@@ -1905,10 +1911,10 @@
         "codec": "Video codec",
         "language": "French track"
       },
-      "asProfile": "as the profile",
+      "asProfile": "as the general profile",
       "asRanking": "As the ranking",
       "keepOnly": "Keep only",
-      "keepOnlyHint": "Nothing ticked: all of them, as the profile. A release whose name does not say it is discarded once a choice is ticked.",
+      "keepOnlyHint": "Nothing ticked: as the general profile ({{accepted}}). Once a choice is ticked, a release whose name does not say it is discarded.",
       "passesFirst": "Comes first",
       "trackHints": {
         "MULTI": "Several languages, French among them",
@@ -1916,15 +1922,15 @@
         "VFQ": "Dubbing of Quebec",
         "VF": "French, not said which (VF, FRENCH)"
       },
-      "overrideHeading": "For this title only",
+      "overrideHeading": "This title's sources, codecs and tracks",
       "overrideHint": "“Keep only” discards everything else. “Comes first” refuses nothing: the general ranking separates the rest. French audio, the maximum size, freeleech and the ratios stay those of the settings.",
-      "backToProfile": "Back to the default profile",
+      "backToProfile": "Back to the general profile",
       "savedOverride": "This title changes: {{changes}}.",
-      "savedNoOverride": "This title follows the profile and the ranking again.",
+      "savedNoOverride": "This title follows the general profile and the ranking again.",
       "searchedAgain": "What the profile had refused it is searched again, and downloaded if a version suits.",
       "countedAtSearch": "counted by the search, not here",
-      "addFilmNote": "This film will be requested with the default profile, and what you change in it here for this film alone. Its first search will read it.",
-      "addShowNote": "This series will be followed with the default profile, and what you change in it here for this series alone. Its first search will read it.",
+      "addFilmNote": "This film will be requested with the general profile, and what you change in it here for this film alone. Its first search will read it.",
+      "addShowNote": "This series will be followed with the general profile, and what you change in it here for this series alone. Its first search will read it.",
       "addFilm": "Add with this profile",
       "followShow": "Follow with this profile",
       "addNotOwn": "Your role does not choose the quality of a request.",
@@ -1936,7 +1942,24 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
-      "replacing": "A replacement is requested: only a version better than the one in place will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than the one in place: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
+      "replacing": "A replacement is requested: only a version better than the one in place will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than the one in place: any version at that resolution will be accepted. The rest of the profile only sets versions aside.",
+      "generalProfile": "General profile",
+      "generalHeading": "General quality profile",
+      "generalSubject": "the general quality profile",
+      "generalNote": "This profile holds for the whole application: every series and film followed starts from it. It sets aside what does not suit; the ranking separates the rest. On a follow's own page, it can be changed for that follow alone.",
+      "openGeneral": "General quality profile →",
+      "anyResolution": "every resolution",
+      "everyResolution": "Every resolution",
+      "everySource": "every source",
+      "everyCodec": "every codec",
+      "hintAny": "Excludes no resolution",
+      "asGeneral": "As the general profile",
+      "asGeneralFirst": "As the general profile ({{value}})",
+      "accepted": "Accepted",
+      "unsaidKept": "A release whose name does not say its source or its codec is not set aside by these lists.",
+      "readOnlyGeneral": "It is set in Settings, by an account that changes the configuration.",
+      "inForceGeneral": "the general profile's",
+      "keepOnlyTracksHint": "Nothing ticked: all of them. Once a choice is ticked, a release whose name does not say it is discarded."
     },
     "add": {
       "back": "Back",
@@ -3031,12 +3054,12 @@
           "notStated_other": "{{count}} pass the profile, but no name states the year and another film or show has this title"
         },
         "source": {
-          "notKept_one": "{{count}} found, not of a source kept for this title",
-          "notKept_other": "{{count}} found, none of a source kept for this title"
+          "notKept_one": "{{count}} found, not from a source the profile accepts",
+          "notKept_other": "{{count}} found, none from a source the profile accepts"
         },
         "codec": {
-          "notKept_one": "{{count}} found, not in a codec kept for this title",
-          "notKept_other": "{{count}} found, none in a codec kept for this title"
+          "notKept_one": "{{count}} found, not in a codec the profile accepts",
+          "notKept_other": "{{count}} found, none in a codec the profile accepts"
         },
         "track": {
           "notKept_one": "{{count}} found, not with a French track kept for this title",
@@ -3052,10 +3075,10 @@
           "language_other": "{{count}} in no language the profile accepts",
           "resolution_one": "{{count}} not at the profile's resolution",
           "resolution_other": "{{count}} not at the profile's resolution",
-          "source_one": "{{count}} from a source not kept for this title",
-          "source_other": "{{count}} from a source not kept for this title",
-          "codec_one": "{{count}} in a codec not kept for this title",
-          "codec_other": "{{count}} in a codec not kept for this title",
+          "source_one": "{{count}} from a source the profile does not accept",
+          "source_other": "{{count}} from a source the profile does not accept",
+          "codec_one": "{{count}} in a codec the profile does not accept",
+          "codec_other": "{{count}} in a codec the profile does not accept",
           "track_one": "{{count}} without a French track kept for this title",
           "track_other": "{{count}} without a French track kept for this title",
           "stereo_3d_one": "{{count}} in 3D",
@@ -4103,8 +4126,8 @@
       "conflictFiles_one": " {{files}} changed on disk while you were editing it: what is on screen no longer describes what is saved. Nothing was written to it.",
       "conflictFiles_other": " {{files}} changed on disk while you were editing them: what is on screen no longer describes what is saved. Nothing was written to them.",
       "replayConflict": "Version conflict: {{files}} changed on disk before the network came back. Nothing was written to it.",
-      "defaultProfileTitle": "Default quality profile",
-      "defaultProfileSubtitle": "The audio tracks a release must carry, for every follow.",
+      "defaultProfileTitle": "General quality profile",
+      "defaultProfileSubtitle": "Resolution, sources, codecs and audio tracks accepted, for every follow.",
       "restartHeld": "Offline: the restart has not been asked of the service yet. It will leave when the network is back.",
       "restartAsked": "Restart asked for.",
       "saving": "Saving…",
@@ -5835,7 +5858,7 @@
       "folderAmbiguous": "Several library folders carry this one identifier: this panel cannot tell which one to open.",
       "subtitlesAccepted": "VOSTFR accepted for this acquisition: a French version always comes first. The exception is set in its quality profile.",
       "replacing": "Replacement asked: the version in place stays in the library until the new one is filed.",
-      "profileOverride": "Profile adapted for this acquisition: {{changes}}. The rest follows the default profile."
+      "profileOverride": "Profile adapted for this acquisition: {{changes}}. The rest follows the general profile."
     },
     "reassign": {
       "act": "Reassign…",
@@ -6267,7 +6290,7 @@
       "gone": "“{{title}}” is no longer followed: nothing was changed.",
       "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone.",
       "profileKept": "“{{title}}” was already requested: its profile in place applies ({{changes}}), your choices do not replace it.",
-      "profileKeptPlain": "“{{title}}” was already requested: its profile in place, the default one, applies, your choices do not replace it."
+      "profileKeptPlain": "“{{title}}” was already requested: its profile in place, the general one, applies, your choices do not replace it."
     },
     "deck": {
       "loaded": "{{count}} more suggestions — the reserve holds {{total}}.",
@@ -7259,11 +7282,11 @@
         },
         "refused_source": {
           "title": "No version kept",
-          "body": "{{title}}: releases exist, none from a source kept for this title."
+          "body": "{{title}}: releases exist, none from a source the profile accepts."
         },
         "refused_codec": {
           "title": "No version kept",
-          "body": "{{title}}: releases exist, none in a codec kept for this title."
+          "body": "{{title}}: releases exist, none in a codec the profile accepts."
         },
         "refused_track": {
           "title": "No version kept",
