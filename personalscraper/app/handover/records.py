@@ -79,6 +79,35 @@ def carry_media_records(preprod: Side, prod: Side, journal: Mapping[str, Any]) -
                 )
 
 
+def rejections(preprod: Side, accounts: Mapping[str, str]) -> list[Row]:
+    """The preprod's « not interested » marks of the people who have a production account, said as production's.
+
+    Args:
+        preprod: The preprod.
+        accounts: Preprod account to production's, for those matched.
+
+    Returns:
+        The rows.
+    """
+    found = rows(preprod.stores.app_db, "SELECT * FROM suggestion_rejection")
+    return [{**row, "account_id": accounts[row["account_id"]]} for row in found if row["account_id"] in accounts]
+
+
+def carry_rejections(preprod: Side, prod: Side, accounts: Mapping[str, str]) -> None:
+    """Add the preprod's « not interested » marks to production's: a title refused is not proposed again.
+
+    A mark production already holds keeps its own date and ids.
+
+    Args:
+        preprod: The preprod.
+        prod: Production.
+        accounts: Preprod account to production's, for those matched.
+    """
+    with closing(open_db(prod.stores.app_db)) as conn:
+        for row in rejections(preprod, accounts):
+            insert(conn, "suggestion_rejection", row)
+
+
 def _media_rows(preprod: Side, journal: Mapping[str, Any]) -> Iterator[tuple[str, Row]]:
     """The preprod's ``app.db`` records of the media filed.
 
@@ -106,7 +135,12 @@ def _media_rows(preprod: Side, journal: Mapping[str, Any]) -> Iterator[tuple[str
 
 
 def missing_records(
-    preprod: Side, prod: Side, journal: Mapping[str, Any], cut: int, hashes: Collection[str]
+    preprod: Side,
+    prod: Side,
+    journal: Mapping[str, Any],
+    cut: int,
+    hashes: Collection[str],
+    accounts: Mapping[str, str],
 ) -> Iterator[str]:
     """Name the records of the preprod that production's stores do not hold, matched on each table's key.
 
@@ -116,6 +150,7 @@ def missing_records(
         journal: The journal.
         cut: The operator's cut.
         hashes: The torrents handed over, lower case.
+        accounts: Preprod account to production's, as matched now.
 
     Yields:
         One sentence per table and store.
@@ -124,7 +159,9 @@ def missing_records(
     for table, column in _OF_TORRENT:
         sql = f"SELECT * FROM {table} WHERE lower({column}) = ?"  # noqa: S608
         acquire += [(table, row) for one in sorted(hashes) for row in rows(preprod.stores.acquire_db, sql, one)]
-    for path, records in ((prod.stores.acquire_db, acquire), (prod.stores.app_db, _media_rows(preprod, journal))):
+    app = list(_media_rows(preprod, journal))
+    app += [("suggestion_rejection", row) for row in rejections(preprod, accounts)]
+    for path, records in ((prod.stores.acquire_db, acquire), (prod.stores.app_db, app)):
         lacking: dict[str, int] = {}
         with closing(connect_read_only(path, isolation_level=None)) as conn:
             for table, row in records:
