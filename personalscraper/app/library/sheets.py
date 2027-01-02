@@ -245,8 +245,31 @@ def _crossed_trailer_and_rating(details: MediaDetails, crossed: MediaDetails) ->
         trailer_url=trailer.trailer_url,
         trailer_name=trailer.trailer_name,
         trailer_language=trailer.trailer_language,
+        next_trailers=trailer.next_trailers,
         rating=details.rating if details.rating is not None else crossed.rating,
     )
+
+
+def _still_there(details: MediaDetails, gone: Callable[[str], bool]) -> MediaDetails:
+    """Pass over the trailers YouTube no longer has: the next one in order is offered, or none.
+
+    Args:
+        details: The provider's answer.
+        gone: Says whether a video was removed, by its key.
+
+    Returns:
+        The answer, its trailer one that is not known to be gone.
+    """
+    listed = iter(details.next_trailers)
+    while (key := trailer_key_of(details)) is not None and gone(key):
+        following = next(listed, None)
+        details = replace(
+            details,
+            trailer_url=following.url if following is not None else None,
+            trailer_name=following.name if following is not None else None,
+            trailer_language=following.language if following is not None else None,
+        )
+    return details
 
 
 class MediaSheets:
@@ -270,6 +293,7 @@ class MediaSheets:
         look_wait_s: float = LOOK_WAIT_S,
         answered_by: Callable[[Mapping[str, int | str]], str | None] = lambda _ids: None,
         reread: Callable[[tuple[str, str], float | None], None] = lambda _key, _read_at: None,
+        trailer_gone: Callable[[str], bool] = lambda _key: False,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -288,7 +312,9 @@ class MediaSheets:
                 nothing by default.
             reread: Told the key and the reading's date of a show's catalogue a sheet answers from, to read an
                 old one again behind it; nothing by default.
+            trailer_gone: Says whether YouTube no longer has a video, by its key; never by default.
         """
+        self._trailer_gone = trailer_gone
         self._reread = reread
         self._answered_by = answered_by
         self._owed = owed
@@ -352,7 +378,7 @@ class MediaSheets:
             refusal = refused.code
             silent = MediaDetails(provider=provider, provider_id=provider_id)
             answer = ProviderSheet(details=silent, kind=held.kind, creators=())
-        details = answer.details
+        details = _still_there(answer.details, self._trailer_gone)
         ids = _sheet_ids(held, details.external_ids, provider, provider_id)
         is_show = answer.kind == "show"
         episodes: list[CatalogueEpisode] | None = None
@@ -377,7 +403,8 @@ class MediaSheets:
         # looks for a French trailer, then a subtitled one, further than the provider's list (operator, 2027-01-01).
         trailer = (trailer_key, details.trailer_name, details.trailer_language)
         filed_key = youtube_key(filed_from)
-        if filed_key not in (None, trailer_key) and details.trailer_language != "fr":
+        preferred = details.trailer_language == "fr" or filed_key == trailer_key
+        if filed_key is not None and not preferred and not self._trailer_gone(filed_key):
             trailer = (filed_key, title, "")
         return MediaSheetFacts(
             title=title,

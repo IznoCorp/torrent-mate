@@ -54,3 +54,18 @@ def test_the_trailer_is_the_sheet_s_language_s_then_english(read: str, videos: l
 
     assert details.trailer_url == f"https://www.youtube.com/watch?v={kept}"
     assert transport.asked == ["fr,en,null"]
+
+
+def test_the_other_trailers_follow_in_the_same_order() -> None:
+    """A removed one is passed over for the next: dubbed, subtitled, then English."""
+    videos = [_trailer("english", "en"), _trailer("subtitled", "fr", "Bande-annonce VOST"), _trailer("dubbed", "fr")]
+
+    details = TMDBClient(_Transport(videos)).get_movie(9)  # type: ignore[arg-type]
+
+    assert [details.trailer_url, *(one.url for one in details.next_trailers)] == [
+        f"https://www.youtube.com/watch?v={key}" for key in ("dubbed", "subtitled", "english")
+    ]
+    assert [(one.name, one.language) for one in details.next_trailers] == [
+        ("Bande-annonce VOST", "fr"),
+        ("Trailer", "en"),
+    ]
