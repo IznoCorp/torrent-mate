@@ -3,8 +3,9 @@
 A SHOW THAT LACKS EPISODES NEVER ASKS BECAUSE OF THEM: a hole, an older season, the end of the last one, two episodes in
 one file, all stand at or before the last season held. Only a season AFTER it is new.
 
-:func:`season_to_propose` says which season, and :meth:`NewSeason.out_lately` whether everybody is told of it: one out
-for longer is proposed only to who watches the show. Their four constants are the only settings.
+:func:`season_to_propose` says which season, and its four constants are the only settings: one announced is proposed a
+month before it starts, not sooner. WHO IT IS PROPOSED TO is said where an account's list is read
+(``Suggestions._seasons``): the accounts that watch the show, and nobody else.
 """
 
 from __future__ import annotations
@@ -30,15 +31,15 @@ __all__ = ["NewSeason", "NewSeasons", "season_to_propose"]
 
 log = get_logger("app.acquisition.new_seasons")
 
-#: For how long a season out is still new to who watches the show.
-NEW_FOR: Final = timedelta(days=365)
+#: For how long a season out is still new (judged by the operator on 73 shows, 2027-01-02, as the next ones are).
+NEW_FOR: Final = timedelta(days=730)
 
-#: For how long it is to everybody.
-LATELY: Final = timedelta(days=92)
+#: How long before its first episode an announced season is proposed (the operator, 2027-01-02: « 1 mois avant »).
+AHEAD: Final = timedelta(days=30)
 
-#: The share of the last season held that says the show is kept up, not merely tried: one or two episodes apart, which
-#: a file holding two of them explains.
-KEPT_UP: Final = 0.8
+#: The share of the last season held that says the show is kept up, not merely tried: a few episodes may be missing, or
+#: two be in one file.
+KEPT_UP: Final = 0.65
 
 #: The share of the seasons up to the last one held that says so too.
 SEASONS_KEPT: Final = 0.5
@@ -71,17 +72,6 @@ class NewSeason:
     airs_on: date
     known_as: tuple[tuple[str, str], ...]
 
-    def out_lately(self, today: date) -> bool:
-        """Whether everybody is told of it, the watching aside.
-
-        Args:
-            today: The reference date.
-
-        Returns:
-            True for a season announced, or started within :data:`LATELY`.
-        """
-        return self.airs_on >= today - LATELY
-
 
 def season_to_propose(
     held: Collection[tuple[int, int]], listed: Iterable[tuple[int, int, date | None]], today: date
@@ -94,8 +84,8 @@ def season_to_propose(
         today: The reference date.
 
     Returns:
-        The first season after the last one held, and its first day; ``None`` when no later season is announced or
-        out lately, or when the show is not kept up.
+        The first season after the last one held, and its first day; ``None`` when no later season starts within
+        :data:`AHEAD` or is out lately, or when the show is not kept up.
     """
     kept = {(season, episode) for season, episode in held if season > 0}
     if not kept:
@@ -106,6 +96,8 @@ def season_to_propose(
     for season, _, day in dated:
         if season > last:
             starts[season] = min(day, starts.get(season, day))
+    # One too far ahead does not count, nor does it bring back an older one that nobody took.
+    starts = {season: day for season, day in starts.items() if day <= today + AHEAD}
     if not starts or max(starts.values()) < today - NEW_FOR:
         return None
     aired = {(season, episode) for season, episode, day in dated if season <= last and day <= today}

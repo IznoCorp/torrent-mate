@@ -621,8 +621,9 @@ class Suggestions:
         """The shows with a new season the reader neither follows nor rejected, the latest first.
 
         WHAT THE LIBRARY HOLDS IS EVERYBODY'S: the list says nothing of another account's follow. Rejected, a show never
-        comes back in it, whatever season follows. ONE OUT FOR LONGER IS FOR WHO WATCHES THE SHOW: the reader's own
-        viewing says so, a show merely tried is not one (the operator, 2027-01-02).
+        comes back in it, whatever season follows. IT IS FOR WHO WATCHES THE SHOW: the reader's own viewings and marks
+        by hand say so, a show merely tried is not one, and one nobody saw is proposed to nobody (the operator,
+        2027-01-02).
 
         Args:
             actor: The reader.
@@ -632,10 +633,12 @@ class Suggestions:
             Each as a card, with its season.
         """
         found = [] if self._new_seasons is None else list(self._new_seasons())
-        today = date.today()
-        watches: set[tuple[str, ...]] = set()
-        if self._viewed is not None and not all(one.out_lately(today) for one in found):
-            watches = {token for seed in self._viewed(actor, store) for token in seed.tokens}
+        seen: set[str] = set()
+        if found and self._seen is not None:
+            seen.update(self._seen(actor))
+        if found and self._viewed is not None:
+            # A show started lately is watched too, from its first episode on.
+            seen.update(name for one in self._viewed(actor, store) for name in viewed_keys(one.ref, one.kind))
         rows = [
             (
                 SuggestionRow(
@@ -665,9 +668,7 @@ class Suggestions:
         return [
             (row, one)
             for row, one in rows
-            if (one.out_lately(today) or not row_tokens(row).isdisjoint(watches))
-            and rejected.isdisjoint(_every_key(row))
-            and not follows(row)
+            if not seen.isdisjoint(_names_of(row)) and rejected.isdisjoint(_every_key(row)) and not follows(row)
         ]
 
     def _watched(

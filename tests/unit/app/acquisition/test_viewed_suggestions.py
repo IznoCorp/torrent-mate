@@ -27,6 +27,7 @@ from personalscraper.app.acquisition.rejection_repository import AccountRejectio
 from personalscraper.app.acquisition.suggestions import SuggestionPage, Suggestions
 from personalscraper.app.acquisition.viewed_titles import seen_titles, viewed_seeds, watched_by_accounts
 from personalscraper.app.errors import AppNotFound
+from personalscraper.app.playback.history import OWNER_ACCOUNT, OWNER_SHOWS_SETTING
 from personalscraper.app.playback.model import Circle
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -579,3 +580,15 @@ def test_a_film_given_up_and_a_show_barely_tried_are_not_seen(app_store: AppStor
         _watch(app_store, _MINE, 3, kind="show", episode=episode)
 
     assert seen_titles(app_store, _MINE) == {"show:tmdb:3"}
+
+
+def test_plexs_own_count_says_what_the_owner_has_seen_and_nobody_else(app_store: AppStore) -> None:
+    """Nine episodes marked as watched, of which the history has no row: the owner has seen the show."""
+    app_store.settings.set_setting(OWNER_SHOWS_SETTING, '[[["tvdb://77", "tmdb://7"], 9], [["tvdb://78"], 2]]')
+    app_store.playback.put_person(OWNER_ACCOUNT, plex_id=5000, name="owner", circle=Circle.OWNER, now=0)
+    app_store._ensure_open().execute(
+        "UPDATE plex_link SET plex_id = 5000, server_access = 'owner' WHERE account_id = ?", (_MINE,)
+    )
+
+    assert seen_titles(app_store, _MINE) == {"show:tvdb:77", "show:tmdb:7"}
+    assert seen_titles(app_store, _OTHER) == set()
