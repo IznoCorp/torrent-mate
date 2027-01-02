@@ -53,7 +53,9 @@ from personalscraper.app.handover.selection import (
 from personalscraper.app.reprise.aside import copy_store, set_aside
 from personalscraper.app.staging.carried import carry_ingested
 from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.conf.ids import MOVIES, TV_CATEGORY_IDS
 from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.conf.resolver import category_held
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only, open_db
@@ -64,6 +66,7 @@ from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
+from personalscraper.indexer.repos import item_repo
 from personalscraper.ingest.tracker import tracker_file
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
@@ -401,8 +404,6 @@ def _file_title(
         "dest": str(forecast.destination),
         "files": {**(entry or {}).get("files", {}), **inventory(title.source)},
         "follows": list(title.follow_ids),
-        "category": title.category,
-        "media_type": title.media_type,
     }
     atomic_write_json(journal_path(prod), journal)
     with linking(allow_copy) if linked else nullcontext():
@@ -431,11 +432,30 @@ def _disk_of(prod: Side, dest: Path) -> str | None:
     return next((one.id for one in prod.config.disks if dest.is_relative_to(one.path)), None)
 
 
+def _indexed_category(prod: Side, folder: Path) -> str | None:
+    """The category production's index files a folder's title in.
+
+    Args:
+        prod: Production.
+        folder: The library folder.
+
+    Returns:
+        Its id, or ``None`` when the index has no title for the folder.
+    """
+    with closing(connect_read_only(prod.stores.library_db, isolation_level=None)) as conn:
+        item_id = item_repo.find_id_by_dispatch_path(conn, str(folder))
+        if item_id is None:
+            return None
+        category: str = conn.execute("SELECT category_id FROM media_item WHERE id = ?", (item_id,)).fetchone()[0]
+    return category
+
+
 def _name_filed(prod: Side, entries: Iterable[Mapping[str, Any]], event_bus: EventBus) -> None:
-    """Write each filed folder's title in production's index, as its filing did.
+    """Write in production's index the title of each filed folder it has none for.
 
     The scan that follows reads files and creates no title: after ``reprise --undo`` put an older index back, a
-    folder already filed would stay one nobody sees. Writing a title the index holds changes nothing of it.
+    folder already filed would stay one nobody sees. A title the index holds is left as it is; a title written
+    takes the category of the library folder that holds it.
 
     Args:
         prod: Production.
@@ -444,16 +464,17 @@ def _name_filed(prod: Side, entries: Iterable[Mapping[str, Any]], event_bus: Eve
     """
     index_path = prod.config.indexer.db_path
     assert index_path is not None, "indexer.db_path must be resolved"
+    folders = [dest for entry in entries if _indexed_category(prod, dest := Path(entry["dest"])) is None]
     with MediaIndex(index_path, config=prod.config, auto_rebuild=False, event_bus=event_bus) as index:
-        for entry in entries:
-            dest = Path(entry["dest"])
+        for dest in folders:
+            category = category_held(prod.config, dest, MOVIES)
             index.add(
                 IndexEntry(
                     name=dest.name,
                     disk=_disk_of(prod, dest) or "",
-                    category=entry["category"],
+                    category=category,
                     path=str(dest),
-                    media_type=entry["media_type"],
+                    media_type="tvshow" if category in TV_CATEGORY_IDS else "movie",
                 )
             )
 
@@ -794,13 +815,16 @@ def _carry_records(
         try:
             for row in of("seed_obligation", "info_hash"):
                 held = conn.execute(
-                    "SELECT 1 FROM seed_obligation WHERE lower(info_hash) = ? AND source_tracker = ?",
+                    "SELECT id, dispatched_path FROM seed_obligation WHERE lower(info_hash) = ? AND source_tracker = ?",
                     (info_hash, row["source_tracker"]),
                 ).fetchone()
+                path = _debt_path(preprod, prod, info_hash, row["dispatched_path"], journal)
                 if held is None:
                     kept = {key: value for key, value in row.items() if key != "id"}
-                    path = _debt_path(preprod, prod, info_hash, row["dispatched_path"], journal)
                     insert(conn, "seed_obligation", {**kept, "dispatched_path": path})
+                elif held[1] == row["dispatched_path"] and held[1] != path:
+                    # Written while the files stayed, by a run that was cut; they have moved since.
+                    conn.execute("UPDATE seed_obligation SET dispatched_path = ? WHERE id = ?", (path, held[0]))
             for row in of("staging_provenance", "info_hash"):
                 dest = rebased(row["dispatch_path"], journal)
                 insert(
@@ -902,19 +926,23 @@ def _files_key(item: TorrentItem, roots: tuple[Path, Path]) -> str:
     return str(real)
 
 
-def _group(item: TorrentItem, roots: tuple[Path, Path], client: TorrentClient) -> dict[str, TorrentItem]:
+def _group(
+    item: TorrentItem, roots: tuple[Path, Path], client: TorrentClient, begun: Collection[str]
+) -> dict[str, TorrentItem]:
     """A torrent and every torrent of the preprod's on the same files, as the client says them now.
 
     Args:
         item: The torrent.
         roots: The preprod's complete folder, then production's.
         client: The preprod's client.
+        begun: The torrents a run began to hand over, which may no longer bear the preprod's category.
 
     Returns:
         Lower-case hash to torrent.
     """
     key = _files_key(item, roots)
-    shared = {one.hash.lower(): one for one in client.get_completed() if _files_key(one, roots) == key}
+    there = [*client.get_completed(), *_found(client, set(begun)).values()]
+    shared = {one.hash.lower(): one for one in there if _files_key(one, roots) == key}
     return {**shared, item.hash.lower(): item}
 
 
@@ -977,7 +1005,9 @@ def _move_noted(
     timeout: float,
     sleep: Callable[[float], None],
 ) -> tuple[bool, str]:
-    """Write where each torrent was, then move their files.
+    """Write where each torrent was, move their files, then write whether they stayed.
+
+    Both are on disk before any mark changes in the client: a run cut later must know whether the files moved.
 
     Args:
         prod: Production, for the journal.
@@ -999,7 +1029,12 @@ def _move_noted(
             one, {"name": item.name, "save_path": item.save_path, "tags": list(item.tags), "stays": ""}
         )
     atomic_write_json(journal_path(prod), journal)
-    return _move_files(group, hashes, roots, client, timeout=timeout, sleep=sleep)
+    goes, why = _move_files(group, hashes, roots, client, timeout=timeout, sleep=sleep)
+    if goes:
+        for one in members:
+            journal["torrents"][one]["stays"] = why
+        atomic_write_json(journal_path(prod), journal)
+    return goes, why
 
 
 def _hand_over(
@@ -1034,7 +1069,6 @@ def _hand_over(
     client.remove_tags(item.hash, scope.instance_tags)
     # Last: while the category stands, a run again still finds the torrent the preprod's.
     client.set_category(item.hash, "")
-    atomic_write_json(journal_path(prod), journal)
     report.say(f"torrent handed over: {item.name}")
 
 
@@ -1078,7 +1112,7 @@ def _carry_group(
     if item is not None and is_ratio(item):
         report.say(f"torrent {item.name}: kept for the ratio (RWK); it stays the preprod's, with its debt")
         return {info_hash}
-    group = {} if item is None else _group(item, roots, client)
+    group = {} if item is None else _group(item, roots, client, journal["torrents"])
     members = {info_hash, *(set(group) & hashes)}
     names = {one: group[one].name if one in group else one[:8] for one in sorted(members)}
     recorded = [path for one in members for path in _recorded_paths(preprod, one)]
@@ -1097,7 +1131,6 @@ def _carry_group(
     goes, why = _move_noted(prod, group, members, hashes, roots, client, journal, timeout=timeout, sleep=sleep)
     for one in sorted(members):
         if goes:
-            journal["torrents"][one]["stays"] = why
             _hand_over(preprod, prod, group[one], why, journal, follows, client, report)
         else:
             report.problem(
@@ -1353,6 +1386,9 @@ def _wrong_media(prod: Side, journal: dict[str, Any]) -> Iterator[str]:
             continue
         dest = Path(entry["dest"])
         held = inventory(dest) if dest.is_dir() else {}
+        category = _indexed_category(prod, dest)
+        if category is not None and category != (folder := category_held(prod.config, dest, category)):
+            yield f"{source}: production's index files it in {category}, and its folder is {folder}'s"
         for name in unindexed(prod, entry):
             yield f"{source}: {name} is not in production's index"
         for name, size in entry["files"].items():

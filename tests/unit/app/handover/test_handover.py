@@ -299,6 +299,159 @@ def test_a_debt_of_files_that_stay_keeps_their_path(world: World) -> None:
     assert world.verify() == []
 
 
+def _journal(world: World) -> dict[str, Any]:
+    """The runs' journal."""
+    read: dict[str, Any] = json.loads((world.prod.config.paths.data_dir / "handover.json").read_text())
+    return read
+
+
+def _put_back(world: World) -> None:
+    """``reprise --undo``: production's stores as they were before the first run."""
+    (world.prod.config.paths.data_dir / ".tm-environment").write_text("prod", encoding="utf-8")
+    undo_reprise(world.prod.config, Path(_journal(world)["aside"]))
+
+
+class _Cut(BaseException):
+    """The process killed."""
+
+
+def _clash(world: World, downloaded: Path) -> Path:
+    """A file of production's that bears a downloaded file's name, so the preprod's does not move."""
+    clash = world.prod.config.paths.torrent_complete_dir / downloaded.name
+    clash.parent.mkdir(parents=True, exist_ok=True)
+    clash.write_bytes(b"x")
+    return clash
+
+
+def _sight_held_as_animation(world: World) -> str:
+    """Production files the film in another category than the preprod."""
+    _populate(world)
+    animation = world.prod.config.category("movies_animation").folder_name
+    (world.prod_disk / animation).mkdir()
+    (world.prod_disk / "cat_movies" / "Sight (2021)").rename(world.prod_disk / animation / "Sight (2021)")
+    world.index()
+    return "movies_animation"
+
+
+_SIGHT = "SELECT category_id FROM media_item WHERE title LIKE 'Sight%'"
+
+
+def test_a_film_production_files_in_another_category_stays_in_it(world: World) -> None:
+    """The index says the folder's category, whatever the preprod filed the film under."""
+    category = _sight_held_as_animation(world)
+
+    assert world.run().problems == []
+
+    with closing(sqlite3.connect(world.prod.stores.library_db)) as conn:
+        assert conn.execute(_SIGHT).fetchall() == [(category,)]
+    assert world.verify() == []
+
+
+def test_the_check_says_a_title_indexed_in_another_category_than_its_folder(world: World) -> None:
+    """The folder is what tells the category."""
+    _sight_held_as_animation(world)
+    world.run()
+    with closing(sqlite3.connect(world.prod.stores.library_db)) as conn, conn:
+        conn.execute("UPDATE media_item SET category_id = 'movies' WHERE title LIKE 'Sight%'")
+
+    wrong = world.verify()
+
+    assert len(wrong) == 1
+    assert "movies_animation" in wrong[0]
+
+
+def test_a_journal_without_the_category_still_gives_the_titles_back(world: World) -> None:
+    """A journal an earlier version wrote names neither the category nor the kind."""
+    _populate(world)
+    world.index()
+    world.run()
+    filed = _titles(world)
+    journal = _journal(world)
+    for entry in journal["titles"].values():
+        entry.pop("category", None)
+        entry.pop("media_type", None)
+    (world.prod.config.paths.data_dir / "handover.json").write_text(json.dumps(journal), encoding="utf-8")
+    _put_back(world)
+
+    assert world.run().problems == []
+
+    assert _titles(world) == filed
+
+
+def test_a_cut_before_the_marks_change_still_knows_the_files_stayed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journal says the files stayed before the client is told anything."""
+    downloaded = _cross_seed_debt(world)
+    _clash(world, downloaded)
+    real = world.client.add_tags
+
+    def cut(info_hash: str, tags: Any) -> None:
+        if info_hash in ("bbbb2222", "cccc3333"):
+            raise _Cut
+        real(info_hash, tags)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.client, "add_tags", cut)
+        with pytest.raises(_Cut):
+            world.run()
+
+    assert all(_journal(world)["torrents"][one]["stays"] for one in ("bbbb2222", "cccc3333"))
+
+
+def test_a_client_error_after_the_category_changed_keeps_the_debt_of_files_that_stayed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Undone and run again, the debt never names production's own file of the same name."""
+    downloaded = _cross_seed_debt(world)
+    _clash(world, downloaded)
+    real = world.client.set_category
+
+    def refused(info_hash: str, category: str) -> None:
+        real(info_hash, category)
+        if info_hash == "cccc3333":
+            raise RuntimeError("the client timed out")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.client, "set_category", refused)
+        with pytest.raises(RuntimeError):
+            world.run()
+    _put_back(world)
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", _DEBT_PATH) == [(str(downloaded),)]
+    assert world.verify() == []
+
+
+def test_a_debt_written_for_files_that_stayed_follows_them_when_they_move(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cut mid-group, the other torrent already handed over: every torrent on the files goes with them."""
+    downloaded = _cross_seed_debt(world)
+    clash = _clash(world, downloaded)
+    real = world.client.add_tags
+
+    def cut(info_hash: str, tags: Any) -> None:
+        if info_hash == "cccc3333":
+            raise _Cut
+        real(info_hash, tags)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(world.client, "add_tags", cut)
+        with pytest.raises(_Cut):
+            world.run()
+    assert world.sql(world.prod, "acquire", _DEBT_PATH) == [(str(downloaded),)]
+    clash.unlink()
+
+    assert world.run().problems == []
+
+    moved = world.prod.config.paths.torrent_complete_dir / downloaded.name
+    assert {world.client.items[one].content_path for one in ("bbbb2222", "cccc3333")} == {moved}
+    assert world.sql(world.prod, "acquire", _DEBT_PATH) == [(str(moved),)]
+    assert world.verify() == []
+
+
 def test_a_move_half_reported_hands_over_both_or_neither(world: World) -> None:
     """The file arrived and one of its two torrents does not say so yet: neither is handed over, then both."""
     _cross_seeded(world)
