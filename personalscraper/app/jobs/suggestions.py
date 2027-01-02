@@ -23,8 +23,10 @@ from personalscraper.acquire.suggestions_refresh import (
     awaits_card_titles,
     refresh_suggestions,
 )
+from personalscraper.acquire.viewed_suggestions import VIEWED_PER_RUN, refresh_viewed
 from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
 from personalscraper.app.acquisition.held_titles import held_titles
+from personalscraper.app.acquisition.viewed_titles import watched_by_accounts
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.app.store.store import build_app_store
 from personalscraper.core.event_bus import EventBus
@@ -32,6 +34,8 @@ from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
 
 if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.viewed_suggestions import ViewedSeed
     from personalscraper.app.supervisor.execution import RunRecorder
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -103,6 +107,19 @@ def run(
                 popular=popular_titles(app_context.provider_registry),
                 rejected=_rejections(config),
             )
+            # NOTHING OF IT IS TOLD: the run's figures are read by whoever sees the system, and these would tell how
+            # much others watched. Its log keeps totals alone.
+            refresh_viewed(
+                store,
+                _watched(config, store, now),
+                providers,
+                now=now,
+                calls=report.calls_left,
+                cards=card_reader(app_context.provider_registry),
+                show_titles=show_titles(app_context.provider_registry),
+                max_seeds=min(max_seeds, VIEWED_PER_RUN),
+                held=held_titles(index),
+            )
             synopses_stored, synopses_remaining = complete_synopses(
                 store,
                 held_titles(index),
@@ -132,6 +149,24 @@ def run(
             row.record_counts(counts)
     # Every call refused or unreachable: the run settles "error" with its counts (row 916).
     return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
+
+
+def _watched(config: Config, store: AcquireStore, now: float) -> list[list[ViewedSeed]]:
+    """Read what each account watched, its seeds.
+
+    Args:
+        config: The typed configuration.
+        store: The acquire store (the aired catalogue).
+        now: Unix time.
+
+    Returns:
+        Each account's seeds.
+    """
+    app = build_app_store(config)
+    try:
+        return watched_by_accounts(app, store.catalogue, now=now)
+    finally:
+        app.close()
 
 
 def lacks_first_fill(config: Config) -> bool:
