@@ -129,7 +129,7 @@ export function useMediaSeasons(
 }
 
 /** What a read says of its refusals. */
-type Refusable = { data?: unknown; isError: boolean; isPlaceholderData?: boolean; errorUpdateCount?: number };
+type RefusalState = { data?: unknown; isError: boolean; isPlaceholderData?: boolean; errorUpdateCount?: number };
 
 /**
  * Whether a read was refused and has answered nothing since.
@@ -141,7 +141,7 @@ type Refusable = { data?: unknown; isError: boolean; isPlaceholderData?: boolean
  * @param read The read.
  * @returns True from its refusal until it has answered.
  */
-export function refusedSince(read: Refusable): boolean {
+export function refusedSince(read: RefusalState): boolean {
   return read.isError || ((read.errorUpdateCount ?? 0) > 0 && (read.data === undefined || read.isPlaceholderData === true));
 }
 
