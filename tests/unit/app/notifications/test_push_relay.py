@@ -6,11 +6,13 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from personalscraper.acquire.detect import DetectAction, DetectOutcome
 from personalscraper.acquire.events import (
     CrossSeedDraftChanged,
     CrossSeedRejected,
@@ -34,6 +36,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.i18n import Language
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.pipeline_events import StepErrored
@@ -539,34 +542,138 @@ def test_a_followed_downloads_warning_is_pushed_as_its_variant(
 ) -> None:
     """A warning naming a followed download: ``.unreadable`` when nothing was read, ``.followed`` under the floor.
 
-    The item is a parameter, each followed download keeps its own push, and ``system.disk_full``'s switch rules both.
+    Each followed download keeps its own push, and ``system.disk_full``'s switch rules both.
     """
     warning = DiskFullWarning(
-        disk_path=Path("/Volumes/Disk 2"), free_bytes=free_bytes, threshold_bytes=0, item="Followed Show S03E04"
+        disk_path=Path("/Volumes/Disk 2"), free_bytes=free_bytes, threshold_bytes=0, items=("Followed Show S03E04",)
     )
     bus.emit(warning)
     store.preferences.set_enabled(operator, "system.disk_full", enabled=False, now=2.0)
     bus.emit(warning)
 
     assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
-        (operator, code, {"disk": "Disk 2", "item": "Followed Show S03E04"}, "/system")
+        (operator, code, {"disk": "Disk 2", "item": "a followed download"}, "/system")
     ]
-    assert push.sent[0][1].tag.endswith("Disk 2:Followed Show S03E04")
+    assert push.sent[0][1].tag.endswith("Disk 2:")
 
 
-@pytest.mark.parametrize(("free_bytes", "signalled"), [(None, False), (0, True)])
-def test_only_a_disk_read_under_its_floor_is_remembered_as_signalled(
-    store: AppStore, push: _Push, operator: str, tmp_path: Path, free_bytes: int | None, signalled: bool
+def _reader_of_every_request(store: AppStore) -> str:
+    """An English account that reads the system and every person's acquisitions.
+
+    Args:
+        store: The store.
+
+    Returns:
+        Its key.
+    """
+    rights = frozenset({Right.SYSTEM_VIEW, Right.ACQUISITION_SEE_OTHERS})
+    store.roles.insert_role(
+        Role(id=RoleId("role-steward"), name="steward", kind=RoleKind.ORDINARY, rights=rights), now=1.0
+    )
+    store.accounts.insert_account(_account("account-steward", "role-steward", Language.EN))
+    return "account-steward"
+
+
+def _waiting(*items: str, free_bytes: int | None = 0) -> DiskFullWarning:
+    """A disk on which followed downloads wait for room.
+
+    Args:
+        *items: Their names.
+        free_bytes: What is free; ``None`` when it could not be read.
+
+    Returns:
+        The event.
+    """
+    return DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=free_bytes, threshold_bytes=1, items=items)
+
+
+@pytest.mark.parametrize("free_bytes", [None, 0])
+def test_a_followed_download_is_named_to_who_reads_every_request_alone(
+    bus: EventBus, push: _Push, store: AppStore, operator: str, free_bytes: int | None
 ) -> None:
-    """A free space that could not be read says nothing of the disk: the health check may still signal it full."""
+    """``system.view`` shows the disks, not what each person asked for: that reader is told of a download unnamed."""
+    steward = _reader_of_every_request(store)
+
+    bus.emit(_waiting("Followed Show S03E04", free_bytes=free_bytes))
+
+    assert {account: m.params["item"] for account, m in push.sent if account in (operator, steward)} == {
+        operator: "a followed download",
+        steward: "Followed Show S03E04",
+    }
+
+
+def test_a_season_waiting_for_room_is_one_push_that_names_the_first(
+    bus: EventBus, push: _Push, store: AppStore, operator: str
+) -> None:
+    """Ten episodes wait on one disk: one ring, the first ones by their names and how many others."""
+    steward = _reader_of_every_request(store)
+
+    bus.emit(_waiting(*(f"Show S01E{number:02d}" for number in range(1, 11))))
+
+    [said] = [m.params["item"] for account, m in push.sent if account == steward]
+    assert said == "Show S01E01, Show S01E02, Show S01E03 (+7)"
+
+
+def test_a_download_already_told_to_wait_is_not_told_again_by_the_next_process(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """The watcher's own memo dies with the engine: each restart said the same waiting download again."""
+    memory = PushMemory(tmp_path / "pushed.json")
+    steward = _reader_of_every_request(store)
+
+    _remembering_bus(store, push, memory).emit(_waiting("Show S01E01"))
+    _remembering_bus(store, push, memory).emit(_waiting("Show S01E01"))
+    _remembering_bus(store, push, memory).emit(_waiting("Show S01E01", "Show S01E02"))
+
+    assert [m.params["item"] for account, m in push.sent if account == steward] == ["Show S01E01", "Show S01E02"]
+
+
+@pytest.mark.parametrize(
+    ("free_bytes", "items", "signalled"),
+    [(None, ("Followed Show S03E04",), False), (0, ("Followed Show S03E04",), False), (0, (), True)],
+    ids=["a download, space unread", "a download too large for what is free", "the disk under its floor"],
+)
+def test_only_a_disk_under_its_floor_is_remembered_as_signalled(
+    store: AppStore,
+    push: _Push,
+    operator: str,
+    tmp_path: Path,
+    free_bytes: int | None,
+    items: tuple[str, ...],
+    signalled: bool,
+) -> None:
+    """A download that waits says nothing of the disk's own floor: the health check still signals it once crossed."""
     memory = PushMemory(tmp_path / "pushed.json")
     disk = Path("/Volumes/Disk 2")
 
     _remembering_bus(store, push, memory).emit(
-        DiskFullWarning(disk_path=disk, free_bytes=free_bytes, threshold_bytes=0, item="Followed Show S03E04")
+        DiskFullWarning(disk_path=disk, free_bytes=free_bytes, threshold_bytes=0, items=items)
     )
 
     assert memory.disk_signalled(disk) is signalled
+
+
+def test_one_wait_rings_once_for_who_may_not_read_it_whatever_the_health_check_rearms(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """The disk is over its floor, so each hourly check re-arms it: the same wait is not told again, another one is."""
+    memory = PushMemory(tmp_path / "pushed.json")
+
+    def waits(*items: str) -> None:
+        """Tell of waiting downloads from a process of its own, after the hourly check.
+
+        Args:
+            *items: Their names.
+        """
+        memory.rearm_disk(_waiting().disk_path)
+        _remembering_bus(store, push, memory).emit(_waiting(*items))
+
+    waits("Show S01E01")
+    waits("Show S01E01")
+    assert len([account for account, _ in push.sent if account == operator]) == 1
+
+    waits("Show S01E01", "Another Show S02E02")
+    assert len([account for account, _ in push.sent if account == operator]) == 2
 
 
 @pytest.mark.parametrize(
@@ -593,6 +700,117 @@ def test_a_breaker_that_stays_open_is_pushed_once_until_it_closes(bus: EventBus,
     bus.emit(_breaker_opened())
 
     assert [m.params["service"] for _, m in push.sent] == ["tmdb", "tvdb", "tmdb"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"), [("tvdb-bootstrap", "tvdb"), ("c411-download", "c411"), ("c411", "c411-precheck")]
+)
+@pytest.mark.parametrize("remembered", [True, False])
+def test_two_breakers_of_one_service_are_one_outage(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, first: str, second: str, remembered: bool
+) -> None:
+    """« TVDB ne répond plus » rang twice, the sign-in's breaker and the reads' each saying the same words.
+
+    One of them closing forgets nothing while the other is still open; both closed, the next outage is pushed.
+    """
+    event_bus = _remembering_bus(store, push, PushMemory(tmp_path / "pushed.json") if remembered else None)
+
+    event_bus.emit(_breaker_opened(first))
+    event_bus.emit(_breaker_opened(second))
+    event_bus.emit(CircuitBreakerClosed(breaker=first))
+    event_bus.emit(_breaker_opened(first))
+    assert len(push.sent) == 1
+
+    event_bus.emit(CircuitBreakerClosed(breaker=first))
+    event_bus.emit(CircuitBreakerClosed(breaker=second))
+    event_bus.emit(_breaker_opened(second))
+    assert len(push.sent) == 2
+
+
+@pytest.mark.parametrize("breaker_first", [True, False])
+def test_a_component_and_its_sign_ins_breaker_are_one_outage(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, breaker_first: bool
+) -> None:
+    """The watch says ``tvdb``, the breaker ``tvdb-bootstrap``: the same service, said once."""
+    event_bus = _remembering_bus(store, push, PushMemory(tmp_path / "pushed.json"))
+    outage: list[Event] = [_breaker_opened("tvdb-bootstrap"), _changed("tvdb", ServiceState.OFFLINE)]
+
+    for event in outage if breaker_first else reversed(outage):
+        event_bus.emit(event)
+
+    assert [dict(m.params) for _, m in push.sent] == [{"service": "tvdb"}]
+
+
+def test_a_sibling_breaker_held_back_does_not_push_the_six_hours_further(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The repeat is counted from the push itself: a second breaker tripping later holds it back no longer."""
+    now = [1_800_000_000.0]
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            return datetime.fromtimestamp(now[0], tz)
+
+    monkeypatch.setattr("personalscraper.core.json_ttl_cache.datetime", _Clock)
+    memory = PushMemory(tmp_path / "pushed.json")
+
+    def tripped(breaker: str) -> None:
+        """Trip a breaker in a process of its own.
+
+        Args:
+            breaker: Its name.
+        """
+        process = EventBus()
+        PushRelay(
+            AppStoreAccounts(store),
+            AppStoreSwitches(store),
+            push,
+            memory=memory,
+            defer=lambda send: send(),
+            clock=lambda: now[0],
+        ).subscribe(process)
+        process.emit(_breaker_opened(breaker))
+
+    tripped("c411")
+    now[0] += 5 * 3600
+    tripped("c411-download")
+    assert len(push.sent) == 1
+
+    now[0] += 3600 + 1
+    tripped("c411-download")
+
+    assert len(push.sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "meanwhile", "second"),
+    [("c411-download", None, "c411"), ("tvdb-bootstrap", "tvdb", "tvdb")],
+    ids=["days later", "the service having answered"],
+)
+def test_a_breaker_nobody_closed_does_not_silence_its_service_for_ever(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, first: str, meanwhile: str | None, second: str
+) -> None:
+    """A breaker closes only when it is called again: in one process, the next outage was never told."""
+    now = [1_800_000_000.0]
+    process = EventBus()
+    PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        memory=None if meanwhile is None else PushMemory(tmp_path / "pushed.json"),
+        defer=lambda send: send(),
+        clock=lambda: now[0],
+    ).subscribe(process)
+    process.emit(_breaker_opened(first))
+
+    if meanwhile is None:
+        now[0] += 3 * 24 * 3600
+    else:
+        process.emit(_changed(meanwhile, ServiceState.REACHABLE))
+    process.emit(_breaker_opened(second))
+
+    assert len(push.sent) == 2
 
 
 def test_the_health_checks_finding_is_a_service_down_push(store: AppStore, push: _Push, operator: str) -> None:
@@ -640,7 +858,7 @@ def _changed(component: str, state: ServiceState) -> ServiceStateChanged:
     return ServiceStateChanged(component=component, kind=kind, state=state, since=1.0)
 
 
-def _remembering_bus(store: AppStore, push: _Push, memory: PushMemory) -> EventBus:
+def _remembering_bus(store: AppStore, push: _Push, memory: PushMemory | None) -> EventBus:
     """A bus with a relay of its own over a shared memory, as another process of the environment has.
 
     Args:
@@ -947,3 +1165,95 @@ def test_a_failed_scheduled_job_is_pushed_once_until_it_succeeds_again(
     memory.forget(push_events.job_failed_entry("search"))
     relay.push_job_failed("search")
     assert len(push.sent) == 2
+
+
+def test_a_job_failing_for_an_outage_already_told_rings_no_more(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """QBittorrent down rang once for itself, then once for each job it failed: the outage is one fact."""
+    memory = PushMemory(tmp_path / "pushed.json")
+    relay = _keeping_relay(store, push, _Notices(), memory)
+    relay.on_service_state_changed(_changed("qbittorrent", ServiceState.OFFLINE))
+
+    relay.push_job_failed("search", "qbittorrent")
+    relay.push_job_failed("watch", "qbittorrent")
+    assert [m.code for _, m in push.sent] == ["system.service_down"]
+
+    relay.push_job_failed("search")
+    assert [m.code for _, m in push.sent] == ["system.service_down", "system.run_failed.job"]
+
+
+def test_a_job_failing_for_an_outage_is_told_to_who_switched_the_outage_off(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """An account that hears no outage was told nothing of it: its job's failure is still said."""
+    steward = _reader_of_every_request(store)
+    store.preferences.set_enabled(steward, "system.service_down", enabled=False, now=2.0)
+    relay = _keeping_relay(store, push, _Notices(), PushMemory(tmp_path / "pushed.json"))
+    relay.on_service_state_changed(_changed("qbittorrent", ServiceState.OFFLINE))
+
+    relay.push_job_failed("search", "qbittorrent")
+
+    assert [(account, m.code) for account, m in push.sent] == [
+        (operator, "system.service_down"),
+        (steward, "system.run_failed.client_down"),
+    ]
+
+
+def test_a_job_that_fails_past_the_outage_is_told_to_who_heard_of_the_outage_alone(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """Told of qBittorrent and not of the job, an account learns that the job still fails once qBittorrent answers."""
+    steward = _reader_of_every_request(store)
+    store.preferences.set_enabled(steward, "system.service_down", enabled=False, now=2.0)
+    relay = _keeping_relay(store, push, _Notices(), PushMemory(tmp_path / "pushed.json"))
+    relay.on_service_state_changed(_changed("qbittorrent", ServiceState.OFFLINE))
+    relay.push_job_failed("search", "qbittorrent")
+    relay.push_job_failed("search", "qbittorrent")
+
+    relay.on_service_state_changed(_changed("qbittorrent", ServiceState.REACHABLE))
+    relay.push_job_failed("search")
+    relay.push_job_failed("search")
+
+    assert [(account, m.code) for account, m in push.sent] == [
+        (operator, "system.service_down"),
+        (steward, "system.run_failed.client_down"),
+        (operator, "system.run_failed.job"),
+    ]
+
+
+@pytest.mark.parametrize("code", ["system.service_down.media_owed", "system.service_down.plex_gone"])
+def test_what_maintenance_lists_opens_maintenance(store: AppStore, push: _Push, operator: str, code: str) -> None:
+    """« Voir Maintenance » opened Système, where nothing of it is."""
+    _keeping_relay(store, push, _Notices()).push_health_finding(code, {})
+
+    assert [(m.code, m.link) for _, m in push.sent] == [(code, "/maintenance")]
+
+
+@pytest.mark.parametrize(
+    ("rights", "link"),
+    [
+        ({Right.ACQUISITION_FOLLOW, Right.LIBRARY_READ}, "/media/tvdb/77?kind=show"),
+        ({Right.ACQUISITION_FOLLOW}, "/"),
+    ],
+)
+def test_a_tap_opens_a_page_its_reader_may_read(store: AppStore, push: _Push, rights: set[Right], link: str) -> None:
+    """An account that follows and does not read the library was sent to a sheet the application refuses it."""
+    store.roles.insert_role(
+        Role(id=RoleId("role-follower"), name="follower", kind=RoleKind.ORDINARY, rights=frozenset(rights)), now=1.0
+    )
+    store.accounts.insert_account(_account("account-follower", "role-follower", Language.EN))
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        defer=lambda send: send(),
+        asked_by=lambda ref, kind: {"account-follower"},
+    )
+
+    ended = DetectAction(
+        "show", "A Show", None, None, None, None, DetectOutcome.SHOW_ENDED, media_ref=MediaRef(tvdb_id=77)
+    )
+    relay.push_follows_ended("run-1", [ended])
+
+    assert [m.link for account, m in push.sent if account == "account-follower"] == [link]

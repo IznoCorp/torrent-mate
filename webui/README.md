@@ -50,6 +50,15 @@ real files. `npm run typecheck` and `npm test` (vitest) are the fast checks.
 - **The panel is one component, opened through `window.__panel`.** A producer never builds markup:
   it hands `window.__panel.open(descriptor)` a typed descriptor of ordered blocks of declared kinds,
   and an undeclared block is refused.
+- **What an outage refused is asked again by itself** (`lib/read-recovery.ts`): a read that failed with
+  no answer, a 5xx, a 408 or a 429, and an answer that says a service was silent
+  (`lib/silent-answers.ts`, one line per address). First after about ten seconds, then less and less
+  often up to about a minute and a half, at once when the network or the page comes back, never while
+  the page is hidden, never for a read nobody looks at (no screen, nor the open panel: it is marked stale for
+  the next one), and never after a refusal (401, 403, 404, 409, 422). A read, and a write that may
+  wait, are given up on after sixty seconds with no answer: the write then waits in the outbox. An empty
+  list from a download client that did not answer is no list: read it through `listedEntries`
+  (`lib/client-answer.ts`).
 - **Screens are real routes** — the media sheet, the quality profile, `/add` (its `q` and `mode`
   are router-owned search params), the resolution and releases screens, a run — reached through
   `window.__screens`, cold by their address or from inside the app.
@@ -328,7 +337,11 @@ completion that failed once repairs itself the next time.
 **Over v0's worker, it does not wait.** v0 was installed on the same address and answers every
 navigation from its own precache. A `workbox-precache*` cache says it was there: the worker then
 takes over at once, deletes it, claims the open pages and reloads them once. Without
-one, a newer worker waits for the reader as before.
+one, a newer worker waits for the reader as before. A page is asked past the browser's own HTTP cache: v0's
+server gave its pages no lifetime, a browser kept them for days, and the page reloaded was v0's again.
+
+**Another application put back at this address takes its place** (v0, on the way back): `/build.json` answers no build
+and `/api/v1/health` is not found, so a page left open reloads once, installed or not.
 
 **The invitation is actually offered, and it has two forms, not cosmetic variants:**
 

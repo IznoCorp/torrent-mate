@@ -188,7 +188,7 @@ The category ids and the move rules each family follows are in [`storage.md`](st
 | `thresholds.min_free_space_staging_gb` | int | 20 | The free space the staging disk needs before ingest. |
 | `thresholds.min_free_space_disk_gb` | float | 100 | The free space a storage disk needs before dispatch files onto it. |
 | `thresholds.circuit_breaker_threshold` | int | 5 | Consecutive errors that open an API client's circuit breaker. |
-| `thresholds.circuit_breaker_cooldown` | int | 300 | Seconds before an open breaker lets a call through ([`pipeline-internals.md`](pipeline-internals.md#circuit-breaker)). |
+| `thresholds.circuit_breaker_cooldown` | int | 300 | Seconds before an open breaker lets a call through; a web request waits 60 at most ([`pipeline-internals.md`](pipeline-internals.md#circuit-breaker)). |
 
 ### `trailers.json5`
 

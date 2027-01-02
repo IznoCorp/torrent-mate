@@ -9,6 +9,8 @@ import workerSource from "../../sw.js?raw";
 import { pushCatalogues, substituteWorker } from "../../worker-source.mjs";
 
 type Listener = (event: { waitUntil: (p: Promise<unknown>) => void }) => void;
+/** One request the worker made: its address, and what it lets the browser's own HTTP cache answer. */
+type Asked = { url: string; cache: string };
 
 // Workbox's own naming: the prefix, its version, the registration's scope.
 const V0_PRECACHE = "workbox-precache-v2-https://app.example/";
@@ -18,6 +20,7 @@ function bootWorker(names: string[]) {
   const held = new Set(names);
   const listeners: Record<string, Listener> = {};
   const steps: string[] = [];
+  const added: Asked[] = [];
   // A navigation the worker asked for is answered by the worker once it is ACTIVE:
   // its promise never settles while `activate` is still being waited for.
   const windows = ["https://app.example/", "https://app.example/library"].map((url) => ({
@@ -33,7 +36,12 @@ function bootWorker(names: string[]) {
       steps.push(`delete ${name}`);
       return Promise.resolve(held.delete(name));
     },
-    open: () => Promise.resolve({ add: () => Promise.resolve() }),
+    open: () => Promise.resolve({
+      add: (asset: string | Asked) => {
+        added.push(typeof asset === "string" ? { url: asset, cache: "default" } : asset);
+        return Promise.resolve();
+      },
+    }),
   };
   const self = {
     location: { origin: "https://app.example" },
@@ -48,15 +56,26 @@ function bootWorker(names: string[]) {
     },
   };
   const source = substituteWorker(workerSource, {
-    build: "new", shell: ["/"], extras: [], push: pushCatalogues({ fr: catalogue, en: english }),
+    build: "new", shell: ["/", "/vite/index-hash.js"], extras: ["/offline.html"], push: pushCatalogues({ fr: catalogue, en: english }),
   });
-  new Function("self", "caches", source)(self, caches);
+  const fetched = vi.fn((_request: unknown, _how?: RequestInit) => Promise.resolve("the server's answer"));
+  const request = function (this: Asked, url: string, how?: RequestInit) {
+    this.url = url;
+    this.cache = how?.cache ?? "default";
+  };
+  new Function("self", "caches", "fetch", "Request", source)(self, caches, fetched, request);
+  const navigate = async (url: string) => {
+    let answer: unknown;
+    const event = { request: { url, mode: "navigate", method: "GET" }, respondWith: (given: unknown) => { answer = given; } };
+    (listeners.fetch as unknown as (event: unknown) => void)(event);
+    return await answer;
+  };
   const fire = async (type: string) => {
     const pending: Promise<unknown>[] = [];
     listeners[type]!({ waitUntil: (p) => pending.push(p) });
     await Promise.all(pending);
   };
-  return { self, held, windows, steps, install: () => fire("install"), activate: () => fire("activate") };
+  return { self, held, windows, steps, added, fetched, navigate, install: () => fire("install"), activate: () => fire("activate") };
 }
 
 describe("a worker installed over v0's", () => {
@@ -92,5 +111,26 @@ describe("a worker installed without v0's cache", () => {
     for (const page of worker.windows) expect(page.navigate).not.toHaveBeenCalled();
     expect(worker.self.clients.claim).toHaveBeenCalled();
     expect([...worker.held]).toEqual([NEIGHBOUR]);
+  });
+});
+
+// v0's server dates its pages and says nothing of how long they hold: a browser then keeps one for a tenth of its age,
+// days for a build of a month. Asked again through that cache, the page v1 had just reloaded was v0's own sign-in page,
+// over a server that answers none of its requests (played with the two real builds, 2027-01-02).
+describe("what the browser kept of v0's pages over HTTP", () => {
+  it("never answers a page: the server is asked", async () => {
+    const worker = bootWorker([]);
+    await expect(worker.navigate("https://app.example/acquisition")).resolves.toBe("the server's answer");
+    expect(worker.fetched).toHaveBeenCalledWith(expect.objectContaining({ mode: "navigate" }), { cache: "reload" });
+  });
+
+  it("never becomes the shell kept for offline, the bundles alone being the same bytes for good", async () => {
+    const worker = bootWorker([V0_PRECACHE]);
+    await worker.install();
+    expect(worker.added).toEqual([
+      { url: "/", cache: "reload" },
+      { url: "/vite/index-hash.js", cache: "default" },
+      { url: "/offline.html", cache: "reload" },
+    ]);
   });
 });

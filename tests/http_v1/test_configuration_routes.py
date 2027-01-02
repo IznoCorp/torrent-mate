@@ -511,7 +511,7 @@ class TestSave:
         client = client_for(_WRITE)
         key = "tracker.providers.c411.enabled"
 
-        def build_client(name: str, tracker_config: Any, *, event_bus: Any, env: Any) -> object:
+        def build_client(name: str, tracker_config: Any, *, event_bus: Any, env: Any, retry: Any) -> object:
             return _Probe(env.get("C411_API_KEY", ""))
 
         monkeypatch.setattr(_services(client).configuration.save, "_build_client", build_client)

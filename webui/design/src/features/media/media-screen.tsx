@@ -48,7 +48,7 @@ import { cardPanelAddress } from "../acquisition/card-markup";
 import { useShowJourneys } from "../acquisition/show-journeys";
 import { useCheckedCard, useLiveCard, useRequestsUnread } from "./film-acquisition";
 import { acquisitionStanding, asksReplacement } from "../../lib/film-request";
-import { useReleaseFreeleech } from "./release-freeleech";
+import { saidOfRelease, useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import type { Unread } from "../../lib/unread";
 import type { Action } from "../../ui/panel/contract";
@@ -279,7 +279,8 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const release = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
   // ONLY WHERE A RELEASE WAS TAKEN: a film neither held nor on its way has none to say it of.
-  const downloadsUnread = owns || acquisition !== null ? release.unread : null;
+  const releaseTaken = owns || acquisition !== null;
+  const downloadsUnread = releaseTaken ? release.unread : null;
   // DOWNLOADED AND NEVER TAKEN (its torrent kept for seeding only, or not this instance's): the sheet says it
   // is not filed, never « en cours », and leads to the card that says why. NOT WHERE ANOTHER FILM CAME: what is
   // not filed is not this one.
@@ -433,7 +434,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             isFilm={isFilm}
             owns={owns}
             acquiring={acquisition !== null}
-            releaseFreeleech={downloadsUnread === null ? release.stated : "unread"}
+            releaseFreeleech={saidOfRelease(release, releaseTaken)}
             requestStanding={requestStanding}
             requestUnread={requestsUnread !== null}
             followUnread={followsUnread !== null}

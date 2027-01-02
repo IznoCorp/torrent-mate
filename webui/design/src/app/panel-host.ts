@@ -20,7 +20,7 @@ import {
 } from "../ui/panel/contract";
 import { accountQuery, heldRights } from "../lib/account";
 import { mayRead } from "../lib/rights";
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { Store } from "./store";
 import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
 import { panelRecord } from "../lib/navigation-entry";
@@ -28,12 +28,15 @@ import { panelLeft, panelOpened } from "../lib/panel-opening";
 import { installDockedDetail } from "./docked-detail";
 import { askNeeds } from "./ask-needs";
 import { registerLayer, unwindLayer } from "./layers";
-import { followStaleReads, standAgain } from "./panel-stale-read";
+import { followStaleReads, readsOfPanel, standAgain } from "./panel-stale-read";
 import { askPanel, interfaceMoved, lastAsk, stillAsked, watchLandings } from "./panel-moves";
 import { isOnItsOwnEntry, notOpenedWords, panelAddress, subjectGoneWords } from "./panel-readers";
 
 /** Re-asks for what the moved producers read — filled at install. */
 export let refillProducers: (() => void) | undefined;
+
+/** Whether the open panel draws a read, by its hash: nothing observes what a producer reads. Filled at install. */
+export let isReadByOpenPanel: (hash: string) => boolean = () => false;
 
 
 /* The bottom panel, as the shell's verbs — what every legacy producer calls
@@ -326,6 +329,10 @@ const onScreen = {
   redraw: redrawPanel,
 };
 const readStaleNeeds = followStaleReads(queryClient, onScreen);
+isReadByOpenPanel = (hash) => {
+  const open = onScreen.open();
+  return open !== null && readsOfPanel(queryClient, open.kind, open.subject).some((need) => hashKey(need.queryKey) === hash);
+};
 
 /* WHAT A PRODUCER SEES OF THE CACHE, and all it sees. `getQueryData` answers
    what has landed and `undefined` where nothing has — synchronously, which is

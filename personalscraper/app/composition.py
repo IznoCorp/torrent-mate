@@ -11,7 +11,7 @@ import time
 import uuid
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
@@ -70,6 +70,10 @@ log = get_logger("app.composition")
 #: The retry a provider call made inside a request gets: one attempt, so a dead provider
 #: cannot hold the request through a backed-off retry loop (D1).
 ONE_ATTEMPT: Final[RetryPolicy] = RetryPolicy(max_attempts=1)
+
+#: The longest a circuit opened by requests stays so, seconds. A pipeline waits out the configured time and loses
+#: nothing; a page said « not answering » for as long after the provider was back.
+REQUEST_COOLDOWN_S: Final[float] = 60.0
 
 #: The checkout's ``.env.example``, which names the secrets Réglages offers.
 _ENV_EXAMPLE: Final = Path(__file__).resolve().parents[2] / ".env.example"
@@ -480,7 +484,8 @@ def build_provider_registry(
         settings: The env-var settings (the provider API keys).
         event_bus: The process's bus, for the clients' transport events.
         retry: Optional ``RetryPolicy`` override for TMDB and TVDB; ``None`` keeps each
-            provider's own, :data:`ONE_ATTEMPT` serves a request.
+            provider's own, :data:`ONE_ATTEMPT` serves a request, and holds an open circuit
+            :data:`REQUEST_COOLDOWN_S` at most.
         providers_config: The providers section to build from instead of
             ``config.providers``.
 
@@ -497,10 +502,13 @@ def build_provider_registry(
         ProviderRegistry,
     )
 
+    policy = _circuit_policy(config)
+    if retry is ONE_ATTEMPT:
+        policy = replace(policy, cooldown_seconds=min(policy.cooldown_seconds, REQUEST_COOLDOWN_S))
     return ProviderRegistry(
         settings=settings,
         event_bus=event_bus,
-        cb_policy=_circuit_policy(config),
+        cb_policy=policy,
         providers_config=config.providers if providers_config is None else providers_config,
         language=config.scraper.language,
         retry=retry,
@@ -1400,6 +1408,17 @@ class _AppTunnels:
             The tunnel, or ``None``.
         """
         return self._app_store.tunnels.by_hash(info_hash)
+
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Return the tunnel of each torrent of a list.
+
+        Args:
+            hashes: The torrents' hashes.
+
+        Returns:
+            Hash → its tunnel; a torrent with none is absent.
+        """
+        return self._app_store.tunnels.by_hashes(hashes)
 
     def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
         """Return the records in place that carry a tunnel.

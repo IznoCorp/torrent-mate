@@ -1298,7 +1298,8 @@ class EngineKernels:
             exhausted: The providers' chains that ran out during it.
 
         Raises:
-            RungBlocked: Every provider of a chain was unreachable, or answered an error of its own.
+            RungBlocked: A chain's providers were unreachable or answered an error of their own, those that did
+                answer holding nothing.
             RungRefused: It failed otherwise.
             RungOwned: The film is too short, and a person asked for another release: its files are set aside.
         """
@@ -1316,13 +1317,10 @@ class EngineKernels:
                 event_bus=self.event_bus,
                 registry=self.registry,
             )
-        unanswered = next(
-            (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
-            None,
-        )
+        unanswered = next((event for event in exhausted if _waited_for(event) is not None), None)
         errors = 0 if unanswered is None else _errors_in_a_row(tunnel, unanswered)
         if unanswered is not None and errors <= _MAX_ERRORS_IN_A_ROW:
-            waited: BlockDetails = {"provider": str(unanswered.attempted[0].provider)}
+            waited: BlockDetails = {"provider": _waited_for(unanswered)}
             if errors:
                 waited[_ERROR_ANSWERS] = errors
             raise RungBlocked(BlockReason.PROVIDER_UNREACHABLE, waited, f"scrape failed: {result.error}")
@@ -2646,6 +2644,22 @@ def _unanswered(outcome: AttemptOutcome) -> bool:
     if outcome.reason == "circuit_open" or _answered_an_error(outcome):
         return True
     return outcome.reason == "network" and outcome.detail in _no_response_names()
+
+
+def _waited_for(event: ProviderExhaustedEvent) -> str | None:
+    """Name the provider a journey waits for when a chain ran out because it did not answer.
+
+    One that answered holding nothing settles nothing while another is silent: the medium may be there.
+
+    Args:
+        event: The chain that ran out.
+
+    Returns:
+        The first that did not answer; ``None`` when none did not, or when one failed otherwise.
+    """
+    silent = [one for one in event.attempted if _unanswered(one)]
+    empty = [one for one in event.attempted if one.reason == "empty_result"]
+    return str(silent[0].provider) if silent and len(silent) + len(empty) == len(event.attempted) else None
 
 
 def _answered_an_error(outcome: AttemptOutcome) -> bool:

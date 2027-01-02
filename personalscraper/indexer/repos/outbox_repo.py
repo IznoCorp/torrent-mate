@@ -16,6 +16,7 @@ Public API (plan §5.1):
 - ``insert_pending_op_row(conn, disk_id, op, payload_json) -> int`` — insert a pending_op row.
 - ``fetch_for_disk(conn, disk_id) -> list[PendingOpRow]`` — fetch pending_op rows for a disk.
 - ``mark_replayed(conn, row_id) -> None`` — mark a pending_op row as replayed.
+- ``purge_applied(conn, ttl_days=30) -> int`` — purge old applied index_outbox rows.
 - ``purge_expired(conn, ttl_days=30) -> int`` — purge old pending_op rows.
 """
 
@@ -309,6 +310,26 @@ def mark_replayed(conn: sqlite3.Connection, row_id: int) -> None:
         (now, row_id),
     )
     log.info("indexer.pending_op.replayed", row_id=row_id, replayed_at=now)
+
+
+def purge_applied(conn: sqlite3.Connection, ttl_days: int = 30) -> int:
+    """Delete the ``index_outbox`` rows applied more than *ttl_days* days ago.
+
+    A row still to apply, a failed one and a deferred one stay: each is still owed. The newest row stays too, so
+    that its number is never given again.
+
+    Args:
+        conn: Open SQLite connection.
+        ttl_days: Age threshold in days, the hand command's (``library-gc``).
+
+    Returns:
+        Number of rows deleted.
+    """
+    return conn.execute(
+        "DELETE FROM index_outbox WHERE status = 'done' AND processed_at < ?"
+        " AND id < (SELECT MAX(id) FROM index_outbox)",
+        (int(time.time()) - ttl_days * 86400,),
+    ).rowcount
 
 
 def purge_expired(conn: sqlite3.Connection, ttl_days: int = 30) -> int:

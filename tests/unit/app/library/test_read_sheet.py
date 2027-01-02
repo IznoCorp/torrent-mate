@@ -580,6 +580,33 @@ def test_a_show_read_at_tvdb_answers_without_trailer_and_rating_when_tmdb_fails(
     assert world.tmdb.calls == [("tv", "113985")]
 
 
+def test_a_sheet_tmdb_did_not_complete_is_whole_as_soon_as_tmdb_is_back(world: World) -> None:
+    """Kept five minutes, the sheet said no trailer and no rating though TMDB answered again."""
+    show = world.index.item("Outer Range", kind="show", tvdb="391101", tmdb="113985")
+    world.index.episodes(show, 1, [1])
+    world.tvdb.shows["391101"] = _show_details()
+    world.tmdb.shows["113985"] = _tmdb_show_details()
+    world.tmdb.down = True
+    world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+    world.tmdb.down = False
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    assert (sheet.trailer_key, sheet.rating) == ("4G1gEQsc0Cc", 7.2)
+
+
+def test_a_sheet_whose_tmdb_id_tmdb_does_not_know_is_kept(world: World) -> None:
+    """TMDB answered that it knows none: asked again at each read, it would say the same."""
+    show = world.index.item("Outer Range", kind="show", tvdb="391101", tmdb="113985")
+    world.index.episodes(show, 1, [1])
+    world.tvdb.shows["391101"] = _show_details()
+
+    for _ in range(2):
+        world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    assert world.tmdb.calls == [("tv", "113985")]
+
+
 def test_a_show_read_at_tvdb_without_a_tmdb_id_asks_tmdb_nothing(world: World) -> None:
     """No TMDB id known: the sheet is TVDB's alone, as before."""
     details = _show_details()

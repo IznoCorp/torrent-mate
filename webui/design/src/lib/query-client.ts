@@ -736,6 +736,13 @@ async function failureOf(answer: Response, request: string): Promise<RequestFail
 }
 
 /**
+ * How long a request may stay unanswered: longer than the server waits for any service it asks.
+ *
+ * A NETWORK THAT SWALLOWS REQUESTS answers nothing and refuses nothing: the browser alone gives up, minutes later.
+ */
+export const ANSWER_DEADLINE_MS = 60_000;
+
+/**
  * Reads one address the contract declares, and throws its named failure.
  *
  * THE PATH IS TYPED AGAINST THE CONTRACT, so an address the contract does not
@@ -757,7 +764,7 @@ export async function read<Result>(
 ): Promise<Result> {
   if (nobodyReads) throw NOBODY;
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
-  const answer = await (init === undefined ? globalThis.fetch(address) : globalThis.fetch(address, init));
+  const answer = await globalThis.fetch(address, { signal: AbortSignal.timeout(ANSWER_DEADLINE_MS), ...init });
   noticeSession(answer);
   // NOR DOES THE PAGE BEING LEFT DRAW IT: what it read stays until the gate covers it.
   if (answer.status === NO_SESSION && sessionClosing()) throw new CancelledError({ silent: true });
@@ -1011,6 +1018,9 @@ async function dispatch<Result>(
 ): Promise<Result | undefined> {
   const answer = await globalThis.fetch(path, {
     method,
+    // PAST THE DEADLINE IT IS KEPT, and leaves again under the same key: applied or not, it is applied once. ONE THAT
+    // IS NEVER KEPT waits for its answer: a deletion may last, and giving up on it would say nothing true.
+    ...(holdingOf(method, path, body) === "never" ? {} : { signal: AbortSignal.timeout(ANSWER_DEADLINE_MS) }),
     ...(leaving ? { keepalive: true } : {}),
     // A body is sent as a JSON STRING and nothing else: the mock layer refuses
     // a form, a blob or a stream by name rather than answering 200 over a

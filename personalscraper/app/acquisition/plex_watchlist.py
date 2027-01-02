@@ -5,24 +5,28 @@ kept a token is read with its own, and holds its own list alone.
 
 A reading that succeeds replaces the account's list whole, so a title taken off the watchlist leaves.
 One plex.tv did not answer keeps the last list; one whose token plex.tv refuses, an account cut off
-and a token forgotten lose it: an account is shown nothing its Plex access no longer gives.
+and a token forgotten lose it: an account is shown nothing its Plex access no longer gives. A refused token is
+told to its account, in the application (:data:`PLEX_REFUSED_CODE`): signing in again by Plex repairs it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SuggestionRow
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.acquire.suggestions_refresh import CardReader, SheetTitleReader, complete_cards
 from personalscraper.api.plex_account import PlexAccountUnreachable, PlexTokenRefused, PlexWatchlistTitle
+from personalscraper.app.accounts.events import OwnAccountMoved
+from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from personalscraper.app.accounts.model import PlexLink
     from personalscraper.app.accounts.token_vault import TokenVault
     from personalscraper.app.store.store import AppStore
     from personalscraper.core.event_bus import EventBus
@@ -30,6 +34,9 @@ if TYPE_CHECKING:
 __all__ = ["WatchlistClient", "refresh_watchlists"]
 
 log = get_logger("app.acquisition.plex_watchlist")
+
+#: What the notice of a refused token tells (the contract's ``NoticeCode``); no parameter.
+PLEX_REFUSED_CODE: Final = "account.plex.refused"
 
 #: The ids a title is named by, the one its card is addressed by first.
 _PROVIDERS = ("tmdb", "tvdb", "imdb")
@@ -134,6 +141,23 @@ def _keep(store: AppStore, account_id: str, rows: Sequence[SuggestionRow], bus: 
     bus.emit(SuggestionsChanged(account_ids=(account_id,)))
 
 
+def _tell_refused(store: AppStore, link: PlexLink, bus: EventBus, *, now: int) -> None:
+    """Tell an account that plex.tv refuses its token, once for a token.
+
+    Args:
+        store: The ``app`` store.
+        link: Its Plex link, holding the token.
+        bus: Where the notice is said, so that an open « Avis » shows it at once.
+        now: The reading's unix time.
+    """
+    since = link.token_stored_at or 0.0
+    notices = store.notices.notices_of(link.account_id, limit=NOTICE_CAP_PER_ACCOUNT)
+    if any(one.code == PLEX_REFUSED_CODE and one.created_at >= since for one in notices):
+        return
+    store.notices.insert_notice(link.account_id, PLEX_REFUSED_CODE, {}, now=now)
+    bus.emit(OwnAccountMoved(account_ids=(link.account_id,)))
+
+
 def refresh_watchlists(
     store: AppStore,
     vault: TokenVault,
@@ -177,6 +201,7 @@ def refresh_watchlists(
             log.warning("plex_watchlist.token_refused", account_id=link.account_id)
             counts["refused"] += 1
             _keep(store, link.account_id, [], bus)
+            _tell_refused(store, link, bus, now=now)
             continue
         except PlexAccountUnreachable:
             counts["unreachable"] += 1  # the client logged it; the last list stands for the next run

@@ -103,6 +103,21 @@ def check_ttl(
     return (current - cached_at).total_seconds() < ttl_seconds
 
 
+def _is_over(entry: dict[str, Any]) -> bool:
+    """Say whether an entry's lifetime ended.
+
+    Args:
+        entry: The entry as the file holds it.
+
+    Returns:
+        Whether it did; ``False`` for one that cannot be read, which its own reading reports.
+    """
+    try:
+        return not check_ttl(datetime.fromisoformat(str(entry["cached_at"])), int(entry["ttl_seconds"]))
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Shared persistence primitives
 #
@@ -308,7 +323,7 @@ class JsonTTLCache:
         return entry.get("value")
 
     def set(self, key: str, value: Any, ttl_seconds: int) -> None:
-        """Write or overwrite a cache entry atomically.
+        """Write or overwrite a cache entry atomically, and take away those whose time is over.
 
         Acquires an exclusive advisory lock on the sibling ``.lock`` file for
         the duration of the read-modify-write cycle so concurrent processes do
@@ -319,16 +334,17 @@ class JsonTTLCache:
             value: JSON-serialisable value to store.
             ttl_seconds: Entry lifetime in seconds from now.
         """
-        self._locked_update(
-            lambda data: data.__setitem__(
-                key,
-                {
-                    "value": value,
-                    "cached_at": datetime.now(UTC).isoformat(),
-                    "ttl_seconds": ttl_seconds,
-                },
-            )
-        )
+
+        def _write(data: dict[str, Any]) -> None:
+            for one in [name for name, entry in data.items() if _is_over(entry)]:
+                del data[one]
+            data[key] = {
+                "value": value,
+                "cached_at": datetime.now(UTC).isoformat(),
+                "ttl_seconds": ttl_seconds,
+            }
+
+        self._locked_update(_write)
 
     def invalidate(self, key: str) -> None:
         """Remove a single entry from the cache.

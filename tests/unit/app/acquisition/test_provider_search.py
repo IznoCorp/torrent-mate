@@ -59,6 +59,9 @@ class _Tmdb:
     def search_tv(self, query: str, year: object = None, **_kw: object) -> list[SearchResult]:
         return self.shows
 
+    def search_multi(self, query: str) -> list[SearchResult]:
+        return []
+
 
 class _Tvdb:
     """A fake TVDB client that finds nothing."""
