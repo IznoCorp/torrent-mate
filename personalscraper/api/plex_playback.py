@@ -643,11 +643,7 @@ def _session(entry: dict[str, Any]) -> PlexSession | None:
     height = _number(_part(entry, "TranscodeSession"), "height")
     parts = _entries(sent, "Part")
     streams = _entries(parts[0], "Stream") if parts else []
-    shown = {
-        _number(one, "streamType"): _number(one, "id")
-        for one in streams
-        if one.get("selected") in (True, 1, "1")
-    }
+    shown = {_number(one, "streamType"): _number(one, "id") for one in streams if one.get("selected") in (True, 1, "1")}
     return PlexSession(
         session_key=session_key,
         rating_key=rating_key,

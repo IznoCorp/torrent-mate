@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace as _replace
 from typing import Final, Literal
 
-from personalscraper.api.plex_playback import PlexPlayback, PlexPlayer
+from personalscraper.api.plex_playback import PlexPlayback, PlexPlayer, PlexSession
 from personalscraper.api.plex_remote import PlexQueue, PlexRemote, PlexTimeline, Sent
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import authorise, requires
@@ -459,19 +459,7 @@ class RemoteService:
         first, second = sorted((device_id, source_id))
         with self._lock(first), self._lock(second):
             player = self._player(row)
-            line = None
-            if self._commanded_here(source) and source.machine_id in self._listed():
-                line = remote.timeline(source.machine_id)[1]
-            if expects is not None and (line is None or self._screen.name_of(line) != expects):
-                raise _refusal(AppConflict, RefusalCode.REMOTE_MOVED, "The device plays something else.")
-            sessions = None if self._plex is None else self._plex.sessions()
-            session = next((one for one in sessions or [] if one.player_id == source.machine_id), None)
-            if line is None and session is None:
-                if sessions is None:
-                    raise _refusal(AppUnavailable, RefusalCode.REMOTE_NO_ANSWER, "Plex did not answer.")
-                raise _refusal(AppNotFound, RefusalCode.PLAYBACK_ENDED, "This playback has ended.")
-            if line is None and session is not None and session.kind not in ("movie", "episode"):
-                raise _refusal(AppConflict, RefusalCode.REMOTE_NOT_ACCEPTED, "Only a video goes to another player.")
+            line, session = self._read_source(remote, source, expects)
             before = self._line(remote, row)
             if before is not None and replaces != self._screen.name_of(before):
                 raise _refusal(AppConflict, RefusalCode.REMOTE_MOVED, "The device already plays something.")
@@ -676,6 +664,38 @@ class RemoteService:
             ):
                 raise _refusal(AppNotFound, RefusalCode.PLAYBACK_ENDED, "This playback has ended.")
         return row
+
+    def _read_source(
+        self, remote: PlexRemote, source: DeviceRow, expects: str | None
+    ) -> tuple[PlexTimeline | None, PlexSession | None]:
+        """Read, just before the start, what the player a playback is taken from plays.
+
+        Args:
+            remote: What asks.
+            source: The player.
+            expects: The item the person was looking at on it.
+
+        Returns:
+            What it says, when it is commanded, and what the server says of it; one at least is known.
+
+        Raises:
+            AppRefusal: ``remote.moved``, ``remote.no_answer``, ``playback.ended``, ``remote.not_accepted``.
+        """
+        line = None
+        if self._commanded_here(source) and source.machine_id in self._listed():
+            line = remote.timeline(source.machine_id)[1]
+        if expects is not None and (line is None or self._screen.name_of(line) != expects):
+            raise _refusal(AppConflict, RefusalCode.REMOTE_MOVED, "The device plays something else.")
+        sessions = None if self._plex is None else self._plex.sessions()
+        session = next((one for one in sessions or [] if one.player_id == source.machine_id), None)
+        if line is None:
+            if sessions is None:
+                raise _refusal(AppUnavailable, RefusalCode.REMOTE_NO_ANSWER, "Plex did not answer.")
+            if session is None:
+                raise _refusal(AppNotFound, RefusalCode.PLAYBACK_ENDED, "This playback has ended.")
+            if session.kind not in ("movie", "episode"):
+                raise _refusal(AppConflict, RefusalCode.REMOTE_NOT_ACCEPTED, "Only a video goes to another player.")
+        return line, session
 
     def _same_tracks(
         self, remote: PlexRemote, row: DeviceRow, line: PlexTimeline, audio_id: int | None, subtitle_id: int | None

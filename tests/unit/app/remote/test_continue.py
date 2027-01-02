@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -147,9 +148,7 @@ def test_a_new_one_that_refuses_leaves_the_old_one_alone(server: FakePlex, store
     assert server.asked(_TERMINATE) == []
 
 
-def test_an_old_one_the_server_will_not_stop_is_said_to_play_too(
-    server: FakePlex, store: AppStore, home: Home
-) -> None:
+def test_an_old_one_the_server_will_not_stop_is_said_to_play_too(server: FakePlex, store: AppStore, home: Home) -> None:
     """Refused by the server: both play."""
     home.terminate = 401
     service, source, target = _service(server, store)
@@ -164,7 +163,8 @@ def test_a_phone_s_playback_goes_to_a_television_from_what_the_server_says(
     """A phone is never commanded: its place and its tracks are the server's, and nothing is sent to it."""
     service, source, target = _service(server, store)
     with store.immediate():
-        store.playback._conn.execute("UPDATE plex_device SET platform='iOS', product='Plex for iOS' WHERE id=?", (source,))
+        phone = "UPDATE plex_device SET platform='iOS', product='Plex for iOS' WHERE id=?"
+        store.playback._conn.execute(phone, (source,))
 
     assert _continue(service, source, target, play_id="play-1") == "moved"
 
@@ -179,8 +179,9 @@ def test_both_rights_are_needed_and_a_reader_without_view_moves_only_what_the_re
     """Command and stop; without ``playback.view`` the television's own playback alone."""
     service, source, target = _service(server, store)
     for rights in ((Right.PLAYBACK_COMMAND,), (Right.PLAYBACK_STOP,)):
-        act = lambda: service.continue_on(_actor(*rights), target, source, message="m")  # noqa: B023
-        assert _refused(act) is RefusalCode.RIGHT_MISSING
+        actor = _actor(*rights)
+        refused = _refused(partial(service.continue_on, actor, target, source, message="m"))
+        assert refused is RefusalCode.RIGHT_MISSING
     assert home.log == []
 
     blind = _actor(Right.PLAYBACK_COMMAND, Right.PLAYBACK_STOP)
