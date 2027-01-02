@@ -11,6 +11,9 @@ DROP INDEX idx_pipeline_run_open_command;
 
 CREATE INDEX idx_pipeline_run_running ON pipeline_run (started_at) WHERE outcome = 'running';
 
+-- The journeys of a torrent, the closed ones included: the unique index above them holds the open ones alone.
+CREATE INDEX tunnel_torrent ON tunnel (info_hash);
+
 PRAGMA user_version = 59;
 
 COMMIT;
