@@ -99,6 +99,30 @@ describe("the worker's push listener", () => {
     ]);
   });
 
+  // A CLOSED PHONE SHOWS FOUR LINES OF A BODY, and cuts the rest: what came of the dead download was the part cut.
+  it.each(["fr", "en"])("says what came of a dead download before the phone cuts the text, in %s", async (language) => {
+    const long = (name: string) => `${name}.2003.EXTENDED.MULTi.VFF.2160p.UHD.BluRay.REMUX.HDR.DV.HEVC-GROUP`;
+    const params = JSON.stringify({ title: "An Invented Film: The Return", stopped: long("An.Invented.Film"), release: long("Invented.Film") });
+    const worker = bootWorker(pushCatalogues({ fr: french, en: catalogue }));
+    await worker.push({ data: { code: "acquisition.arrived.replaced", params, language } });
+    await worker.push({ data: { code: "acquisition.arrived.stopped", params, language } });
+    const [replaced, stopped] = worker.shown.map((one) => String(one.options.body));
+    expect(replaced.slice(0, 140)).toContain("Invented.Film.2003");
+    expect(replaced).not.toContain(long("An.Invented.Film"));
+    expect(stopped.length).toBeLessThan(140);
+  });
+
+  it("says that a disk lacks room for what waits, never a threshold it is not under", async () => {
+    const worker = bootWorker(pushCatalogues({ fr: french, en: catalogue }));
+    for (const language of ["fr", "en"]) {
+      await worker.push({ data: { code: "system.disk_full.followed", params: JSON.stringify({ disk: "Disk 2", item: "A Show S01E01, A Show S01E02" }), language } });
+    }
+    expect(worker.shown.map((one) => one.options.body)).toEqual([
+      "Disk 2 n'a pas assez de place libre pour A Show S01E01, A Show S01E02.", // french-ok: the rendered sentence
+      "Disk 2 has not enough free space for A Show S01E01, A Show S01E02.",
+    ]);
+  });
+
   it("sets no `renotify` on an untagged push — the browser throws on `renotify` without a tag", async () => {
     const worker = bootWorker();
     await worker.push({ data: { code: "system.supervisor_down", params: "{}", link: "/system" } });

@@ -6868,11 +6868,11 @@
         },
         "replaced": {
           "title": "Download replaced",
-          "body": "{{title}}: the download had stopped moving. Stopped: {{stopped}}. Taken instead: {{release}}."
+          "body": "{{title}}: the download had stopped moving. Taken instead: {{release}}."
         },
         "stopped": {
           "title": "Download stopped",
-          "body": "{{title}}: the download had stopped moving and was removed ({{stopped}}). Another release is being looked for."
+          "body": "{{title}}: the download had stopped moving and was removed. Another version is being looked for."
         },
         "better_quality": {
           "title": "Better version filed",
@@ -6965,12 +6965,12 @@
         "title": "Disk almost full",
         "body": "{{disk}} is below its free-space threshold.",
         "followed": {
-          "title": "Disk almost full",
-          "body": "{{disk}} is below its free-space threshold: {{item}} is waiting for room."
+          "title": "Not enough room",
+          "body": "{{disk}} has not enough free space for {{item}}."
         },
         "unreadable": {
           "title": "Free space unreadable",
-          "body": "The free space of {{disk}} could not be read: {{item}} is waiting."
+          "body": "The free space of {{disk}} could not be read. Waiting: {{item}}."
         }
       },
       "service_down": {
@@ -7001,8 +7001,8 @@
           "body": "A trailer, titles or images have not come, or Plex has not shown them, for more than a day. See Maintenance."
         },
         "plex_gone": {
-          "title": "Plex still shows deleted media",
-          "body": "Told for more than a day, it still shows them. See Maintenance."
+          "title": "Deleted media still in Plex",
+          "body": "Plex still shows deleted media, told for more than a day. See Maintenance."
         }
       },
       "supervisor_down": {
@@ -7104,8 +7104,8 @@
       },
       "disk_full": {
         "line": "Disk almost full: {{disk}} was below its free-space threshold.",
-        "followed": "Disk almost full: {{disk}} was below its free-space threshold, {{item}} was waiting for room.",
-        "unreadable": "Free space unreadable: that of {{disk}} could not be read, {{item}} was waiting."
+        "followed": "Not enough room: {{disk}} had not enough free space for {{item}}.",
+        "unreadable": "Free space unreadable: that of {{disk}} could not be read. Waiting then: {{item}}."
       },
       "service_down": {
         "line": "Service unreachable: {{service}} was no longer answering.",

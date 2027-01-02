@@ -6,11 +6,13 @@ import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from personalscraper.acquire.detect import DetectAction, DetectOutcome
 from personalscraper.acquire.events import (
     CrossSeedDraftChanged,
     CrossSeedRejected,
@@ -34,6 +36,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.i18n import Language
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.pipeline_events import StepErrored
@@ -710,7 +713,13 @@ def test_a_sibling_breaker_held_back_does_not_push_the_six_hours_further(
 ) -> None:
     """The repeat is counted from the push itself: a second breaker tripping later holds it back no longer."""
     now = [1_800_000_000.0]
-    monkeypatch.setattr("personalscraper.core.json_ttl_cache.time.time", lambda: now[0])
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+            return datetime.fromtimestamp(now[0], tz)
+
+    monkeypatch.setattr("personalscraper.core.json_ttl_cache.datetime", _Clock)
     memory = PushMemory(tmp_path / "pushed.json")
 
     def tripped(breaker: str) -> None:
@@ -1126,3 +1135,40 @@ def test_a_job_failing_for_an_outage_is_told_to_who_switched_the_outage_off(
         (operator, "system.service_down"),
         (steward, "system.run_failed.client_down"),
     ]
+
+
+@pytest.mark.parametrize("code", ["system.service_down.media_owed", "system.service_down.plex_gone"])
+def test_what_maintenance_lists_opens_maintenance(store: AppStore, push: _Push, operator: str, code: str) -> None:
+    """« Voir Maintenance » opened Système, where nothing of it is."""
+    _keeping_relay(store, push, _Notices()).push_health_finding(code, {})
+
+    assert [(m.code, m.link) for _, m in push.sent] == [(code, "/maintenance")]
+
+
+@pytest.mark.parametrize(
+    ("rights", "link"),
+    [
+        ({Right.ACQUISITION_FOLLOW, Right.LIBRARY_READ}, "/media/tvdb/77?kind=show"),
+        ({Right.ACQUISITION_FOLLOW}, "/"),
+    ],
+)
+def test_a_tap_opens_a_page_its_reader_may_read(store: AppStore, push: _Push, rights: set[Right], link: str) -> None:
+    """An account that follows and does not read the library was sent to a sheet the application refuses it."""
+    store.roles.insert_role(
+        Role(id=RoleId("role-follower"), name="follower", kind=RoleKind.ORDINARY, rights=frozenset(rights)), now=1.0
+    )
+    store.accounts.insert_account(_account("account-follower", "role-follower", Language.EN))
+    relay = PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        defer=lambda send: send(),
+        asked_by=lambda ref, kind: {"account-follower"},
+    )
+
+    ended = DetectAction(
+        "show", "A Show", None, None, None, None, DetectOutcome.SHOW_ENDED, media_ref=MediaRef(tvdb_id=77)
+    )
+    relay.push_follows_ended("run-1", [ended])
+
+    assert [m.link for account, m in push.sent if account == "account-follower"] == [link]

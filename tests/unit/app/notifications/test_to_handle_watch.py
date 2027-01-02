@@ -94,7 +94,7 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
     """
     app_store = AppStore(tmp_path / "app.db")
     roles = {
-        "member": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_PILOT_OWN}),
+        "member": frozenset({Right.ACQUISITION_REQUEST, Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_PILOT_OWN}),
         "keeper": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS, Right.ACQUISITION_PILOT_ANY}),
         "reader": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS, Right.ACQUISITION_PILOT_OWN}),
         "decider": frozenset({Right.ACQUISITION_TODO_VIEW, Right.ACQUISITION_SEE_OTHERS, Right.PIPELINE_CONTROL}),

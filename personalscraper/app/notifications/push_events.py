@@ -212,6 +212,16 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+#: Where what Maintenance lists lands: what the filed media miss, and what Plex still shows.
+_MAINTENANCE_LINK: Final = "/maintenance"
+_LISTED_BY_MAINTENANCE: Final = ("system.service_down.media_owed", "system.service_down.plex_gone")
+#: The rights any one of which opens a page a type's own right does not.
+_PAGE_RIGHTS: Final[Mapping[str, tuple[Right, ...]]] = {
+    "media": (Right.LIBRARY_READ,),
+    "acquisition": (Right.ACQUISITION_REQUEST, Right.ACQUISITION_SEE_OTHERS),
+}
+#: Where a tap leads whose page its reader may not open: the application's own first page.
+_FIRST_PAGE: Final = "/"
 
 #: Where the follows lie, for an account that cannot open a run.
 _FOLLOWS_LINK: Final = "/acquisition?tab=follows"
@@ -1261,7 +1271,7 @@ class PushRelay:
             _SERVICE_DOWN,
             code,
             lambda: params,
-            _SYSTEM_LINK,
+            _MAINTENANCE_LINK if code in _LISTED_BY_MAINTENANCE else _SYSTEM_LINK,
             object_key=None if service is None else str(service),
             settled=settled,
         )
@@ -1320,7 +1330,7 @@ class PushRelay:
             code: The push code.
             params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
                 title or a disk nothing named: each recipient gets the neutral label in its language.
-            link: The page the tap opens.
+            link: The page the tap opens; an account whose rights do not open it is led to its first page.
             object_key: What the push is about, which the device's tag carries beside the code, so a repeat
                 about the same object replaces the push on screen and another object's does not; ``None``
                 for a code with one object only.
@@ -1346,6 +1356,7 @@ class PushRelay:
                 log.info("push_relay.no_recipient", code=code)
                 return
             params = params_of()
+            opens = self._openers_of(link)
             if keep or notification_type.startswith(_KEPT_PREFIX):
                 self._keep(code, params, recipients)
 
@@ -1363,7 +1374,7 @@ class PushRelay:
                         message = PushMessage(
                             code=code,
                             params=worded,
-                            link=link,
+                            link=link if opens is None or account_id in opens else _FIRST_PAGE,
                             # A repeat about the same object replaces the one on screen (the worker re-rings it).
                             tag=tag_of(code, object_key),
                             urgency=urgency_of(code),
@@ -1387,6 +1398,20 @@ class PushRelay:
             log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
             if settled is not None:
                 settled(False)
+
+    def _openers_of(self, link: str) -> Collection[str] | None:
+        """The accounts whose rights open a link's page.
+
+        Args:
+            link: The link.
+
+        Returns:
+            Their ids; ``None`` for a page the type's own right opens.
+        """
+        rights = _PAGE_RIGHTS.get(re.split(r"[/?]", link, maxsplit=2)[1])
+        if rights is None:
+            return None
+        return {account.id for right in rights for account in self._accounts.holding(right)}
 
     def _keep(
         self,
