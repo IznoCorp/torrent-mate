@@ -46,40 +46,36 @@ const MAINTENANCE = "maintenance";
 /** The command a veille runs, as the history records it. */
 const DETECTION_COMMAND = "follow-detect";
 
+/** When a run started, and when it ended once it has. */
+type Dated = Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt">>;
+
 /**
- * When a passage ran, as the row says it.
+ * When a passage ran, as its page says it: its end, or its start while it runs.
  *
- * COMPOSED FROM THE INSTANT, never printed raw. An ISO timestamp is a machine's
- * way of writing a date, and this interface's reader is not a machine.
- *
- * ONE MEDIUM'S PASSAGE IS DATED BY ITS FILING (row 414 D22). Eight seasons of a
- * show opened in the same minute all read that minute; what tells them apart is
- * when each was filed, and the history lists them in that order.
- *
- * AN HOUR SAYS WHAT IT IS: « début » for the start, « fin » for the filing. One run read
- * « 02 h 17 » in the list and « 02 h 18 » in its header, two instants taken for one.
+ * AN HOUR SAYS WHAT IT IS: « début » or « fin ». One run read « 2 h 17 » in the list and « 2 h 18 » in its header, two
+ * instants taken for one.
  *
  * @param run The run.
  * @returns The moment, in the page's one date style, led by its meaning.
  */
-export function whenItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
-  const filed = Boolean(run.subject && run.endedAt);
-  return i18next.t(filed ? "screens.system.runEnd" : "screens.system.runStart", { when: momentItRan(run) });
+export function whenItRan(run: Dated): string {
+  return i18next.t(run.endedAt ? "screens.system.runEnd" : "screens.system.runStart", { when: momentItRan(run) });
 }
 
 /**
- * The instant a passage is dated by, in the one date style of the page.
+ * The instant a passage is dated by: its end, or its start while it runs.
  *
- * ONE DATE STYLE ON SYSTÈME (preprod reading of 2026-12-26): the history read « 26/12 05 h 55 » beside the
- * services' « depuis le 23 décembre à 21 h 02 » and the schedulers' « le 25 décembre à 06 h 30 ». Every moment
- * of the page is said by the clock's one wording: the hour alone today, the day and the hour before.
+ * ONE KIND OF HOUR (dev replay, 2027-01-02): the list mixed « début » and « fin ». Eight seasons of a show opened in the
+ * same minute are told apart by their filing alone (row 414 D22), so the end is what every row says.
+ *
+ * ONE DATE STYLE ON SYSTÈME (preprod reading of 2026-12-26): every moment of the page is said by the clock's one
+ * wording, the hour alone today, the day and the hour before.
  *
  * @param run The run.
  * @returns The moment, with no word of what it is.
  */
-export function momentItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
-  const filed = Boolean(run.subject && run.endedAt);
-  return momentOf(Date.parse(filed && run.endedAt ? run.endedAt : run.startedAt) / 1000);
+export function momentItRan(run: Dated): string {
+  return momentOf(Date.parse(run.endedAt ?? run.startedAt) / 1000);
 }
 
 /**
@@ -235,13 +231,15 @@ function whoRan(run: Parameters<typeof whatRan>[0], say: Parameters<typeof whatR
     return season === null ? run.subject : `${run.subject} · ${season}`;
   }
   if (run.kind === MAINTENANCE && run.command) {
-    return say("screens.system.runCommand", { command: commandName(run.command) });
+    return commandName(run.command);
   }
   return say(`screens.system.trigger.${run.trigger}`, { defaultValue: run.trigger });
 }
 
 /**
- * A passage's row name: when it ran, and what it was.
+ * A passage's row name: when it ended, and what it was.
+ *
+ * ONE THAT RUNS HAS NO END TO SAY: its second line counts since when it does.
  *
  * @param run The run.
  * @param say The translator.
@@ -250,7 +248,7 @@ function whoRan(run: Parameters<typeof whatRan>[0], say: Parameters<typeof whatR
 export function runLabel(run: Pick<RunSummary, "startedAt" | "subject" | "kind" | "command" | "trigger">
                            & Partial<Pick<RunSummary, "endedAt" | "season" | "dryRun">>,
                          say: (key: string, options?: Record<string, string>) => string): string {
-  return unbroken(`${whenItRan(run)} · ${whatRan(run, say)}`);
+  return unbroken([run.endedAt ? whenItRan(run) : null, whatRan(run, say)].filter(Boolean).join(" · "));
 }
 
 /**

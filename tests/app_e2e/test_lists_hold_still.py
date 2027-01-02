@@ -285,6 +285,56 @@ def test_the_word_of_a_swipe_is_read_while_the_card_leaves(
     assert card.evaluate(OPACITY) == 1
 
 
+#: The least opacity each card of the pile is painted with while one leaves and those under it come up.
+PILE = """() => {
+  const cards = [1, 2].map((depth) => document.querySelector(`[data-part="deck/card"][data-depth="${depth}"]`));
+  window.pile = cards.map((card) => Number(getComputedStyle(card).opacity));
+  const end = performance.now() + 900;
+  const read = () => {
+    window.pile = cards.map((card, at) => Math.min(window.pile[at], Number(getComputedStyle(card).opacity)));
+    if (performance.now() < end) requestAnimationFrame(read);
+  };
+  read();
+}"""
+#: The page's own ground, as the browser computes it.
+GROUND = """() => {
+  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { className: 'bg-background' }));
+  const ground = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return ground;
+}"""
+#: The colour that shades a card under the pile, and how much of it.
+SHADE = (
+    "(card) => { const over = getComputedStyle(card, '::after'); return [over.backgroundColor, Number(over.opacity)]; }"
+)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_no_card_of_the_pile_is_seen_through(app_server: AppServer, signed_in_page: Page, theme: str) -> None:
+    """The two under the top one stay opaque, at rest and while they come up; a shade of the page says their depth."""
+    page = signed_in_page
+    _serve(page)
+    page.emulate_media(color_scheme="dark" if theme == "dark" else "light")
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    page.wait_for_timeout(600)
+    at = [page.locator(f'[data-part="deck/card"][data-depth="{depth}"]') for depth in range(3)]
+    assert [card.evaluate(OPACITY) for card in at] == [1, 1, 1]
+    shades = [card.evaluate(SHADE) for card in at]
+    assert {colour for colour, _ in shades} == {page.evaluate(GROUND)}
+    assert 0 == shades[0][1] < shades[1][1] < shades[2][1] < 1
+    room = at[0].bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    page.evaluate(PILE)
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.mouse.move(middle - 150, height, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(950)
+    assert page.evaluate("window.pile") == [1, 1]
+
+
 @pytest.mark.parametrize("thrown", [0, 1], ids=["as it opens", "once a card was passed"])
 def test_a_card_in_hand_stays_there_when_the_server_answers(
     app_server: AppServer, signed_in_page: Page, thrown: int

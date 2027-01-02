@@ -29,6 +29,7 @@ import {
   subscribeToCondition,
   type RelayCondition,
 } from "../lib/relay-condition";
+import { timeOfDay } from "../lib/clock";
 import { reconnectNow } from "../lib/relay";
 import { failureWords } from "../lib/refusal";
 import { restartUnderWay, subscribeToRestart } from "../lib/restart-under-way";
@@ -284,10 +285,7 @@ export function ConnectionNotice(): ReactElement | null {
   if (!owed && waiting === 0 && refused === 0 && unsent === 0) return null;
   const since = currentSince === null
     ? null
-    : new Date(currentSince).toLocaleTimeString("fr-FR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+    : timeOfDay(currentSince / 1000);
   const offer = whatToOffer(condition, owed, waiting, refused);
   const said = (key: string) => t(key);
   return (

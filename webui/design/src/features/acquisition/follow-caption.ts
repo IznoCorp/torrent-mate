@@ -73,10 +73,11 @@ export function followCaption(follow: Follow, rights: Rights, nextEpisode: strin
  *
  * @param follow The follow.
  * @param rights What the account may do, and who it is.
+ * @param named Whether the panel already names who follows it.
  * @returns The line, or undefined.
  */
-export function followedNote(follow: Follow, rights: Rights): string | undefined {
-  return joined([...followedLine(follow, rights), searchesSaid(follow)]);
+export function followedNote(follow: Follow, rights: Rights, named = false): string | undefined {
+  return joined([...followedLine(follow, rights).slice(named ? 1 : 0), searchesSaid(follow)]);
 }
 
 /**

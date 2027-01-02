@@ -149,6 +149,15 @@ def test_the_list_pages_sorts_and_filters_by_kind(db_path: Path) -> None:
     assert ([run.run_uid for run in maintenance.runs], maintenance.total) == (["b"], 1)
 
 
+def test_the_list_is_in_the_order_the_runs_ended(db_path: Path) -> None:
+    """Each line says when its run ended: a long one started first comes after those it outlasted."""
+    _row(db_path, "long", started_at=1000.0, ended_at=5000.0, kind="maintenance", command="library-scan")
+    _row(db_path, "short", started_at=2000.0, ended_at=2010.0, kind="maintenance", command="grab")
+    _row(db_path, "running", started_at=6000.0, ended_at=None, outcome="running")
+
+    assert [run.run_uid for run in RunHistory(db_path).page().runs] == ["running", "long", "short"]
+
+
 def test_a_row_says_its_counts_its_failed_step_its_blocked_media_and_its_subject(db_path: Path) -> None:
     """The first step in error, the blocked media of every step, and a tunnel's title."""
     _row(

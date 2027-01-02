@@ -22,6 +22,7 @@ import { asMediaKind, heldMedium, providerAddress, type MediaKind } from "../../
 import { membershipByRefQuery, unidentifiedMembershipQuery, refOfKey } from "../../lib/membership";
 import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
+import { timeOfDay } from "../../lib/clock";
 import { panel } from "../../lib/shell-doors";
 import { asksOf, comingBySeason, comingInAll, completenessQuery, onlyAskedInAll, seasonsQuery, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { onItsWaySaid } from "../../lib/season-standing";
@@ -40,13 +41,13 @@ import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
 import { joinAct, joinNote } from "./join-follow";
-import { followedByOthers } from "../../lib/co-followers";
+import { followedByOthers, followedWith } from "../../lib/co-followers";
 import { folderSubject, mediumAddress, mediumOfSubject } from "../../lib/medium-address";
 import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn, type Rights } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock, nextEpisodeDay, shownStatus } from "./follow-vocabulary";
+import { STATUS_TONE, askLine, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextEpisodeDay, shownStatus } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE, cardSentences, onSchedule, type CardAct } from "./card-markup";
 import { reasonInWords } from "../../lib/reasons";
@@ -358,6 +359,46 @@ function standingNotes(facts: FollowFacts, cache: PanelCache): string[] {
 }
 
 /**
+ * Whether the medium's card says what its last search met: its sentence then ends with the next search, if it has one.
+ *
+ * @param facts What is true about the medium.
+ * @returns True when it does.
+ */
+const saysItsSearch = (facts: FollowFacts): boolean =>
+  facts.drawn?.list !== "aside" && facts.failures.length === 0 && facts.drawn?.card.foundNothing === true;
+
+/**
+ * What the follow's asks say, beside what its card's sentence said.
+ *
+ * ONE ASK IS THE CARD'S OWN: its sentence holds the count, the cause and the next search. Several are counted. The next
+ * search is said here where the card's sentence has none: none is scheduled, or its card holds no date.
+ *
+ * @param facts What is true about the medium.
+ * @param follow The follow.
+ * @param fire The scheduler's next fire.
+ * @returns The sentence, or null.
+ */
+function askedNote(facts: FollowFacts, follow: FollowFacts["follow"], fire: string | null | undefined): string | null {
+  const counts = follow.askCounts;
+  if (!saysItsSearch(facts) || counts === undefined) return askSentence(follow, fire);
+  const line = counts.foundNothing + counts.allFiltered + counts.inconclusive + counts.notSearched > 1
+    ? askLine(counts, follow.searchRefusals) : null;
+  const next = fire == null || facts.drawn?.card.nextSearchAt == null ? nextSearchSentence(follow, fire) : null;
+  return [line === null ? null : `${line}.`, next].filter(Boolean).join(" ") || null;
+}
+
+/**
+ * Whether a medium's card says it is there by its follow alone: what it says of its origin is then who follows it.
+ *
+ * @param facts What is true about the medium.
+ * @returns False when somebody asked for it otherwise.
+ */
+function followedOnly(facts: FollowFacts): boolean {
+  const cards = facts.acquisitionCard === undefined ? [] : [facts.acquisitionCard];
+  return cards.flatMap((card) => [...(card.requesters ?? []), card.requester]).every((one) => (one?.via ?? "follow") === "follow");
+}
+
+/**
  * Builds a medium's follow panel, about what its address names.
  *
  * Args:
@@ -404,7 +445,8 @@ function followPanel(
   const nextSearchAt = cache.held<AcquisitionStatus>(acquisitionStatusQuery.queryKey)?.nextSearch;
   // A FILM AWAITED SAYS ITS RELEASE, paused or not, though no ask of it is counted yet.
   const awaited = follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled");
-  const asks = askSentence(follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
+  const standing = standingNotes(facts, cache);
+  const asks = askedNote(facts, follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
   const nextEpisode = nextEpisodeDay(follow);
   const setAside = setAsideSentence(follow, translate);
   const unanswered = unansweredSentence(
@@ -413,7 +455,7 @@ function followPanel(
   const refused = follow.status === "pending" && !facts.toTake ? refusalSentence(follow, translate) : null;
   const taken = facts.toTake
     ? nextSearchAt
-      ? translate("panels.follow.foundNextPassAt", { at: nextSearchClock(nextSearchAt) })
+      ? translate("panels.follow.foundNextPassAt", { at: timeOfDay(Date.parse(nextSearchAt) / 1000) })
       : translate("panels.follow.foundNoNextPass")
     : null;
   // WHAT THIS ACCOUNT IS OFFERED (§ 17): the acts its rights open, on its own
@@ -424,6 +466,8 @@ function followPanel(
   const primary = target.libraryFolder !== undefined ? [] : offeredActs([primaryAction(facts, rights)], follow, rights);
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
   const theirs = facts.isFollowed ? followedByOthers(follow, rights) : null;
+  // OTHERS FOLLOW IT, with the account or without it: a note of this panel names them.
+  const named = facts.isFollowed && (theirs !== null || followedWith(follow, rights) !== null);
   const join = theirs === null ? [] : offeredActs([joinAct(follow as Follow)], follow, rights)
     .map((act) => (act === null || primary.length > 0 ? act : { ...act, ton: "primary" as const }));
   // A LIBRARY FOLDER'S PANEL OFFERS NO ACT (auditor, 2026-12-23): each would be addressed by the title
@@ -540,13 +584,14 @@ function followPanel(
       // air date. The sheet's « Hors catalogue ou sans date » line, in the panel's words.
       !isFilm && facts.apart > 0 ? { type: "note", grows: true, text: translate("panels.follow.apart", { count: facts.apart }) } : null,
       // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, as its card says it (row 633).
-      facts.isFollowed && refused && asks?.includes(refused) !== true ? { type: "note", text: `${refused}.` } : null,
+      facts.isFollowed && refused && ![asks, ...standing].some((text) => text?.includes(refused)) ? { type: "note", text: `${refused}.` } : null,
       facts.isFollowed && asks ? { type: "note", text: asks } : null,
       // WHEN THE NEXT EPISODE AIRS, in its card's own date.
       facts.isFollowed && nextEpisode !== null ? { type: "note", text: translate("panels.follow.nextEpisode", { date: nextEpisode }) } : null,
-      facts.origin ? { type: "note", text: facts.origin } : null,
+      // WHO FOLLOWS IT IS SAID ONCE, above or below: its card's own line adds who asked for it otherwise.
+      facts.origin && !(named && followedOnly(facts)) ? { type: "note", text: facts.origin } : null,
       // WHO FOLLOWS IT SINCE WHEN, whole where its row cuts it.
-      facts.isFollowed ? noteOf(followedNote(facts.follow as Follow, rights)) : null,
+      facts.isFollowed ? noteOf(followedNote(facts.follow as Follow, rights, theirs !== null)) : null,
       // A FILM'S VARIANT draws no seasons and no episodes, not even a note
       // saying it has none (operator, 09-29): it is acquired or it is not.
       isFilm
@@ -582,8 +627,8 @@ function followPanel(
   // EACH SENTENCE ONCE: what a note above already says in the same words is not said again.
   const said = (descriptor.blocs ?? []).flatMap((one) => (one?.type === "note" && typeof one.text === "string" ? [one.text] : []));
   // AND WHY ITS FOLLOW WAITS, whole: its row cuts it after a line.
-  const reasons = facts.isFollowed ? followReasons(facts.follow as Follow, nextSearchAt, facts.toTake) : [];
-  const missing = [...new Set([...standingNotes(facts, cache), ...reasons])].filter((text) => !said.some((one) => one.includes(text)));
+  const reasons = !facts.isFollowed || saysItsSearch(facts) ? [] : followReasons(facts.follow as Follow, nextSearchAt, facts.toTake);
+  const missing = [...new Set([...standing, ...reasons])].filter((text) => !said.some((one) => one.includes(text)));
   return { ...descriptor, blocs: [...missing.map((text) => ({ type: "note" as const, text })), ...(descriptor.blocs ?? [])] };
 }
 

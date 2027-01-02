@@ -8,7 +8,7 @@
 import i18next from "i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./unit-words";
-import { dateLabel, dayOf, dayStampOf, freezeClock, momentOf, runningSince, timeOfDay, today } from "./clock";
+import { dateLabel, dayOf, dayStampOf, freezeClock, hourAndMinute, momentOf, runningSince, timeOfDay, today } from "./clock";
 
 describe("today", () => {
   it("answers the real date until the boot freezes it, then the frozen day", () => {
@@ -36,7 +36,7 @@ describe("momentOf", () => {
 
   it("says the day, then the time, before it — never a bare hour a past day shares (M4)", () => {
     // french-ok: the rendered moment the test asserts, from fr.json's words
-    expect(momentOf(WEEKS_AGO, NOW)).toBe("le 12 septembre à 02\u00a0h\u00a000");
+    expect(momentOf(WEEKS_AGO, NOW)).toBe("le 12 septembre à 2\u00a0h\u00a000");
   });
 });
 
@@ -61,7 +61,7 @@ describe("dayStampOf", () => {
     freezeClock("2026-08-10");
     // french-ok: the rendered moments the test asserts, from fr.json's words
     expect([dayStampOf(MORNING), dayStampOf(EVENING_BEFORE), dayStampOf(WEEKS_BEFORE)])
-      .toEqual(["aujourd'hui, 06\u00a0h\u00a016", "hier, 22\u00a0h\u00a051", "15 juillet, 14\u00a0h\u00a052"]); // french-ok: rendered copy
+      .toEqual(["aujourd'hui, 6\u00a0h\u00a016", "hier, 22\u00a0h\u00a051", "15 juillet, 14\u00a0h\u00a052"]); // french-ok: rendered copy
   });
 });
 
@@ -86,7 +86,7 @@ describe("dayStampOf, on the real clock", () => {
     const LATE_EVENING_BEFORE = Date.parse("2026-08-10T21:00:00Z") / 1000;
     // french-ok: the rendered moments the test asserts, from fr.json's words
     expect([thawed.dayStampOf(JUST_AFTER_MIDNIGHT), thawed.dayStampOf(LATE_EVENING_BEFORE)])
-      .toEqual(["aujourd'hui, 00\u00a0h\u00a015", "hier, 23\u00a0h\u00a000"]); // french-ok: rendered copy
+      .toEqual(["aujourd'hui, 0\u00a0h\u00a015", "hier, 23\u00a0h\u00a000"]); // french-ok: rendered copy
   });
 });
 
@@ -111,5 +111,14 @@ describe("momentOf, in English", () => {
     await i18next.changeLanguage("en");
     const since = i18next.t("screens.system.since", { time: momentOf(new Date(2026, 7, 10, 9, 36).getTime() / 1000, new Date(2026, 9, 1)) });
     expect(since).toBe("since August 10 at 09:36");
+  });
+});
+
+describe("an hour", () => {
+  it("is written one way in French, with no zero before it, and as English writes it", async () => {
+    expect([hourAndMinute(3, 40), hourAndMinute(15, 5)]).toEqual(["3 h 40", "15 h 05"]); // french-ok: the app's rendered output
+    await i18next.changeLanguage("en");
+    expect(hourAndMinute(3, 40)).toBe("03:40");
+    await i18next.changeLanguage("fr");
   });
 });

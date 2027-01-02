@@ -14,6 +14,7 @@ vi.hoisted(() => {
 vi.mock("./frame-verbs", () => ({ landSignedIn: () => undefined }));
 
 const { movedFromHome } = await import("./entry-page");
+const { withdrawnWith } = await import("./withdrawal");
 
 /** The rights of an account holding the rights named. */
 const rights = (known: boolean, ...held: string[]) => ({
@@ -48,5 +49,19 @@ describe("the page an account lands on", () => {
   it("leaves another page, and a screen over the home page, where they are", () => {
     expect(movedFromHome(rights(true, "library.read"), "cfg", "/settings")).toBeUndefined();
     expect(movedFromHome(rights(true, "library.read"), "acq", "/add")).toBeUndefined();
+  });
+});
+
+describe("a page that leaves with a right", () => {
+  const opens = (held: { holds: (right: never) => boolean }) => held.holds("system.view" as never);
+
+  it("is said when the rights held before opened it", () => {
+    expect(withdrawnWith(rights(true, "system.view"), rights(true), opens)).toBe(true);
+  });
+
+  it("is not for an account read for the first time, signed out, or going to a page it never opened", () => {
+    expect(withdrawnWith(null, rights(true), opens)).toBe(false);
+    expect(withdrawnWith(rights(true, "system.view"), rights(false), opens)).toBe(false);
+    expect(withdrawnWith(rights(true), rights(true), opens)).toBe(false);
   });
 });

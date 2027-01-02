@@ -248,20 +248,6 @@ export function gridBadge(subject: FollowSubject): { txt: string; tone: string }
 }
 
 /**
- * The clock time of the next search the server states, in the browser's local time.
- *
- * @param instant The ISO 8601 instant with its offset, as `nextSearch` carries it.
- * @returns The hour and minute, phrased as the cadence sentence phrases its hours.
- */
-export function nextSearchClock(instant: string): string {
-  const at = new Date(instant);
-  return i18next.t("surfaces.clock.timeOfDay", {
-    hour: at.getHours(),
-    minute: String(at.getMinutes()).padStart(2, "0"),
-  });
-}
-
-/**
  * A follow's own next search, when it falls AFTER the scheduler's next fire — the fire then passes over it.
  *
  * The search pass gates every row by its own cadence tier, so the scheduler's next fire is the time the pass RUNS,
@@ -367,7 +353,7 @@ export function nextSearchSentence(
   const own = ownNextSearchAfter(follow, fire);
   if (own !== null && isToday(own)) return i18next.t("screens.acquisition.nextSearch", { at: timeOfDay(own) });
   return own === null
-    ? i18next.t("screens.acquisition.nextSearch", { at: nextSearchClock(fire) })
+    ? i18next.t("screens.acquisition.nextSearch", { at: timeOfDay(Date.parse(fire) / 1000) })
     : i18next.t("screens.acquisition.nextSearchOn", { day: dayOf(own) });
 }
 

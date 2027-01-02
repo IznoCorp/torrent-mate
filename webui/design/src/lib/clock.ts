@@ -80,16 +80,29 @@ export function isToday(epoch: number): boolean {
  */
 export function timeOfDay(epoch: number): string {
   const instant = new Date(epoch * 1000);
-  const two = (value: number) => String(value).padStart(2, "0");
+  return hourAndMinute(instant.getHours(), instant.getMinutes());
+}
+
+/**
+ * An hour and its minute, as every sentence of the interface writes them: « 3 h 40 », « 03:40 » in English.
+ *
+ * THE ONE WRITING: a card said « 03 h 40 » of the very search its panel said « 3 h 40 » of.
+ *
+ * @param hour The hour, 0 to 23.
+ * @param minute The minute.
+ * @returns The time of day, in the interface's language.
+ */
+export function hourAndMinute(hour: number, minute: number): string {
+  // ENGLISH WRITES « 03:40 »: each language says how many digits its hour holds.
+  const digits = Number(i18next.t("surfaces.clock.hourDigits"));
   return i18next.t("surfaces.clock.timeOfDay", {
-    hour: two(instant.getHours()),
-    minute: two(instant.getMinutes()),
+    hour: String(hour).padStart(digits, "0"), minute: String(minute).padStart(2, "0"),
   });
 }
 
 /**
  * The moment an instant falls on, as « depuis … » names it: its time alone on
- * the day it is read, the day and the time before it — « 02 h 00 » about a
+ * the day it is read, the day and the time before it — « 2 h 00 » about a
  * tracker down since 12 September read as this morning (M4 of the lot's
  * reading).
  *
@@ -154,7 +167,7 @@ export function dayOf(epochSeconds: number): string {
 }
 
 /**
- * A moment as a ladder line and a decision say it: the day, then the time — « 10 août, 01 h 12 ».
+ * A moment as a ladder line and a decision say it: the day, then the time — « 10 août, 1 h 12 ».
  *
  * The one wording of a rung passed and of a decision filed or settled, read off the epoch the
  * server serves, never off a string it pre-formatted (K4b-G3).
@@ -171,7 +184,7 @@ export function stampOf(epochSeconds: number): string {
 
 /**
  * A moment as a decision says it: today or yesterday by name, an older day by its date — « aujourd'hui,
- * 06 h 16 », « hier, 22 h 51 », « 15 juillet, 14 h 52 ».
+ * 6 h 16 », « hier, 22 h 51 », « 15 juillet, 14 h 52 ».
  *
  * THE WORDS THE MAQUETTE SHOWS, read off the epoch the server serves (K4b-G3): the day is named
  * against the interface's today, frozen with the mock layer, so the same seed reads the same page.

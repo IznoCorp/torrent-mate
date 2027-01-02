@@ -260,7 +260,7 @@ class LatestError:
     """The latest failed run.
 
     Attributes:
-        at: When it started, epoch seconds.
+        at: When it ended, as its row of the history says; when it started where no end is recorded.
         run_uid: Its uid.
         command: A maintenance run's command; ``None`` for a pipeline run.
         dry_run: Whether it only previewed.
@@ -1065,7 +1065,9 @@ class SystemReads:
         # THE RUN'S OWN CODE FIRST: a refused configuration or a health check that found an anomaly says so, and
         # is no crashed step. A failed step with no code of its own keeps the one word every such step has.
         code = row.error_code or (None if step is None else STEP_ERROR_CODE)
-        return Errors(total, out_of, LatestError(row.started_at, row.run_uid, command_of(row), row.dry_run, step, code))
+        # DATED BY ITS END, as the history's row of the same run.
+        at = row.started_at if row.ended_at is None else row.ended_at
+        return Errors(total, out_of, LatestError(at, row.run_uid, command_of(row), row.dry_run, step, code))
 
     def disks(self) -> tuple[DiskFact, ...]:
         """Read each storage disk, then the staging disk, against the floor the engine holds it to.
