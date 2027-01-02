@@ -179,8 +179,8 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
             StepReason(
                 StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ProviderTitleUnreadableError"}
             ),
-            "X: the provider sent a corrupted title: nothing was processed, rather than filed under a "
-            "damaged name. If the other provider knows it, choosing it by hand with that provider's id will process it.",
+            "X: the provider sent a corrupted title: nothing was processed, rather than filed under a damaged "
+            "name. If the other provider knows it, choosing it by hand with that provider's id will process it.",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ReadTimeout"}),
@@ -192,8 +192,7 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
         ),
         (
             StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "X", "errorClass": "OSError", "cause": "full"}),
-            "X: its sheet could not be written in its folder. Its disk is full: free some space, "
-            "then rerun the step.",
+            "X: its sheet could not be written in its folder. Its disk is full: free some space, then rerun the step.",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "X", "errorClass": "OSError"}),

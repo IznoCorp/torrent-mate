@@ -24,6 +24,7 @@ describe("the English catalogue", () => {
     ["« pass » for a run", /\b(next|last|this|each|every|whole|scheduled|automatic) pass(es)?\b/i],
     ["« command » for control", /\bcommanded\b|\bcommand (the|a) (television|device|player)/i],
     ["« sharing » for the seeding a tracker asks", /\bsharing (obligations?|rules|time|ratio)\b|\bbe shared\b(?!\.$)/i],
+    ["word said twice in a row", /\b(\w{3,})s? \1s?\b/i],
   ])("holds no %s", (_, refused) => {
     expect(leaves(EN).filter(([, text]) => refused.test(text))).toEqual([]);
   });

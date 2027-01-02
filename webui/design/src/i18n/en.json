@@ -1069,7 +1069,7 @@
         "on": "Automatic"
       },
       "sentence": {
-        "off": "RWK is off: it looks for nothing and takes nothing, and the torrents it keeps keep seeding.",
+        "off": "RWK is off: it looks for nothing and takes nothing, and the torrents it already has go on seeding.",
         "trial": "RWK is on trial: it looks for free releases and says what it would take, without downloading anything by itself.",
         "on": "RWK is automatic: it looks for free releases and downloads them, within the limits written here."
       },
