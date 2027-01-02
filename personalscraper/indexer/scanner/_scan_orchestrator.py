@@ -124,7 +124,10 @@ def _check_mount_flags(disks: list[DiskRow]) -> None:
     mount_table = _build_mount_table(mount_output)
     # MountInfo.flags holds the option tokens after the fs-type token, which is
     # exactly the set the recommended-flag check needs (noatime, allow_other, …).
-    mount_flags: dict[str, frozenset[str]] = {mp: info.flags for mp, info in mount_table.items()}
+    # Only an NTFS volume has them to give: an APFS disk was warned of at every scan for flags it cannot carry.
+    mount_flags: dict[str, frozenset[str]] = {
+        mp: info.flags for mp, info in mount_table.items() if info.fs_type == "ntfs_macfuse"
+    }
 
     # Warn once per disk for each missing recommended flag.
     for disk in disks:
@@ -134,7 +137,7 @@ def _check_mount_flags(disks: list[DiskRow]) -> None:
         mount_point = disk.mount_path.rstrip("/")
         disk_flags: frozenset[str] | None = mount_flags.get(mount_point)
         if disk_flags is None:
-            # mount point not found in output — cannot determine flags.
+            # Not mounted there, or not NTFS: nothing to recommend.
             log.debug(
                 "indexer.disk.mount_flags_unknown",
                 disk_label=disk.label,

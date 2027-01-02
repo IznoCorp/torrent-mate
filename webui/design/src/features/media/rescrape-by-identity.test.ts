@@ -23,7 +23,8 @@ vi.mock("./popover-episode", () => ({ episodeSaying: () => null }));
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   // WHAT THE LISTS HOLD: the first of two media of one title.
-  sharedQueryClient: { getQueryCache: () => ({ getAll: () => [{ state: { data: {
+  // No account is read here: nothing is withdrawn.
+  sharedQueryClient: { getQueryData: () => undefined, getQueryCache: () => ({ getAll: () => [{ state: { data: {
     items: [{ title: "Invented Twin", poster: "first.jpg", ids: { tmdb: 1001 }, kind: "movie" }] } } }] }) },
   send: async (_method: string, path: string) => {
     world.asked.push(path);

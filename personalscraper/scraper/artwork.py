@@ -37,6 +37,7 @@ from tenacity import (
 )
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.api.transport._outbound import guard_session
 from personalscraper.conf.models.scraper import ORIGINAL_ARTWORK
 from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, background_plex_reads
 from personalscraper.core.destruction_port import DestructionPort
@@ -90,6 +91,10 @@ log = get_logger("artwork")
 # TMDB image base URL (HTTPS)
 IMAGE_BASE_URL = "https://image.tmdb.org/t/p"
 IMAGE_SIZE = "original"
+
+#: An image is no heavier than a poster may be to be read (``core.image_file``), and no slower to arrive.
+_MOST_IMAGE_BYTES: Final = 64 * 1024 * 1024
+_IMAGE_DEADLINE_S: Final = 120.0
 
 # Stem substrings → outbox artwork ``kind`` value.
 # Order matters: the first match in iteration wins, so put the more specific
@@ -379,6 +384,8 @@ class ArtworkDownloader:
         self._lang_priority = build_lang_priority(artwork_language)
         self._own_language_first = artwork_language == ORIGINAL_ARTWORK
         self._session = requests.Session()
+        # Every image address comes from a provider's answer.
+        guard_session(self._session, max_bytes=_MOST_IMAGE_BYTES, deadline_s=_IMAGE_DEADLINE_S)
         self._put_marks: dict[Path, str] = {}
         self._db_path = db_path
         self._registry = registry

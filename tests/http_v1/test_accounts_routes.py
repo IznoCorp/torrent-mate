@@ -106,6 +106,17 @@ class TestReadAccounts:
             "local-guest",
         ]
 
+    def test_an_email_no_form_would_take_is_still_listed(self, v1_client: Callable[..., TestClient]) -> None:
+        """What is stored is read as it stands: a bound on what is typed never closes the roster."""
+        client = v1_client(role="admin")
+        key = "a" * 250
+        _add_account(client, key, "local-guest")
+
+        answer = client.get("/accounts")
+
+        assert answer.status_code == 200
+        assert f"{key}@example.org" in [one["email"] for one in answer.json()["accounts"]]
+
     def test_reassign_alone_opens_it_without_the_admin_accounts(self, v1_client: Callable[..., TestClient]) -> None:
         """200 under ``acquisition.reassign`` only; the Admin's account is left out (M7)."""
         client = v1_client(rights=frozenset({Right.ACQUISITION_REASSIGN}))
