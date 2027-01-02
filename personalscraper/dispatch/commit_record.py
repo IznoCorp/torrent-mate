@@ -65,6 +65,7 @@ __all__ = [
     "cut_filing_of",
     "facts_of",
     "filing_for_journey",
+    "journey_filed_for",
     "held_by_commits",
     "following_commit",
     "is_video",
@@ -596,20 +597,22 @@ def tell_untold_filings(data_dir: Path, event_bus: EventBus, filed_in: Callable[
         facts = commit.facts
         again: Literal["merged", "replaced"] = "merged" if facts["is_show"] else "replaced"
         log.warning("dispatch.filing_told_again", item=commit.source.name, destination=str(commit.dest))
-        event_bus.emit(
-            ItemDispatched(
-                source="dispatch.tv" if facts["is_show"] else "dispatch.movie",
-                correlation_id=commit.correlation_id,
-                item=commit.source.name,
-                target_disk=commit.dest.parent.parent,
-                category_id=facts["category"],
-                action="moved" if facts["action"] == "moved" else again,
-                target_path=commit.dest,
-                media_ref=media_ref_from_nfo(commit.media_type, commit.dest),
-                adds_media=facts["adds_media"],
-                episodes=tuple((season, episode) for season, episode in facts["arriving"]),
+        assert commit.journey is not None  # a commit of no journey is never told again
+        with filing_for_journey(commit.journey):
+            event_bus.emit(
+                ItemDispatched(
+                    source="dispatch.tv" if facts["is_show"] else "dispatch.movie",
+                    correlation_id=commit.correlation_id,
+                    item=commit.source.name,
+                    target_disk=commit.dest.parent.parent,
+                    category_id=facts["category"],
+                    action="moved" if facts["action"] == "moved" else again,
+                    target_path=commit.dest,
+                    media_ref=media_ref_from_nfo(commit.media_type, commit.dest),
+                    adds_media=facts["adds_media"],
+                    episodes=tuple((season, episode) for season, episode in facts["arriving"]),
+                )
             )
-        )
 
 
 @contextmanager
@@ -627,6 +630,15 @@ def filing_for_journey(journey: str) -> Iterator[None]:
         yield
     finally:
         _JOURNEY.reset(token)
+
+
+def journey_filed_for() -> str | None:
+    """Name the journey the filing under way is for.
+
+    Returns:
+        Its id; ``None`` outside :func:`filing_for_journey`, as a pass over the whole staging files.
+    """
+    return _JOURNEY.get()
 
 
 @contextmanager

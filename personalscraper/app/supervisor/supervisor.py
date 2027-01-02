@@ -472,6 +472,7 @@ class Supervisor:
         self._connection_watch: Callable[[float], None] | None = None
         self._download_reader: Callable[[float], None] | None = None
         self._to_handle_watch: Callable[[float], None] | None = None
+        self._tell_arrivals: Callable[[float], None] | None = None
         self._end_left_asks: Callable[[], object] | None = None
         self._tell_index: Callable[[], object] | None = None
         self._scheduler = scheduler
@@ -626,6 +627,20 @@ class Supervisor:
         with keeper.running():
             tick(self._clock())
 
+    def attach_arrivals(self, tell: Callable[[float], None]) -> None:
+        """Hand over what tells the filed media once Plex shows them, on the watch cadence.
+
+        Args:
+            tell: Tells those whose wait is over, given the cycle's epoch; it never raises.
+        """
+        self._tell_arrivals = tell
+
+    def tick_arrivals(self) -> None:
+        """Tell what Plex shows by now, under the lease alone: one teller for everyone."""
+        tell = self._tell_arrivals
+        if self._holding and tell is not None:
+            tell(self._clock())
+
     def attach_left_asks(self, end: Callable[[], object]) -> None:
         """Hand over the look that ends what was left on its way, made on the watch cadence.
 
@@ -705,6 +720,7 @@ class Supervisor:
                     self._guarded(self.tick_left_asks, failures)
                     self._guarded(self.tick_owed_index, failures)
                     self._guarded(self.tick_to_handle, failures)
+                    self._guarded(self.tick_arrivals, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)
         finally:

@@ -16,6 +16,7 @@ from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.arrivals import PlexWord
 from personalscraper.app.notifications.askers import BetterCopy
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
 from personalscraper.app.notifications.push_memory import PushMemory
@@ -162,6 +163,7 @@ def _relay(store: AppStore, push: _Push, memory: PushMemory | None = None) -> Pu
         push,
         defer=lambda send: send(),
         memory=memory,
+        plex_word=lambda _journey, _episodes: PlexWord.SHOWN,
         asked_by=_asked_by_the_follower,
     )
 
@@ -365,6 +367,7 @@ def test_an_arrival_says_the_title_the_library_shows(store: AppStore, push: _Pus
         AppStoreSwitches(store),
         push,
         defer=lambda send: send(),
+        plex_word=lambda _journey, _episodes: PlexWord.SHOWN,
         asked_by=_asked_by_the_follower,
         shown_title=shown,
     ).subscribe(event_bus)
@@ -425,6 +428,7 @@ def test_the_better_copy_asked_for_is_told_once_to_who_asked(
         AppStoreSwitches(store),
         push,
         defer=lambda send: send(),
+        plex_word=lambda _journey, _episodes: PlexWord.SHOWN,
         asked_by=_asked_by_the_follower,
         better_copy_of=lambda ref, folder: BetterCopy(frozenset({_NEIGHBOUR}), quality),
     )

@@ -305,8 +305,31 @@ class JsonTTLCache:
             The stored value, or ``None`` if the key is absent, the entry
             has expired, or the backing file cannot be parsed.
         """
-        data = self._load()
-        entry = data.get(key)
+        return self._live(key, self._load().get(key))
+
+    def under(self, prefix: str) -> dict[str, Any]:
+        """Return every live entry whose key starts with a prefix.
+
+        Args:
+            prefix: The prefix.
+
+        Returns:
+            Their values by key, in the order they were first written.
+        """
+        found = {key: self._live(key, entry) for key, entry in self._load().items() if key.startswith(prefix)}
+        return {key: value for key, value in found.items() if value is not None}
+
+    @staticmethod
+    def _live(key: str, entry: dict[str, Any] | None) -> Any | None:
+        """Read an entry's value while it holds.
+
+        Args:
+            key: Its key, which the log names.
+            entry: The entry as the file holds it.
+
+        Returns:
+            Its value; ``None`` when it is absent, malformed or expired.
+        """
         if entry is None:
             return None
 
