@@ -290,6 +290,17 @@ def test_a_save_changes_the_value_and_nothing_else(rig: Rig, writer: Actor) -> N
     assert path.read_bytes() == before.replace(b"accepts_uploads: false", b"accepts_uploads: true", 1)
 
 
+def test_a_decimal_value_saved_whole_keeps_its_decimal(rig: Rig, writer: Actor) -> None:
+    """The interface sends ``4.0`` as ``4``: a value the file writes with a decimal is written so again."""
+    path = rig.config_dir / "encoding.json5"
+    before = path.read_bytes()
+    assert b"max_size_movie_gb: 4.0" in before
+
+    rig.save.update(writer, "encoding", {"library.video.max_size_movie_gb": 6}, rig.digest("encoding"))
+
+    assert path.read_bytes() == before.replace(b"max_size_movie_gb: 4.0", b"max_size_movie_gb: 6.0", 1)
+
+
 def test_declaring_a_new_overlay_keeps_the_master_s_comments(rig: Rig, writer: Actor) -> None:
     """The master gains one entry at the end of its list."""
     master = rig.config_dir / "config.json5"

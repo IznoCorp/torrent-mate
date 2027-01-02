@@ -453,7 +453,7 @@ def test_rescrape_words_each_stored_id_naming_another_film(
     result, data_dir = _rescrape_stale_id(tmp_path, test_config, monkeypatch, _fetched(*fetched), dry_run=dry_run)
 
     worded = [text for text in result.output.splitlines() if _NOTHING_REWRITTEN in text]
-    assert worded == [f"{line} Fix its identification from its page."], result.output
+    assert worded == [f"{line} Fix its identification from its sheet."], result.output
     assert "Skipped: 1" in result.output, result.output
     report = data_dir / "library_rescrape.json"
     if dry_run:

@@ -84,6 +84,12 @@ _WRITERS: Final[dict[str, tuple[_Told, ...]]] = {
     "maintenance/subtitle_names.py::name_filed_subtitles": (
         ("personalscraper.commands.library.name_subtitles:library_name_subtitles", "owe_written"),
     ),
+    **{
+        f"maintenance/nfo_language.py::{act}": (
+            ("personalscraper.commands.library.fix_nfo_language:_follower", "owe_written"),
+        )
+        for act in ("repair_nfo_language", "undo_nfo_language")
+    },
     # A correction: its scrape, one that broke off, and a folder whose renaming a kill cut short.
     "app/tunnels/kernels.py::EngineKernels._scraped": (
         (f"{_TUNNELS}.kernels:EngineKernels.scrape", "refresh_corrected"),

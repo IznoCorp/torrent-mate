@@ -414,6 +414,9 @@ def _write_at(candidate: dict[str, Any], segments: Sequence[str], value: Any) ->
         child = node.get(segment)
         node[segment] = child if isinstance(child, dict) else {}
         node = node[segment]
+    # A DECIMAL SAVED WHOLE ARRIVES AS ``4``, the interface's JSON having no ``4.0``: the file keeps its decimal.
+    if isinstance(node.get(segments[-1]), float) and type(value) is int:
+        value = float(value)
     node[segments[-1]] = value
 
 

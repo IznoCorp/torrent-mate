@@ -190,7 +190,7 @@ def test_dispatch_picks_disk_with_most_space(
         return _real_disk_usage(path)
 
     # Patch at the call-site in disk_scanner (the only module calling disk_usage).
-    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake_disk_usage)
+    monkeypatch.setattr("shutil.disk_usage", _fake_disk_usage)
 
     # Place a verified movie folder in the 001-MOVIES staging subdirectory.
     movies_staging = staging_tree / folder_name(find_by_file_type(config, FileType.MOVIE))

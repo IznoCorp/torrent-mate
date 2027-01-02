@@ -24,13 +24,13 @@ modules + ``personalscraper.logger`` — never from ``personalscraper.indexer``,
 
 from __future__ import annotations
 
-import os
 import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from personalscraper.core import disk_space
 from personalscraper.core.sqlite._fs_probe import probe_mount
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.core.sqlite.errors import (
@@ -169,8 +169,7 @@ def open_db(
 
     # --- Pre-open free-space guard (inlined, event-free) ---
     if expected_growth_bytes > 0:
-        stat = os.statvfs(path.parent)
-        free_bytes = stat.f_frsize * stat.f_bavail
+        free_bytes = disk_space.usage(path.parent).free
         required_bytes = 2 * expected_growth_bytes
         if free_bytes < required_bytes:
             raise (

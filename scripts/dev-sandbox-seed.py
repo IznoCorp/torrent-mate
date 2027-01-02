@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -67,6 +66,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.resolver import folder_for
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
+from personalscraper.core import disk_space
 
 DEFAULT_MANIFEST = Path("~/.torrentmate/dev-sandbox.json5")
 #: Prod's config overlay, read only for ``paths.data_dir`` when ``--prod-index`` is not given.
@@ -404,7 +404,7 @@ def check_free_space(copies: list[Copy]) -> None:
         disks[copy.disk.id] = copy.disk
     short = []
     for disk_id, planned_bytes in planned.items():
-        usage = shutil.disk_usage(disks[disk_id].path)
+        usage = disk_space.usage(disks[disk_id].path)
         margin = usage.total * FREE_SPACE_MARGIN
         print(
             f"Disk {disk_id}: {usage.free / BYTES_PER_GB:.2f} GB free, {planned_bytes / BYTES_PER_GB:.2f} GB planned, "

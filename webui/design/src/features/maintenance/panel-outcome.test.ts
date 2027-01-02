@@ -101,6 +101,16 @@ describe("a launched command whose run cannot be read", () => {
     expect(html).not.toContain("data-run=");
   });
 
+  // A request settled without a run: read « running » while it waited for its worker, then held by nobody.
+  it("says it could not start even after the run was read as running, and links no run", () => {
+    const html = renderToStaticMarkup(
+      createElement(CommandOutcomeView, { uid: "run-42", run: run({ outcome: "running" }), failure: "missing" }),
+    ).replaceAll("&#x27;", "'");
+    expect(html).toContain('data-state="missing"');
+    expect(html).not.toContain("En cours"); // french-ok: the rendered words
+    expect(html).not.toContain("data-run=");
+  });
+
   it("says the read failed, never « asked », and keeps the link to the run", () => {
     const html = drawnFailed("unreadable");
     // french-ok: the rendered words

@@ -21,7 +21,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.api.metadata.registry import ProviderRegistry
+from personalscraper.core import disk_space
 from personalscraper.core.event_bus import EventBus
 from personalscraper.trailers.orchestrator import (
     TrailersOrchestrator,
@@ -224,7 +227,7 @@ class TestDiskUsageOSError:
             patch.object(orch._finder, "candidates", return_value=["https://yt/X"]),
             patch.object(orch._downloader, "download", return_value=result),
             patch(
-                "personalscraper.trailers.orchestrator.shutil.disk_usage",
+                "shutil.disk_usage",
                 side_effect=OSError("broken mount"),
             ),
         ):
@@ -232,6 +235,40 @@ class TestDiskUsageOSError:
 
         # The OSError did NOT abort the run — download proceeded.
         assert counts["downloaded"] == 1
+
+
+class TestUnreadablePromises:
+    """The room promised to the filings cannot be read: the trailer waits."""
+
+    def test_unreadable_promises_hold_the_trailer(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Unknown promises are not read as room enough.
+
+        Args:
+            tmp_path: Pytest tmp_path fixture.
+            monkeypatch: Pytest monkeypatch fixture.
+        """
+        unlistable = tmp_path / "a_file"
+        unlistable.write_text("not a folder")
+        monkeypatch.setattr(disk_space, "promises_dir", lambda: unlistable)
+        orch = TrailersOrchestrator(
+            config=_make_config(tmp_path),
+            staging_dir=tmp_path,
+            event_bus=EventBus(),
+            registry=MagicMock(spec=ProviderRegistry),
+        )
+        media_dir = tmp_path / "M (2020)"
+        media_dir.mkdir()
+        item = ScanItem(path=media_dir, media_type="movie", title="M", year=2020, tmdb_id="1")
+
+        with (
+            patch.object(orch._scanner, "scan_staging", return_value=[item]),
+            patch.object(orch._finder, "candidates", return_value=["https://yt/X"]),
+            patch.object(orch._downloader, "download") as download,
+        ):
+            counts = orch.run()
+
+        download.assert_not_called()
+        assert counts["skipped_by_filter"] == 1
 
 
 class TestNfoWriteFailureWarning:

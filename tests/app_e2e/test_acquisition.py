@@ -43,7 +43,7 @@ def test_the_empty_follows_say_how_to_add_one_on_one_line(app_server: AppServer,
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(app_server.origin + "/acquisition")
     note = page.locator('[data-part="empty-state"]')
-    note.get_by_text("adds a movie or a series").wait_for()
+    note.get_by_text("adds a film or a show").wait_for()
 
     height = note.evaluate(
         """node => {
@@ -106,8 +106,8 @@ def test_an_empty_deck_with_no_source_says_so_and_names_what_each_lacks(
     note.wait_for()
 
     text = note.inner_text()
-    assert "No suggestion can come." in text
-    assert 'Trakt: "Trakt client ID" is missing' in text
+    assert "No suggestions are possible." in text
+    assert "Trakt: “Trakt client ID” is missing" in text
     assert "OMDb" not in text
     assert "for the moment" not in text
 

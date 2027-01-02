@@ -23,6 +23,7 @@ import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, comingSoon, ruleNote, sheetActions } from "../../ui/variants";
 import { runFailureWords, sendRun } from "./action-verbs";
 import { CommandOutput } from "./command-output";
+import { saidRisk } from "./rewrites";
 import { realRunOf, trialQuery, type RealRun } from "./trial";
 
 declare module "../../ui/panel/contract" {
@@ -112,18 +113,20 @@ export function RealRunView({ state, refusal, asking, unavailable = null, onRun 
  *
  * @param title The command's title.
  * @param from When the trial ended, as the panel says it.
+ * @param action The command, a destructive one.
  * @param run What the confirmation does.
  * @returns The confirmation opened, by which the block knows its own.
  */
-function confirmRun(title: string, from: string, run: () => void): DialogDescriptor {
+export function confirmRun(title: string, from: string, action: string, run: () => void): DialogDescriptor {
+  const rewrite = saidRisk({ id: action, risk: "destructive" }) === "rewrite";
   const confirmation: DialogDescriptor = {
     heading: i18next.t("panels.maintenance.real.confirmHeading", { title }),
     body: [
       { type: "paragraph", runs: [{ text: i18next.t("panels.maintenance.real.confirmText", { from }) }] },
       {
         type: "warning",
-        strong: i18next.t("panels.maintenance.real.confirmWarning"),
-        text: i18next.t("panels.maintenance.real.confirmWarningRest"),
+        strong: i18next.t(`panels.maintenance.real.${rewrite ? "confirmRewrite" : "confirmWarning"}`),
+        text: i18next.t(`panels.maintenance.real.${rewrite ? "confirmRewriteRest" : "confirmWarningRest"}`),
       },
     ],
     actions: [
@@ -214,7 +217,7 @@ function RunForRealBlock({ block }: { block: PanelBlockMap["runForReal"] }): Rea
       return true;
     };
     if (over()) return;
-    confirmation.current = confirmRun(block.title, timeOfDay(confirmed.endedAt / 1000), () => {
+    confirmation.current = confirmRun(block.title, timeOfDay(confirmed.endedAt / 1000), block.action, () => {
       if (over()) return;
       setRefusal(null);
       setAsking(true);

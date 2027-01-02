@@ -6,12 +6,12 @@ Gathers current version, config paths, and disk statistics for the
 
 from __future__ import annotations
 
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper import __version__
 from personalscraper.conf.models.config import Config
+from personalscraper.core import disk_space
 from personalscraper.core.sqlite._fs_probe import is_mounted
 
 
@@ -91,7 +91,7 @@ def collect_info(config: Config) -> InfoReport:
             disks.append(DiskStatus(name=disk_cfg.id, path=None, mounted=False, total_bytes=0, used_bytes=0))
             continue
 
-        usage = shutil.disk_usage(path)
+        usage = disk_space.usage(path)
         disks.append(
             DiskStatus(
                 name=disk_cfg.id,

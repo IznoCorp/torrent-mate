@@ -27,13 +27,13 @@ markers so ``isinstance`` works both ways):
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Final
 
+from personalscraper.core import disk_space
 from personalscraper.core.sqlite._lock import db_lock
 from personalscraper.core.sqlite._migrate import _migration_version, refuse_newer_schema
 from personalscraper.core.sqlite._migrate import apply_migrations as _core_apply_migrations
@@ -283,8 +283,7 @@ def check_free_space(
     Raises:
         IndexerDiskFullError: When available space is below the safety threshold.
     """
-    stat = os.statvfs(path.parent)
-    free_bytes = stat.f_frsize * stat.f_bavail
+    free_bytes = disk_space.usage(path.parent).free
     required_bytes = 2 * expected_growth_bytes
     if free_bytes < required_bytes:
         event_bus.emit(

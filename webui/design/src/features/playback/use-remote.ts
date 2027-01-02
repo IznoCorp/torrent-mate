@@ -16,6 +16,8 @@ export type Televisions = {
   on: boolean;
   everReady: boolean;
   devices: Device[];
+  /** Their first read is still out. */
+  reading: boolean;
 };
 
 /**
@@ -32,7 +34,7 @@ export function useTelevisions(): Televisions {
   const read = useQuery({ ...remoteDevicesQuery, enabled: held });
   const devices = held ? read.data?.devices ?? [] : [];
   const everReady = held && read.data?.everReady === true;
-  return { on: held && rights.remoteOn === true, everReady, devices };
+  return { on: held && rights.remoteOn === true, everReady, devices, reading: held && read.isPending };
 }
 
 /**

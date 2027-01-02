@@ -22,6 +22,7 @@ import { DESTRUCTIVE_LOG_KEY, MAINTENANCE_ACTIONS_KEY, OWED_KEY, QUARANTINE_KEY 
  */
 export const maintenanceActionsQuery = {
   queryKey: MAINTENANCE_ACTIONS_KEY,
+  right: "system.view" as const,
   queryFn: async () =>
     read<MaintenanceAction[]>("/api/v1/maintenance/actions"),
 };

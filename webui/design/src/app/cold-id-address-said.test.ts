@@ -42,6 +42,7 @@ vi.mock("./page-switch", () => ({ walk: { driven: false } }));
 
 /** The served answers: the shapes the contract carries, holding no follow, no card and no decision. */
 function served(path: string): unknown {
+  if (path.includes("/auth/me")) return { id: "a", forbiddenWrites: [], role: { kind: "admin", rights: [] } };
   if (path.includes("/acquisition/to-handle")) return { takeable: [], inFlight: answers.cards, blocked: [], arrivals: [], outages: [] };
   if (path.includes("/staging/media")) return { stuck: [], moving: [], settled: [] };
   if (path.includes("/decisions")) return { pending: [], settled: [] };

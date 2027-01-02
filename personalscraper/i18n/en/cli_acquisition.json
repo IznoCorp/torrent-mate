@@ -1,13 +1,13 @@
 {
   "remote_devices": {
-    "help": "List the players Plex lets be commanded now, with their identifiers (read only).",
+    "help": "List the players Plex lets you control now, with their identifiers (read only).",
     "unread": "Plex was not read: no token, or no answer.",
     "none": "Plex lists no player that accepts commands.",
-    "listed": "[commanded here]",
-    "unlisted": "[not commanded here]"
+    "listed": "[controlled here]",
+    "unlisted": "[not controlled here]"
   },
   "plex_guard": {
-    "help": "Check that Plex matched every dispatched item to the pipeline's ids.\n\nThe default run is READ-ONLY: it compares, for each dispatched movie/show,\nthe provider guids Plex resolved against the canonical ids in the indexer\n(tmdb for movies, tvdb for shows) and reports every misalignment — dry-run\nwrites nothing, not even to the local data dir. With ``--repair``, a\nmisaligned item is re-matched over the Plex API (``matches`` → ``match``);\nthe local filesystem and the indexer DB are never written.\n\nFail-soft: Plex down, wrong token, or a folder Plex has not scanned yet\ndegrades to a per-item report line. The guard never fails the run. A\ndry-run writes NOTHING (report included — the repair mode is what\npersists ``library_plex_guard.json``); it does issue read-only requests,\nincluding one match-resolution probe per misaligned item, so the report\ncan tell « the id resolves to nothing » apart from « Plex was down ».\n\nExamples:\n    personalscraper plex-guard\n    personalscraper plex-guard --item-id 1600\n    personalscraper plex-guard --repair --item-id 1600",
+    "help": "Check that Plex matched every dispatched item to the pipeline's ids.\n\nThe default run is READ-ONLY: it compares, for each dispatched movie/show,\nthe provider guids Plex resolved against the canonical ids in the indexer\n(tmdb for movies, tvdb for shows) and reports every misalignment — dry-run\nwrites nothing, not even to the local data dir. With ``--repair``, a\nmisaligned item is re-matched over the Plex API (``matches`` → ``match``);\nthe local filesystem and the indexer DB are never written.\n\nFail-soft: Plex down, wrong token, or a folder Plex has not scanned yet\ndegrades to a per-item report line. The guard never fails the run. A\ndry-run writes NOTHING (report included — the repair mode is what\npersists ``library_plex_guard.json``); it does issue read-only requests,\nincluding one match-resolution probe per misaligned item, so the report\ncan tell “the id resolves to nothing” apart from “Plex was down”.\n\nExamples:\n    personalscraper plex-guard\n    personalscraper plex-guard --item-id 1600\n    personalscraper plex-guard --repair --item-id 1600",
     "repair_help": "Apply the match over the Plex API (default: dry-run)",
     "item_id_help": "Check only this item by DB id (repeatable), bypassing the sweep.",
     "no_indexer_db": "Indexer DB not found; run `library-index` first.",
@@ -16,8 +16,8 @@
     "mode_dry_run": "DRY-RUN",
     "mode_repair": "REPAIR",
     "heading": "Plex match coherence ({{mode}})...",
-    "finding_item": "item {{item_id}} « {{title}} »",
-    "finding_plex_title": " [Plex: « {{plex_title}} »]",
+    "finding_item": "item {{item_id}} “{{title}}”",
+    "finding_plex_title": " [Plex: “{{plex_title}}”]",
     "finding_title_suspect": " [title suspect]",
     "finding_path": " [path: {{path}}]",
     "repaired_label": "Repaired:",
@@ -70,7 +70,7 @@
       "col_state": "State"
     },
     "sweep": {
-      "help": "Run one seed-obligation sweep and print its report as one JSON line.\n\nAsks the torrent client once about every open obligation, stamps\n``satisfied_at`` on those whose floor is reached and ``released_at`` on those\nwhose torrent stayed gone for the confirmation delay, and emits the matching\nevents. Meant to run under ``personalscraper schedule`` (hourly).\n\n``--silent`` settles the obligations and tells nobody: nothing is pushed nor streamed, and no\ntracker is read. It is the first sweep after the reprise, run twice at least 30 minutes apart,\nand it is refused while a supervisor holds its lease (exit code 2).\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client or no acquire store is\n        configured, or when the client failed (nothing was written).",
+      "help": "Run one seed-obligation sweep and print its report as one JSON line.\n\nAsks the torrent client once about every open obligation, stamps\n``satisfied_at`` on those whose floor is reached and ``released_at`` on those\nwhose torrent stayed gone for the confirmation delay, and emits the matching\nevents. Meant to run under ``personalscraper schedule`` (hourly).\n\n``--silent`` settles the obligations and tells nobody: nothing is pushed or streamed, and no\ntracker is read. It is the first sweep after the reprise, run twice at least 30 minutes apart,\nand it is refused while a supervisor holds its lease (exit code 2).\n\nArgs:\n    ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.\n\nRaises:\n    typer.Exit: Exit code 1 when no torrent client or no acquire store is\n        configured, or when the client failed (nothing was written).",
       "not_configured": "No torrent client or acquire store configured.",
       "client_is_whole_help": "After a restore: say that the client will hold no more than it does now. The torrents that owe and are not in it are then counted as gone, and their obligations as broken.",
       "client_silent": "The torrent client did not answer: nothing was swept, and every deletion stays refused.",
@@ -117,9 +117,9 @@
       "under_dated": "at this rate, crossed on {{day}}",
       "under_never": "not crossed at this rate",
       "under_beyond_year": "at this rate, not within a year",
-      "back_dated": "at this rate, back at it on {{day}}",
-      "back_never": "not back at it at this rate",
-      "back_beyond_year": "at this rate, not back at it within a year",
+      "back_dated": "at this rate, back above it on {{day}}",
+      "back_never": "not back above it at this rate",
+      "back_beyond_year": "at this rate, not back above it within a year",
       "outlook_unknown": "date unknown",
       "reasons": {
         "ratioNotPublished": "This tracker does not publish the account's ratio: the room is not computed.",
@@ -147,7 +147,7 @@
   },
   "spine": {
     "rescrape": {
-      "help": "Identify a precise grab again / resume stuck items, seeded from the provenance registry.",
+      "help": "Identify a specific grab again / resume stuck items, seeded from the provenance registry.",
       "hash_help": "Identify again the item with this grab info-hash.",
       "path_help": "Identify again the item at this staging folder.",
       "stuck_help": "Identify ALL stuck in-flight items again.",
@@ -193,7 +193,7 @@
     "limit_too_low": "--limit must be at least 1 while a supervisor is running: the pass is queued, and a queued pass takes no lower cap. Nothing was asked."
   },
   "search": {
-    "help": "Run the search pass — state availability for pending wanted items.",
+    "help": "Run the search pass — determine availability for pending wanted items.",
     "dry_run_help": "Show what WOULD be searched after cadence gating. No tracker calls, no writes.",
     "limit_help": "Maximum number of wanted items to search. Default: all pending.",
     "followed_id_help": "Restrict the run to one followed series' pending items; under a supervisor, what it finds is taken at once.",
@@ -253,10 +253,10 @@
     "reswitch_stopped": "pass stopped: {{name}} could not be replaced ({{error}}); the next ones wait for the next pass.",
     "reswitch_stopped_after_switch": "pass stopped after replacing {{name}}: an error followed ({{error}}), check it in the torrent client; the next ones wait for the next pass.",
     "reswitch_size_unknown_count": "{{releases}} release(s) judged dead left in place: the client does not say their size yet.",
-    "reswitch_no_other_release": "« {{name}} » receives nothing and no other release is offered: kept, it will be searched again.",
-    "reswitch_search_unanswered": "« {{name}} » receives nothing and the search for another release did not conclude: kept for now.",
-    "reswitch_seeding_owed": "« {{name}} » receives nothing more and its tracker still expects it to be shared: kept in the client.",
-    "reswitch_rules_unknown": "« {{name}} » receives nothing more and what its tracker expects is not known: kept in the client.",
+    "reswitch_no_other_release": "“{{name}}” receives nothing and no other release is offered: kept, it will be searched again.",
+    "reswitch_search_unanswered": "“{{name}}” receives nothing and the search for another release did not conclude: kept for now.",
+    "reswitch_seeding_owed": "“{{name}}” receives nothing more and its tracker still expects it to be shared: kept in the client.",
+    "reswitch_rules_unknown": "“{{name}}” receives nothing more and what its tracker expects is not known: kept in the client.",
     "reswitch_size_unknown": "{{name}} stays: the client does not say its size yet, so the room on its disk cannot be read.",
     "reswitch_download_path_unknown_count": "{{releases}} release(s) judged dead left in place: the client does not say which folder they download to.",
     "reswitch_download_path_unknown": "{{name}} stays: the client does not say which folder it downloads to, so the disk it writes to cannot be read.",
@@ -264,7 +264,7 @@
     "reswitch_kept_held_elsewhere": "another torrent of the client holds the same files",
     "reswitch_kept_listing_failed": "the client could not list its torrents",
     "reswitch_kept_obligation_unknown": "what the seed owes is unknown or unreadable",
-    "reswitch_kept_journal_unavailable": "the destruction journal does not answer",
+    "reswitch_kept_journal_unavailable": "the deletion journal does not answer",
     "reswitch_kept_no_content_path": "the torrent names no files of its own",
     "dry_run_no_store": "No acquire store — nothing to dry-run.",
     "dry_run_empty": "Nothing to take: no request has a found release ({{waiting}} still to be searched).",
@@ -285,7 +285,7 @@
     "no_seeders": "No candidate meets the minimum seeders threshold.",
     "already_tried": "Every candidate was already tried: none is taken again automatically.",
     "only_removed": "The download of every candidate was removed: none is taken again automatically.",
-    "undersized": "None taken by itself: too light for its length at the quality stated. Pick one by hand.",
+    "undersized": "None taken by itself: too small for its length at the quality stated. Pick one by hand.",
     "length_unread": "A release is small, and the catalogue did not answer: nothing is taken without knowing the length of what it is to hold.",
     "film_unread": "The release's title is longer than the film's, and TMDB did not answer: nothing is taken without knowing whether it is another film.",
     "no_year": "None taken by itself: no name states the year, and another film or show bears this title. Pick one by hand.",
@@ -335,11 +335,11 @@
       "series_help": "Filter active set by integer followed_id or title substring.",
       "no_active": "No active followed series.",
       "no_match": "No matching series.",
-      "title": "Follow Detect",
+      "title": "Follow detection",
       "col_series": "Series",
       "col_season": "Season",
       "col_episode": "Episode",
-      "col_air_date": "AirDate",
+      "col_air_date": "Air date",
       "col_episode_title": "Title",
       "col_action": "Action",
       "summary": "{{enqueued}} enqueued, {{skipped_owned}} skipped-owned, {{skipped_dup}} skipped-dup, {{skipped_covered}} skipped-covered, {{resurrected}} resurrected, {{closed_owned}} closed-owned",
@@ -404,7 +404,7 @@
     "never_scanned": "no full library scan has completed yet",
     "scan_running": "a full library scan is running and none has completed yet",
     "unreadable": "the library index could not be read",
-    "reconcile_failed": "the reconcile itself failed",
+    "reconcile_failed": "the reconciliation itself failed",
     "no_index_configured": "no library index is configured",
     "disks_unfinished": "the last full library scan did not read {{disks}}: mount the disk and run a full scan, or remove it from the config"
   }
