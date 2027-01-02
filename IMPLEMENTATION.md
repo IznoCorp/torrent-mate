@@ -25,7 +25,7 @@ operator's word, under the conditions of § 4.
 
 ## 2. What v1 holds
 
-Everything is built except what § 5 lists. The contract (`contract/openapi.json`) describes 173
+Everything is built except what § 5 lists. The contract (`contract/openapi.json`) describes 175
 operations and the server serves them all. This is what a person can do on `develop` and on the preprod.
 
 **Ask for a medium.**
@@ -57,8 +57,10 @@ operations and the server serves them all. This is what a person can do on `deve
 
 **See what Plex plays.**
 
-- « Lecture »: what plays now and its history, for who holds `playback.view` (the Admin by default). The
-  remote control is in `develop`, switched off (§ 5).
+- « Lecture »: what plays now and its history, for who holds `playback.view` (the Admin by default).
+- The remote control of the televisions, on by default, for who holds `playback.command` (the household and the
+  Admin by default): play, pause, seek, volume, language and subtitles, the next episode, a queue, « Lire sur »
+  from a sheet. No command has yet been given to a real television (§ 5).
 
 **Follow a medium to its place.**
 
@@ -286,9 +288,10 @@ of his replaced, is not here.
   ([`shows-between-seasons-2027-01-02.md`](docs/reference/rulings/shows-between-seasons-2027-01-02.md)). Built.
   Missing: his answers on examples, which settle which seasons already out are worth proposing; until then the
   rule is the four constants of `new_seasons.py`.
-- **The remote control of Plex** — « on lance maintenant ! » (2027-01-01). A first one is in `develop`
-  (torrent-mate#1843), off by default (`playback.remote`). The drawing he chose, on by default, is
-  torrent-mate#1855, open. Missing: its merge, then a command given to a real television.
+- **The remote control of Plex** — « on lance maintenant ! » (2027-01-01). The drawing he chose is delivered
+  (torrent-mate#1855), on by default (`playback.remote`), built against a fake server
+  (`docs/reference/plex-playback-api.md`, « The remote »). Missing: a command given to a real television; dev and
+  the preprod command none until their devices are listed (`playback.remote_devices`).
 - **French-only releases** (ruling of 2026-12-23): the filter is built, and a VOSTFR exception is asked
   for one acquisition on its quality screen, French releases still ranked first; its card says it.
 - **The switchover's own needs:**
