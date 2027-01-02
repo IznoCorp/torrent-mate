@@ -124,7 +124,9 @@ is left alone by the triage.
 TorrentMate's interface is served by `personalscraper web` behind a sign-in, at the environment's public address. You sign
 in with Plex, or with the e-mail and password of your account; the Plex server's owner is the first Admin and gives the
 others their rights. It is a progressive web application: it can be installed on a phone or a computer, updates itself when
-the server's version changes, and sends push notifications once you allow them on that device.
+the server's version changes, and sends push notifications once you allow them on that device. From 22:00 to 8:30 (Paris)
+none rings, save three emergencies (the engine stopped, a broken sharing obligation, a sign-in to your account); what waited
+arrives grouped at 8:30.
 
 **What your account may not do is not drawn for it.** An act, a page or a menu entry you do not see is one your role does not
 hold; a right withdrawn while you read takes its page away.
@@ -153,8 +155,8 @@ A panel leads to the releases found, to what this title alone changes in the qua
 Suggestions, as a list, as posters or as a pile of cards to swipe. They come from what you watched on Plex, from the library
 and from your own follows, never from what another account does. « Suivre » follows the title, « Passer » goes to the next one
 and refuses nothing, « Pas intéressé » takes it away, for you alone. The filter holds « Nouvelles saisons » (a season after the
-last one the library holds, proposed once, from a month before it starts, to who
-watches the show) and « Ma liste Plex ».
+last one the library holds, from a month before it starts to six months after, to who saw three episodes of the show at
+least and a tenth of what the library holds: « Relancer le suivi », « Plus tard » or « Pas intéressé ») and « Ma liste Plex ».
 
 ### Médiathèque
 
@@ -174,8 +176,15 @@ of its own over the list. Only a medium is followed from there, never a person n
 
 What plays on Plex now, on which device and how it is sent, and the history of what was watched. Reading who watches what asks
 the right `playback.view`, which the Admin holds and others do not unless it is given to them. Without it, « Lecture » is
-the remote control alone: nobody's playbacks, nobody's history, not even one's own. The remote lists the Plex players found
-on the local network of the Plex server, which is where they are looked for, and is there while `playback.remote` is on ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)).
+the remote control alone: nobody's playbacks, nobody's history, not even one's own.
+
+The remote control commands the televisions from a phone, for who holds `playback.command` (the household and the Admin by
+default): play, pause, seek, stop, volume, language and subtitles, the next episode, a queue of what comes after, and « Lire
+sur » from a medium's sheet. It lists the Plex players found on the Plex server's local network, and says so under it: one
+that is elsewhere cannot be commanded. A button a television cannot obey is not drawn; ending a playback asks
+`playback.stop`. It is on unless `playback.remote` is switched off, and `playback.remote_devices` narrows the devices that may
+be commanded ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)). Still missing: no command has been given to a real
+television.
 
 ### Trackers
 

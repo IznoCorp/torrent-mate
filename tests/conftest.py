@@ -73,9 +73,11 @@ import shutil
 import socket
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import fakeredis
 import pytest
@@ -1068,3 +1070,17 @@ def _reset_search_cache() -> "Iterator[None]":
     SEARCH_CACHE.clear()
     yield
     SEARCH_CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
+def _pushes_by_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every push channel built by a test an instant of the day, whatever hour the machine says.
+
+    A channel holds at night what is not urgent (``app/notifications/quiet_nights.py``): a suite run in the evening
+    would otherwise send nothing. A test of the night passes its own clock.
+
+    Args:
+        monkeypatch: Replaces the channel's default clock.
+    """
+    noon = datetime(2027, 1, 4, 12, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+    monkeypatch.setattr("personalscraper.app.notifications.quiet_nights.wall_clock", lambda: noon)

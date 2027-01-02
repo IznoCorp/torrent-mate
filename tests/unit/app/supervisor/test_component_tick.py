@@ -249,3 +249,17 @@ def test_the_loop_tells_the_index_what_it_is_owed_under_the_lease_alone(store: A
     supervisor.run(lambda: next(turns), sleep=lambda _s: None)
 
     assert ticks == ["told"]
+
+
+def test_the_morning_is_told_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
+    """One teller of the night: the supervisor that holds the lease, on its watch cadence."""
+    ticks: list[float] = []
+    turns = iter((False, False, True))
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.attach_morning(ticks.append)
+
+    supervisor.tick_morning()
+    assert ticks == []
+    supervisor.run(lambda: next(turns), sleep=lambda _s: None)
+
+    assert len(ticks) == 1

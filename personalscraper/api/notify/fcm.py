@@ -163,6 +163,10 @@ class PushMessage:
         language: The RECIPIENT account's language (``"fr"``, ``"en"``), which the worker words
             the code in (FG-2 A); ``None`` leaves it out, and the worker words it in English.
         resent: It may have reached the device already: it then takes the former's place without ringing.
+        proof: What says it is still true, read before it is told in the morning (``app/notifications/
+            quiet_nights.py``); not sent.
+        parts: The things a message that counts several is made of, each as it would be said alone: what waits for
+            the morning waits thing by thing. Not sent.
 
     Raises:
         ValueError: ``link`` is not a same-origin path, or ``ttl_seconds`` is negative.
@@ -176,6 +180,8 @@ class PushMessage:
     urgency: Literal["normal", "high"] = "normal"
     language: str | None = None
     resent: bool = False
+    proof: str | None = None
+    parts: tuple[PushMessage, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuses a link that could leave the application, and a negative TTL.

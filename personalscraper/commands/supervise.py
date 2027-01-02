@@ -39,7 +39,11 @@ from personalscraper.app.library.cut_short import settle_what_is_due
 from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.notifications.to_handle import ToHandleWatch
-from personalscraper.app.notifications.wiring import notices_bus
+from personalscraper.app.notifications.wiring import (
+    build_morning_push,
+    notices_bus,
+    push_channel_of,
+)
 from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor import hold, watching
@@ -86,6 +90,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.watcher import WatcherInput, WatcherOutput, WatcherState
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.app.notifications.quiet_nights import MorningPush
     from personalscraper.app.services import AppServices
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -318,6 +323,28 @@ def to_handle_watch(services: AppServices, config: Config) -> ToHandleWatch | No
         accounts=AppStoreAccounts(services.app_store),
         switches=AppStoreSwitches(services.app_store),
         memory=push_memory_of(config),
+    )
+
+
+def morning_push(services: AppServices, config: Config, settings: Settings, event_bus: EventBus) -> MorningPush:
+    """Build what tells at 8:30 what waited through the night, reading « À traiter » as the page does.
+
+    Args:
+        services: The process's services: the cards, the accounts and their switches.
+        config: The typed configuration.
+        settings: The env-var settings, which name the push's service account.
+        event_bus: Where the notices are said.
+
+    Returns:
+        It.
+    """
+    store = services.app_store
+    return build_morning_push(
+        config,
+        store,
+        push_channel_of(store, settings.fcm_service_account_file, push_memory_of(config)),
+        waiting=lambda: services.tunnels.cards().waiting_for_a_hand(services.credentials.system_actor()),
+        bus=event_bus,
     )
 
 
@@ -683,6 +710,7 @@ def supervise(ctx: typer.Context) -> None:
         supervisor.attach_left_asks(settle_cut_acts)
     if services.push_relay is not None:
         supervisor.attach_arrivals(services.push_relay.tell_arrivals)
+        supervisor.attach_morning(morning_push(services, config, settings, app_context.event_bus).tick)
     if acquire is not None and acquire.store is not None and app_context.torrent_client is not None:
         # The client's connection, read every watch cycle: the reswitch replaces a stalled download only
         # when it was seen up for one whole deadline (row 732).

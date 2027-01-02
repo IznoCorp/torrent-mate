@@ -11,21 +11,21 @@ at the first push. Every relay shares the environment's :class:`~.push_memory.Pu
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.app.notifications.arrivals import plex_word_in
+from personalscraper.app.notifications.arrivals import PlexWord, plex_word_in
 from personalscraper.app.notifications.askers import askers_of, better_copy_of
 from personalscraper.app.notifications.push_events import (
     AppStoreAccounts,
     AppStoreNotices,
     AppStoreSwitches,
     PushRelay,
-    job_failed_entry,
 )
-from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
+from personalscraper.app.notifications.push_memory import HEALTH_FINDING, job_failed_entry, push_memory_of
+from personalscraper.app.notifications.quiet_nights import MorningPush, QuietChannel, StandingProofs
 from personalscraper.app.notifications.titles import disk_id, disk_name, medium_title, shown_title
 from personalscraper.app.store.store import build_app_store
 from personalscraper.core.closing import close_each
@@ -37,8 +37,11 @@ from personalscraper.subscribers.redis_stream import build_redis_publisher
 if TYPE_CHECKING:
     from personalscraper.acquire._reswitch import ReplacedDownload
     from personalscraper.acquire.detect import DetectAction
+    from personalscraper.acquire.domain import TrackerHealthRow
     from personalscraper.api.notify.fcm import PushMessage
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.app.notifications.push_memory import PushMemory
+    from personalscraper.app.notifications.to_handle import WaitingItem
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
@@ -48,6 +51,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AttachedRelay",
     "attach_push_relay",
+    "build_morning_push",
     "build_push_relay",
     "notices_bus",
     "push_channel_of",
@@ -91,19 +95,72 @@ class _LazyPush:
         return self._channel.notify_account(account_id, message)
 
 
-def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
+def push_channel_of(store: AppStore, service_account_file: str, memory: PushMemory) -> PushChannel:
     """Give a process its push channel from the setting.
 
     Args:
         store: The environment's ``app.db``.
         service_account_file: The ``FCM_SERVICE_ACCOUNT_FILE`` setting; empty means no FCM.
+        memory: The environment's push memory, where what waits for the morning is kept.
 
     Returns:
-        :class:`UnconfiguredPush` without the setting; else the FCM channel, built at its first send.
+        :class:`UnconfiguredPush` without the setting; else the FCM channel, built at its first send, which holds
+        at night what is not urgent.
     """
     if not service_account_file:
         return UnconfiguredPush()
-    return _LazyPush(store, service_account_file)
+    return QuietChannel(
+        _LazyPush(store, service_account_file), lambda account_id: len(store.push.live_for(account_id)), memory
+    )
+
+
+def build_morning_push(
+    config: Config,
+    store: AppStore,
+    channel: PushChannel,
+    *,
+    waiting: Callable[[], Sequence[WaitingItem]] | None = None,
+    bus: EventBus | None = None,
+) -> MorningPush:
+    """Build what tells at 8:30 what waited through the night.
+
+    Args:
+        config: The typed configuration.
+        store: The environment's ``app.db``.
+        channel: The process's push channel.
+        waiting: Reads the cards of « À traiter » that wait for a person; ``None`` where none is read.
+        bus: Where a notice kept is published; ``None`` publishes nothing.
+
+    Returns:
+        It; nothing is read until its first look.
+    """
+    memory = push_memory_of(config)
+
+    def tracker_of(tracker: str) -> TrackerHealthRow | None:
+        """Read a tracker's health, from a store of this call's own, closed here.
+
+        Args:
+            tracker: Its name.
+
+        Returns:
+            Its row, ``None`` when it has none.
+        """
+        with closing(build_acquire_store(config.acquire)) as acquire:
+            return acquire.tracker_health.get(tracker)
+
+    return MorningPush(
+        channel,
+        accounts=AppStoreAccounts(store),
+        switches=AppStoreSwitches(store),
+        memory=memory,
+        notices=AppStoreNotices(store, bus=bus),
+        still_true=StandingProofs(
+            memory,
+            waiting=waiting,
+            tracker_of=tracker_of,
+            journey_word=lambda journey: plex_word_in(store, journey, ()) is not PlexWord.GONE,
+        ),
+    )
 
 
 def _corrected_of(config: Config, store: AppStore) -> CorrectedMediaRead:
@@ -211,7 +268,7 @@ def attach_push_relay(
     """
     try:
         store = build_app_store(config)
-        channel = push_channel_of(store, settings.fcm_service_account_file)
+        channel = push_channel_of(store, settings.fcm_service_account_file, push_memory_of(config))
         relay = build_push_relay(config, store, channel, torrent_client=torrent_client, bus=event_bus)
         relay.subscribe(event_bus)
     except Exception:
@@ -269,7 +326,7 @@ def push_health_finding(
     try:
         store = build_app_store(config)
         try:
-            channel = push_channel_of(store, settings.fcm_service_account_file)
+            channel = push_channel_of(store, settings.fcm_service_account_file, push_memory_of(config))
             with notices_bus(config, "worker") as bus:
                 relay = build_push_relay(config, store, channel, bus=bus)
                 relay.push_health_finding(code, params, standing)
@@ -294,7 +351,7 @@ def push_job_failed(config: Config, settings: Settings, job: str, *, client_down
     try:
         store = build_app_store(config)
         try:
-            channel = push_channel_of(store, settings.fcm_service_account_file)
+            channel = push_channel_of(store, settings.fcm_service_account_file, push_memory_of(config))
             with notices_bus(config, "worker") as bus:
                 relay = build_push_relay(config, store, channel, bus=bus)
                 relay.push_job_failed(job, config.torrent.active if client_down else "")
@@ -321,7 +378,7 @@ def push_follows_ended(config: Config, settings: Settings, run_uid: str, follows
     try:
         store = build_app_store(config)
         try:
-            channel = push_channel_of(store, settings.fcm_service_account_file)
+            channel = push_channel_of(store, settings.fcm_service_account_file, push_memory_of(config))
             relay = build_push_relay(config, store, channel)
             relay.push_follows_ended(run_uid, follows)
             relay.close()
@@ -346,7 +403,7 @@ def push_replaced(config: Config, settings: Settings, replaced: Sequence[Replace
     try:
         store = build_app_store(config)
         try:
-            channel = push_channel_of(store, settings.fcm_service_account_file)
+            channel = push_channel_of(store, settings.fcm_service_account_file, push_memory_of(config))
             with notices_bus(config, "worker") as bus:
                 relay = build_push_relay(config, store, channel, bus=bus)
                 relay.push_replaced(replaced)

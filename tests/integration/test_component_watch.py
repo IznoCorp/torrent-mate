@@ -95,7 +95,7 @@ def test_each_process_watches_the_other_and_one_outage_is_one_push(
     config.paths.data_dir.mkdir(parents=True, exist_ok=True)
     _admin(config)
     push = _Push()
-    monkeypatch.setattr(composition, "push_channel_of", lambda store, service_account_file: push)
+    monkeypatch.setattr(composition, "push_channel_of", lambda store, service_account_file, memory: push)
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     engine = build_app_services(config, settings, event_bus=EventBus())
     web = build_app_services(config, settings, event_bus=EventBus())

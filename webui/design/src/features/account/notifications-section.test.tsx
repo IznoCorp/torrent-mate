@@ -155,3 +155,16 @@ describe("the section while the switches are being read", () => {
     expect(render(signedIn())).not.toContain('data-part="profile/notification-awaited"');
   });
 });
+
+describe("the night, said on the page", () => {
+  afterEach(() => poseDevice(null));
+
+  it("says what waits and the three emergencies that do not, with nothing to set", () => {
+    const html = markup(SERVED);
+    const said = html.split('data-part="profile/notifications-night"')[1]?.split("</p>")[0] ?? "";
+    for (const named of ["22\u00a0h", "8\u00a0h\u00a030", "moteur arrêté", "partage rompu", "connexion à votre compte"]) { // french-ok: the sentence's facts
+      expect(said).toContain(named);
+    }
+    expect(said).not.toContain("<button");
+  });
+});

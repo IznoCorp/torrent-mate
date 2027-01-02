@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import nullcontext
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -18,7 +20,9 @@ from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import PushRelay
-from personalscraper.app.notifications.wiring import build_push_relay
+from personalscraper.app.notifications.push_memory import push_memory_of
+from personalscraper.app.notifications.quiet_nights import QuietChannel
+from personalscraper.app.notifications.wiring import build_morning_push, build_push_relay
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
@@ -357,3 +361,48 @@ def test_an_arrival_left_half_sent_at_its_filing_is_still_told_when_it_waits(
     environment.look(minutes=31)
 
     assert len(environment.push.said) == 2
+
+
+@pytest.mark.parametrize(
+    ("removed", "told"),
+    [(None, True), ("folder", False), ("disk", True)],
+    ids=["still there", "deleted in the night", "disk not mounted"],
+)
+def test_a_medium_shown_at_night_and_deleted_before_morning_is_not_announced(
+    environment: _Environment, store: AppStore, tmp_path: Path, removed: str | None, told: bool
+) -> None:
+    """Its journey is done, which nothing ever closes: the folder it filed into says whether it is still held."""
+    category = tmp_path / "Series"
+    folder = category / _SHOW
+    folder.mkdir(parents=True)
+    night = datetime(2027, 1, 4, 23, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+    channel = QuietChannel(
+        environment.push, lambda _account: 1, push_memory_of(environment.config), clock=lambda: night
+    )
+    _shown(store, _journey(store, "one", (1, 2)))
+    relay = build_push_relay(environment.config, store, channel)
+    relay._defer = lambda send: send()
+    event = ItemDispatched(
+        source="dispatch.tv",
+        item=_SHOW,
+        target_disk=tmp_path,
+        category_id="tv_shows",
+        action="merged",
+        target_path=folder,
+        media_ref=MediaRef(tvdb_id=800001),
+        correlation_id="run-one",
+        episodes=((1, 2),),
+    )
+    with filing_for_journey("one"):
+        relay.on_item_dispatched(event)
+    relay.tell_arrivals(relay._clock() + 60)
+    assert environment.push.said == []
+
+    if removed is not None:
+        folder.rmdir()
+    if removed == "disk":
+        category.rmdir()
+    # The same look by day, through the environment's own reads of the journeys.
+    build_morning_push(environment.config, store, environment.push).tick(night + 10 * 3600)
+
+    assert environment.push.said == ([_AVAILABLE] if told else [])

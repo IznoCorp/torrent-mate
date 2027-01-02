@@ -65,6 +65,7 @@ from personalscraper.app.acquisition._deck_order import in_turn
 from personalscraper.app.acquisition.completeness import is_held
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
+from personalscraper.app.acquisition.new_seasons import is_watched
 from personalscraper.app.acquisition.recommendation_sources import MissingSource
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.core.identity import ItemId, MediaRef
@@ -478,6 +479,7 @@ class Suggestions:
         viewed: Callable[[Actor, AcquireStore], Sequence[ViewedSeed]] | None = None,
         new_seasons: Callable[[], Sequence[NewSeason]] | None = None,
         seen: Callable[[Actor], Collection[str]] | None = None,
+        episodes_seen: Callable[[Actor], Mapping[str, int]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -503,8 +505,11 @@ class Suggestions:
             new_seasons: Reads the shows of the library with a season to propose; ``None`` offers none.
             seen: Names the titles the actor's own account has seen, a mark by hand included, as ``viewed_keys`` does:
                 none is suggested to it. ``None`` leaves none out.
+            episodes_seen: Counts the episodes the actor's own account has seen of each show, by the same names;
+                ``None`` counts none, so that no new season is proposed.
         """
         self._seen = seen
+        self._episodes_seen = episodes_seen
         self._watchlist = watchlist
         self._viewed = viewed
         self._new_seasons = new_seasons
@@ -623,9 +628,8 @@ class Suggestions:
         """The shows with a new season the reader neither follows nor rejected, the latest first.
 
         WHAT THE LIBRARY HOLDS IS EVERYBODY'S: the list says nothing of another account's follow. Rejected, a show never
-        comes back in it, whatever season follows. IT IS FOR WHO WATCHES THE SHOW: the reader's own viewings and marks
-        by hand say so, a show merely tried is not one, and one nobody saw is proposed to nobody (the operator,
-        2027-01-02).
+        comes back in it, whatever season follows. IT IS FOR WHO WATCHES THE SHOW, by the reader's own viewings, marks
+        by hand and shared profiles (``is_watched``): one nobody saw is proposed to nobody (the operator, 2027-01-02).
 
         Args:
             actor: The reader.
@@ -635,12 +639,7 @@ class Suggestions:
             Each as a card, with its season.
         """
         found = [] if self._new_seasons is None else list(self._new_seasons())
-        seen: set[str] = set()
-        if found and self._seen is not None:
-            seen.update(self._seen(actor))
-        if found and self._viewed is not None:
-            # A show started lately is watched too, from its first episode on.
-            seen.update(name for one in self._viewed(actor, store) for name in viewed_keys(one.ref, one.kind))
+        seen = self._episodes_seen(actor) if found and self._episodes_seen is not None else {}
         rows = [
             (
                 SuggestionRow(
@@ -670,7 +669,9 @@ class Suggestions:
         return [
             (row, one)
             for row, one in rows
-            if not seen.isdisjoint(_names_of(row)) and rejected.isdisjoint(_every_key(row)) and not follows(row)
+            if is_watched(max((seen.get(name, 0) for name in _names_of(row)), default=0), one.held)
+            and rejected.isdisjoint(_every_key(row))
+            and not follows(row)
         ]
 
     def _watched(
