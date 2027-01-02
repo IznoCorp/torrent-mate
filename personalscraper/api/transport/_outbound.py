@@ -19,6 +19,7 @@ from typing import Any, Final
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import LocationParseError
 from urllib3.util import parse_url
 
 #: The resolver, by a name of its own so a test answers it without the network.
@@ -95,7 +96,11 @@ class PublicOnlyAdapter(HTTPAdapter):
             deadline_s: The longest such a body may take to arrive; ``None`` sets no deadline.
         """
         super().__init__()
-        host = parse_url(trusted_url).host if trusted_url else None
+        try:
+            host = parse_url(trusted_url).host if trusted_url else None
+        except LocationParseError:
+            # An address nobody can read trusts no host: its own requests fail, and never what builds the client.
+            host = None
         self._trusted = frozenset({host.strip("[]").lower()}) if host else frozenset[str]()
         self._max_bytes = max_bytes
         self._deadline_s = deadline_s

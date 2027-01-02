@@ -146,3 +146,13 @@ def test_an_image_heavier_than_any_poster_is_not_kept(monkeypatch: pytest.Monkey
         ArtworkDownloader().download_image("https://public.example/p.jpg", tmp_path / "poster.jpg")
 
     assert not (tmp_path / "poster.jpg").exists()
+
+
+def test_an_unreadable_configured_address_trusts_no_host_and_breaks_nothing() -> None:
+    """A mistyped address of the settings fails its own requests, never what builds the client."""
+    session = requests.Session()
+
+    _outbound.guard_session(session, trusted_url="http://[not-an-address")
+
+    with pytest.raises(requests.exceptions.RequestException):
+        session.get("http://[not-an-address")
