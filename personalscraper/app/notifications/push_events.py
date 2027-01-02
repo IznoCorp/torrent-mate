@@ -161,8 +161,8 @@ _STOPPED: Final = "acquisition.arrived.stopped"
 _RING_FROM: Final = clock_time(8, 30)
 _RING_UNTIL: Final = clock_time(22, 0)
 _HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
-#: Where the replaced download's card lies.
-_IN_PROGRESS_LINK: Final = "/acquisition"
+#: Where the card of the release taken instead lies: « En cours », whatever tab the device remembers.
+_IN_PROGRESS_LINK: Final = "/acquisition?tab=now"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
 _BREAKER_VARIANT: Final = re.compile(r"^trailers_|-(?:download|precheck|bootstrap)$")
 #: The same, as what names every breaker a service may have.
@@ -991,7 +991,7 @@ class PushRelay:
                 _ARRIVED,
                 _STOPPED if one.release is None else _REPLACED,
                 partial(dict, params),
-                _IN_PROGRESS_LINK,
+                _FOLLOWS_LINK if one.release is None else _IN_PROGRESS_LINK,
                 object_key=one.old_hash,
                 only=partial(self._asked_by, one.media_ref, one.kind),
                 keep=True,
