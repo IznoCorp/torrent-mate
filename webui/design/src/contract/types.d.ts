@@ -2481,6 +2481,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{accountId}/shared-profiles/{profileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give an account a shared Plex profile, or take it back
+         * @description SEVERAL PEOPLE WATCH ON ONE PLEX PROFILE BESIDE THEIR OWN (the operator, 2027-01-02): what is watched on a profile an account was given counts as watched by that account, for the new seasons proposed, the suggestions drawn from viewings and the titles seen — never for who is shown what in « Lecture », the remote or the notifications. One profile may be given to several accounts. ADMIN ONLY: a caller whose role is not Admin is refused `account.profiles_admin_only` even holding `accounts.manage`, checked FIRST, before `account.unknown` (404). Giving a profile that is not in `Roster.plexProfiles` is refused `account.profile_unknown` (404); taking one back is not.
+         */
+        put: operations["setAccountSharedProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/library/duplicates": {
         parameters: {
             query?: never;
@@ -5242,11 +5262,15 @@ export interface components {
             demotedFrom?: string;
             /** @description WHETHER THE ACCOUNT MAY SIGN IN — true for every account until an Admin cuts it in « Comptes » (`setAccountAccess`; the operator, 2026-10-04: « un toggle qui par défaut est actif (connexion autorisée) »). A new account, created or met at its first Plex sign-in, starts true. False: its sessions were all ended when it was cut, and every sign-in it attempts is refused `auth.access_disabled` until it is true again. The owner's is always true. */
             signInAllowed: boolean;
+            /** @description THE SHARED PLEX PROFILES IT WAS GIVEN, by number (`Roster.plexProfiles`; the operator, 2027-01-02): what is watched on them counts as watched by this account. Absent for a caller who is not Admin */
+            sharedProfiles?: number[];
         };
         /** @description Every account and every role (demand F). */
         Roster: {
             accounts: components["schemas"]["AccountSummary"][];
             roles: components["schemas"]["Role"][];
+            /** @description the Plex profiles an account may be given; absent for a caller who is not Admin */
+            plexProfiles?: components["schemas"]["PlexProfile"][];
         };
         /** @description one tracker's cross-seed at rest (demand A) — the roster's line, the tracker's panel and the badge read this ONE answer (§ 13). The counts are the engine's, over the SAME pairs the downloads read answers, never recomputed by the interface. invented: no fixture exists for the cross-seed (L17 DESIGN § 2.3) */
         TrackerCrossSeed: {
@@ -5560,7 +5584,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed" | "remote.outdated";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.profiles_admin_only" | "account.profile_unknown" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed" | "remote.outdated";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -6857,6 +6881,12 @@ export interface components {
             kind: "intro" | "credits";
             startMs: number;
             endMs: number;
+        };
+        /** @description A Plex profile of the owner's Plex Home that is no account's own identity: one that accounts may share (`setAccountSharedProfile`). */
+        PlexProfile: {
+            id: number;
+            /** @description its name in Plex */
+            name: string;
         };
     };
     responses: {
@@ -12331,6 +12361,48 @@ export interface operations {
         };
         responses: {
             /** @description the account, with its access as set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setAccountSharedProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the account */
+                accountId: string;
+                /** @description the Plex profile */
+                profileId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true to give the account the profile, false to take it back; refused `request.invalid` when absent */
+                    shared: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description the account, with the profiles it now has */
             200: {
                 headers: {
                     [name: string]: unknown;

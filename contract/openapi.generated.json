@@ -150,7 +150,7 @@
       },
       "AccountSummaryModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AccountSummary``: one account of the roster.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    email: Its e-mail.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    sign_in_allowed: Whether it may sign in.\n    demoted_from: The role it held before its Plex link demoted it; absent otherwise.",
+        "description": "The contract's ``AccountSummary``: one account of the roster.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    email: Its e-mail.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    sign_in_allowed: Whether it may sign in.\n    demoted_from: The role it held before its Plex link demoted it; absent otherwise.\n    shared_profiles: The shared Plex profiles it was given; absent for a caller who is not Admin.",
         "properties": {
           "demotedFrom": {
             "anyOf": [
@@ -177,6 +177,20 @@
           },
           "role": {
             "$ref": "#/components/schemas/RoleModel"
+          },
+          "sharedProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharedprofiles"
           },
           "signInAllowed": {
             "title": "Signinallowed",
@@ -9966,6 +9980,26 @@
         "title": "PlexPendingModel",
         "type": "object"
       },
+      "PlexProfileModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PlexProfile``: a Plex profile an account may share.\n\nAttributes:\n    id: TorrentMate's number of it.\n    name: Its name in Plex.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PlexProfileModel",
+        "type": "object"
+      },
       "PlexSignInBody": {
         "additionalProperties": false,
         "description": "``signInWithPlex``'s body.\n\nAttributes:\n    pin_id: The PIN ``startPlexSignIn`` answered.",
@@ -12531,6 +12565,8 @@
           "account.admin_untouchable",
           "account.last_admin",
           "account.access_admin_only",
+          "account.profiles_admin_only",
+          "account.profile_unknown",
           "account.owner_access",
           "account.own_access",
           "account.delete_admin_only",
@@ -14255,7 +14291,7 @@
       },
       "RosterModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Roster``: every account and every role.\n\nAttributes:\n    accounts: The accounts.\n    roles: The roles.",
+        "description": "The contract's ``Roster``: every account and every role.\n\nAttributes:\n    accounts: The accounts.\n    roles: The roles.\n    plex_profiles: The Plex profiles an account may share; absent for a caller who is not Admin.",
         "properties": {
           "accounts": {
             "items": {
@@ -14263,6 +14299,20 @@
             },
             "title": "Accounts",
             "type": "array"
+          },
+          "plexProfiles": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlexProfileModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plexprofiles"
           },
           "roles": {
             "items": {
@@ -16313,6 +16363,21 @@
           "signInAllowed"
         ],
         "title": "SetAccountAccessBody",
+        "type": "object"
+      },
+      "SetAccountSharedProfileBody": {
+        "additionalProperties": false,
+        "description": "``setAccountSharedProfile``'s body.\n\nAttributes:\n    shared: True to give the account the profile, false to take it back. Strict, as the access.",
+        "properties": {
+          "shared": {
+            "title": "Shared",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shared"
+        ],
+        "title": "SetAccountSharedProfileBody",
         "type": "object"
       },
       "SetEpisodeAsideBody": {
@@ -20239,6 +20304,150 @@
           }
         },
         "summary": "Reset Account Password"
+      }
+    },
+    "/accounts/{accountId}/shared-profiles/{profileId}": {
+      "put": {
+        "description": "Give an account a shared Plex profile, or take it back.\n\nArgs:\n    account_id: The account.\n    profile_id: The profile.\n    body: Whether the account has it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The account, with the profiles it now has.",
+        "operationId": "setAccountSharedProfile",
+        "parameters": [
+          {
+            "description": "the account",
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": {
+              "description": "the account",
+              "title": "Accountid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the Plex profile",
+            "in": "path",
+            "name": "profileId",
+            "required": true,
+            "schema": {
+              "description": "the Plex profile",
+              "title": "Profileid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAccountSharedProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSummaryModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Set Account Shared Profile"
       }
     },
     "/acquisition/detect": {

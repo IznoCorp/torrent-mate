@@ -198,7 +198,16 @@ real within thirty minutes of it. The quarantine and « Épisodes hors catalogue
 « Réglages » edits the configuration, the quality profile, the ranking and the secrets, and says when a restart is owed.
 Editing the configuration through the interface keeps your comments where it can (see
 [`config-overlay-layout.md`](config-overlay-layout.md#writes-by-the-application)). « Comptes » gives each account its role and
-each role its rights. Your profile holds your language, the notifications you receive, and your open
+each role its rights.
+
+Several people may watch on one Plex profile they share, beside their own. An Admin says so on an account's panel in
+« Comptes », which offers the profiles of the owner's Plex Home that are no account's own: « Ajouter le profil », or
+« Retirer le profil ». What is watched on that profile then counts as watched by the person, for the new seasons
+proposed, the suggestions drawn from viewings and the titles already seen. One profile may be given to several accounts.
+It changes nothing of who sees what in « Lecture », of the remote or of the notifications. The suggestions a newly
+shared profile brings arrive with the next refresh of the suggestions.
+
+Your profile holds your language, the notifications you receive, and your open
 sessions, each of which you may end. The theme, light, dark or the device's, is in the menu.
 
 The design reference of the interface is the maquette under `webui/design/`; its developer notes are `webui/README.md`.

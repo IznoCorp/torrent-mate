@@ -94,6 +94,7 @@ class AccountSummaryView:
         sign_in_allowed: Whether it may sign in.
         demoted_from: The role it held before its Plex link demoted it; ``None`` when
             not demoted (nothing demotes an account before the Plex link exists).
+        shared_profiles: The shared Plex profiles it was given, by number; ``None`` for a reader who is not Admin.
     """
 
     id: str
@@ -103,6 +104,20 @@ class AccountSummaryView:
     sign_in_kind: SignInKind
     sign_in_allowed: bool
     demoted_from: str | None = None
+    shared_profiles: tuple[int, ...] | None = None
+
+
+@dataclass(frozen=True)
+class PlexProfileView:
+    """A Plex profile that may be shared.
+
+    Attributes:
+        id: TorrentMate's number of it.
+        name: Its name in Plex.
+    """
+
+    id: int
+    name: str
 
 
 @dataclass(frozen=True)
@@ -112,10 +127,12 @@ class RosterView:
     Attributes:
         accounts: The accounts.
         roles: The roles.
+        plex_profiles: The Plex profiles an account may share; ``None`` for a reader who is not Admin.
     """
 
     accounts: tuple[AccountSummaryView, ...]
     roles: tuple[RoleView, ...]
+    plex_profiles: tuple[PlexProfileView, ...] | None = None
 
 
 def role_view(role: Role) -> RoleView:

@@ -121,6 +121,9 @@ function accountPanel(id: string, cache: PanelCache): PanelDescriptor | null {
   const ownerStays = account.signInKind === "owner";
   // A CHANGE IS OUT: the role tapped says « Enregistrement… », and every role waits for its answer.
   const flight = flightOf(ROSTER_CHANGE);
+  // THE SHARED PLEX PROFILES ARE ANSWERED TO AN ADMIN ALONE (the operator, 2027-01-02): two people watch on one
+  // profile, and what is watched there counts for each account it is given to.
+  const profiles = admin ? roster.plexProfiles ?? [] : [];
   return {
     address: "roster:" + id,
     title: account.name,
@@ -159,6 +162,24 @@ function accountPanel(id: string, cache: PanelCache): PanelDescriptor | null {
           target: { "account-role": [account.id, role.id].join(PART) },
         })),
       },
+      profiles.length > 0 ? { type: "note", text: translate("screens.accounts.sharedProfiles.what") } : null,
+      profiles.length > 0
+        ? {
+          type: "actions",
+          actions: profiles.map((profile) => {
+            const given = account.sharedProfiles?.includes(profile.id) ?? false;
+            const value = [account.id, profile.id, String(!given)].join(PART);
+            return {
+              text: translate(given ? "screens.accounts.sharedProfiles.withdraw" : "screens.accounts.sharedProfiles.grant",
+                { name: profile.name }),
+              mention: translate(flight === variantOf("account-profile", value) ? "screens.accounts.saving"
+                : given ? "screens.accounts.sharedProfiles.shared" : "screens.accounts.sharedProfiles.notShared"),
+              desactive: flight !== undefined,
+              target: { "account-profile": value },
+            };
+          }),
+        }
+        : null,
       accountDeletion(account, manager, flight),
     ],
   };
@@ -467,6 +488,12 @@ export function installRosterVerbs(client: QueryClient): void {
     // THE ONE ROLE THAT GIVES EVERYTHING ASKS FIRST; any other is given at the tap, and taken back by the next.
     if (given !== undefined && bypassesRights(given)) askToMakeAdmin(client, id, give);
     else give();
+  });
+  registerVerb("account-profile", (value) => {
+    const [id, profile, shared] = value.split(PART);
+    void change(client, variantOf("account-profile", value), () => send("PUT",
+      `/api/v1/accounts/${encodeURIComponent(id)}/shared-profiles/${encodeURIComponent(profile)}`,
+      { shared: shared === "true" }));
   });
   registerVerb("account-access", (value) => {
     const [id, allowed] = value.split(PART);
