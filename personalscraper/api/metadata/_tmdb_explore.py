@@ -136,6 +136,23 @@ class TmdbExploreReads(TmdbCatalogueReads):
             gender={1: "female", 2: "male"}.get(raw.get("gender") or 0),
         )
 
+    def saga_films(self, saga_id: int) -> tuple[CatalogueTitle, ...]:
+        """Read the films of a saga (a TMDB collection), announced ones included, in one call.
+
+        Args:
+            saga_id: Its TMDB id.
+
+        Returns:
+            The films.
+
+        Raises:
+            ApiError: The call failed (``http_status`` 404 for an unknown one), or answered no list of films.
+        """
+        raw = self._object(f"/collection/{saga_id}", {"language": self._language})
+        if not isinstance(raw.get("parts"), list):
+            raise ApiError(provider="tmdb", http_status=0, message=f"/collection/{saga_id} is no saga")
+        return tuple(_titles_of(raw["parts"], MediaType.MOVIE))
+
     def company_record(self, of: CompanyKind, company_id: int) -> CompanyRecord:
         """Read a studio's or a network's own record.
 

@@ -1,48 +1,33 @@
-// A saga's page: the films of a collection, newest first, read as the follow rules read it.
+// A saga's page: the films of a collection, newest first.
 import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { useRights } from "../../lib/account";
-import { today } from "../../lib/clock";
+import { dateLabel } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { followedKeys } from "./follow-keys";
 import { ExploreZone } from "./list-zone";
 import { AheadRow, ExploreFrame, Head, Meter, Note } from "./parts";
-import { sagaQuery } from "./queries";
+import { sagaTitlesQuery } from "./queries";
 import { tallied, viewed } from "./shape";
 import { NothingThere, ReadingPosters, TitleList } from "./title-list";
 import type { ExploreTitle } from "./types";
 import { changed, type ExploreView } from "./view";
 
 /**
- * A collection's titles as every list draws them: a requested one is followed, a refused one still asked for.
+ * A saga's films in the page's two lists.
  *
- * @param matches The rule's preview.
- * @param day Today, as `YYYY-MM-DD`.
+ * @param films The films served.
  * @returns The released ones, newest first, and those to come, nearest first, the undated last.
  */
-export function sagaTitles(matches: readonly Schemas["RuleMatch"][], day: string): {
-  released: ExploreTitle[];
-  ahead: ExploreTitle[];
-} {
-  const titles = matches.flatMap((match): ExploreTitle[] => {
-    const tmdbId = (match.ids as { tmdb?: number } | null)?.tmdb;
-    if (tmdbId === undefined) return [];
-    const upcoming = match.releaseDate === null || match.releaseDate > day;
-    return [{
-      kind: match.kind === "show" ? "show" : "movie", tmdbId, ids: match.ids as ExploreTitle["ids"], title: match.title,
-      year: match.year, releaseDate: match.releaseDate, poster: match.poster, roles: [], group: "main", upcoming,
-      state: match.state === "held" ? "held" : match.state === "requested" ? "followed" : "none",
-      followed: match.state === "requested", refused: match.state === "refused",
-      ...(match.estimatedBytes === null ? {} : { estimatedBytes: match.estimatedBytes }),
-    }];
-  });
+export function sagaLists(films: readonly ExploreTitle[]): { released: ExploreTitle[]; ahead: ExploreTitle[] } {
   const when = (title: ExploreTitle) => title.releaseDate ?? "9999";
+  const isAhead = (title: ExploreTitle) => title.upcoming || title.releaseDate === null;
   return {
-    released: titles.filter((title) => !title.upcoming).sort((one, other) => when(other).localeCompare(when(one))),
-    ahead: titles.filter((title) => title.upcoming).sort((one, other) => when(one).localeCompare(when(other))),
+    released: films.filter((title) => !isAhead(title)).sort((one, other) => when(other).localeCompare(when(one))),
+    ahead: films.filter(isAhead).sort((one, other) => when(one).localeCompare(when(other))),
   };
 }
 
@@ -68,8 +53,8 @@ export function SagaScreen({ id, name, view, onView, onOpen, follows }: SagaProp
   const rights = useRights();
   const canAsk = rights.holds("acquisition.request");
   const followed = followedKeys(follows, rights);
-  const saga = useQuery(sagaQuery(id));
-  const { released, ahead } = sagaTitles(saga.data?.matches ?? [], today());
+  const saga = useQuery(sagaTitlesQuery(id));
+  const { released, ahead } = sagaLists(saga.data?.items ?? []);
   const isAhead = view.part === "upcoming";
   const listed = isAhead ? ahead : released;
   const keptBy = (one: ExploreView) => viewed(listed, one, followed);
@@ -87,6 +72,9 @@ export function SagaScreen({ id, name, view, onView, onOpen, follows }: SagaProp
         count: saga.data ? (one) => keptBy(one).length : undefined,
       }} />
       {saga.data?.possessionUnknown ? <Note part="explore/unknown">{t("screens.explore.possessionUnknown")}</Note> : null}
+      {saga.data?.keptFrom ? (
+        <Note part="explore/kept">{t("screens.explore.kept", { date: dateLabel(saga.data.keptFrom) ?? saga.data.keptFrom })}</Note>
+      ) : null}
       {isAhead ? null : (
         <AheadRow count={ahead.length} nearest={ahead[0]} onOpen={() => onOpen(changed({}, { part: "upcoming", mode: view.mode }))} />
       )}

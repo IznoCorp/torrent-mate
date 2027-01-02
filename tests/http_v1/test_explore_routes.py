@@ -62,6 +62,11 @@ class _Posed:
         credits = tuple(Credit(one, ("A part",), "main") for one in _FILMS)
         return PersonRecord("Ann Invented", None, None, None, "Acting", {"acting": credits})
 
+    def saga_films(self, saga_id: int) -> tuple[CatalogueTitle, ...]:
+        """One saga, in the provider's own order."""
+        self._answered(f"saga:{saga_id}")
+        return _FILMS
+
     def company_record(self, of: str, company_id: int) -> CompanyRecord:
         """One studio."""
         self._answered(f"company:{company_id}")
@@ -159,6 +164,27 @@ def test_a_studio_says_its_total_and_its_titles(v1_client: Callable[..., TestCli
     page = _body(client, "/studios/3/titles")
     assert ([one["tmdbId"] for one in page["items"]], page["total"], page["all"]) == ([2, 5, 1], 3, False)
     assert _body(client, "/studios/3/titles", of="network")["items"] == []
+
+
+def test_a_saga_says_where_each_of_its_films_stands(v1_client: Callable[..., TestClient], provider: _Posed) -> None:
+    """Every film in one call, newest first and the undated last; a silent provider serves the kept list, dated."""
+    client = v1_client(rights=_ASKS)
+    page = _body(client, "/sagas/9/titles")
+    assert [(one["tmdbId"], one["state"], one["upcoming"]) for one in page["items"]] == [
+        (3, "none", True),
+        (2, "none", False),
+        (5, "unknown", False),
+        (1, "held", False),
+        (4, "none", False),
+    ]
+    assert (page["possessionUnknown"], "keptFrom" in page) == (False, False)
+    assert provider.calls == ["saga:9"]
+
+
+def test_a_saga_is_the_asking_accounts_alone(v1_client: Callable[..., TestClient], provider: _Posed) -> None:
+    """It lists what the library lacks."""
+    assert v1_client(rights=_READS).get("/sagas/9/titles").status_code == 403
+    assert provider.calls == []
 
 
 def test_a_silent_provider_serves_the_kept_list_with_its_date(

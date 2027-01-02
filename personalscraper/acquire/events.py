@@ -80,7 +80,7 @@ class AcquisitionChanged(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class SuggestionsChanged(Event):
-    """What an account is proposed changed: it rejected a title or took it back, or its follow rules moved.
+    """What an account is proposed changed: it rejected a title or took it back.
 
     Attributes:
         account_ids: The accounts whose proposals changed; the stream delivers it to them alone.

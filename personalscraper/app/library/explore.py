@@ -1,4 +1,4 @@
-"""``Exploration``: a person's titles and a studio's, crossed with what the library holds and the account follows.
+"""``Exploration``: a person's titles, a studio's and a saga's, crossed with the library and the account's follows.
 
 The lists are the provider's, read once for a page and kept five minutes in memory; the marks
 (:mod:`~personalscraper.app.library.explore_marks`) are read fresh at each display. The last list read of each page is
@@ -8,7 +8,7 @@ An account that may not ask for a title (``acquisition.request``) receives only 
 that would say what is missing.
 
 Calls to TMDB per page opened: a person, one for the header and every list of it. A studio, three (its record, its
-films' count, its shows'), then one for each page of twenty titles; a network, two. A studio of at most
+films' count, its shows'), then one for each page of twenty titles; a network, two; a saga, one. A studio of at most
 :data:`WHOLE_TITLES` titles is also read whole for its header's counts, ten pages at most. For an account that may only
 read the library, a studio's titles are read up to :data:`SCAN_PAGES` pages, once, then kept.
 """
@@ -27,12 +27,14 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
+import requests
+
 from personalscraper.acquire.errors import AcquireLockError
-from personalscraper.acquire.follow_rules import TRANSPORT_FAILURES, RuleMatch
+from personalscraper.acquire.provider_title import ProviderTitle
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppNotFound, RefusalCode, provider_refusal
-from personalscraper.core import MediaType
+from personalscraper.core import ApiError, CircuitOpenError, MediaType
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -44,6 +46,9 @@ if TYPE_CHECKING:
 
 log = get_logger("app.library.explore")
 
+#: What a call raises when the provider or the way to it fails; anything else is a defect of ours.
+_TRANSPORT_FAILURES: Final = (ApiError, CircuitOpenError, requests.RequestException)
+
 __all__ = [
     "PAGE_SIZE",
     "SCAN_PAGES",
@@ -52,6 +57,7 @@ __all__ = [
     "ExploreTitle",
     "PersonTitles",
     "PersonView",
+    "SagaTitles",
     "StudioTitles",
     "StudioView",
 ]
@@ -88,6 +94,10 @@ class ExploreCatalogue(Protocol):
 
     def person_record(self, person_id: int) -> PersonRecord:
         """Read a person and their titles."""
+        ...
+
+    def saga_films(self, saga_id: int) -> tuple[CatalogueTitle, ...]:
+        """Read the films of a saga."""
         ...
 
     def company_record(self, of: CompanyKind, company_id: int) -> CompanyRecord:
@@ -302,6 +312,21 @@ class StudioTitles:
     kept_from: date | None
 
 
+@dataclass(frozen=True)
+class SagaTitles:
+    """A saga's films, every one of them.
+
+    Attributes:
+        items: The films: newest first, the undated ones last, by title.
+        possession_unknown: The library could not be read whole.
+        kept_from: As :attr:`PersonView.kept_from`.
+    """
+
+    items: tuple[ExploreTitle, ...]
+    possession_unknown: bool
+    kept_from: date | None
+
+
 def _row(title: CatalogueTitle, group: CreditGroup = "main", roles: Sequence[str] = ()) -> dict[str, Any]:
     """The facts of one title, as they are cached and kept."""
     return {
@@ -317,9 +342,9 @@ def _row(title: CatalogueTitle, group: CreditGroup = "main", roles: Sequence[str
     }
 
 
-def _match(row: Mapping[str, Any]) -> RuleMatch:
+def _match(row: Mapping[str, Any]) -> ProviderTitle:
     """The title as the library, the follows and the refusals are asked about it."""
-    return RuleMatch(
+    return ProviderTitle(
         kind=row["kind"],
         tmdb_id=row["id"],
         title=row["title"],
@@ -647,6 +672,30 @@ class Exploration:
         marks, _ = self._marker.mark(actor, [_match(row) for row in rows])
         return _tally(list(marks.values())), kept_from
 
+    # ── a saga ───────────────────────────────────────────────────────────
+
+    @requires("readSagaTitles")
+    def saga_titles(self, actor: Actor, saga_id: int) -> SagaTitles:
+        """Read a saga's films, released, announced and undated together.
+
+        Args:
+            actor: Who reads; needs ``acquisition.request``, the page listing what the library lacks.
+            saga_id: The saga's TMDB id.
+
+        Returns:
+            The films, each where it stands.
+
+        Raises:
+            AppNotFound: ``media.not_found`` when TMDB knows no saga under the id.
+            AppUnavailable: ``provider.unavailable`` or ``provider.key_refused`` with no list kept.
+        """
+        found, kept_from = self._read(
+            f"saga:{saga_id}", lambda client: {"rows": [_row(one) for one in client.saga_films(saga_id)]}
+        )
+        rows = _ordered(found["rows"], "released")
+        marks, unknown = self._marker.mark(actor, [_match(row) for row in rows])
+        return SagaTitles(self._titles(rows, marks, self._today().isoformat()), unknown, kept_from)
+
     # ── inside ───────────────────────────────────────────────────────────
 
     def _today(self) -> date:
@@ -757,7 +806,7 @@ class Exploration:
                 if client is not None:
                     try:
                         value = load(client)
-                    except TRANSPORT_FAILURES as exc:
+                    except _TRANSPORT_FAILURES as exc:
                         if getattr(exc, "http_status", None) == 404:
                             raise AppNotFound(
                                 "TMDB knows nothing under this id.",

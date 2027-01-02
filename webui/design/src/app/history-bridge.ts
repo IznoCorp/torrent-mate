@@ -76,10 +76,6 @@ type Screens = {
   run: (runUid: string) => void;
   // The ranking editor, under the settings page.
   ranking: () => void;
-  // The follow rules: their list, one of them, and a new one's page. A rule just made takes its form's place.
-  rules: () => void;
-  rule: (id: number, replace?: boolean) => void;
-  newRule: () => void;
   // A role's and an account's creation pages, under « Comptes ».
   newRole: () => void;
   newAccount: () => void;
@@ -374,9 +370,6 @@ fillScreensDoor({
   run: (runUid: string) => go({ to: "/run/$runUid", params: { runUid } }, leavePanel),
   // A PANEL OPENS IT TOO, the criteria's own: it leaves with the page under it.
   ranking: () => go({ to: "/settings/ranking" }, leavePanel),
-  rules: () => go({ to: "/acquisition/rules" }),
-  rule: (id: number, replace?: boolean) => go({ to: "/acquisition/rules/$ruleId", params: { ruleId: String(id) }, replace }),
-  newRule: () => go({ to: "/acquisition/rules/new" }),
   newRole: () => go({ to: "/accounts/roles/new" }),
   newAccount: () => go({ to: "/accounts/new" }),
   devLots: () => go({ to: "/dev/lots" }),

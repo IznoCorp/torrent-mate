@@ -1,16 +1,14 @@
-"""TMDB's catalogue read by criterion: a studio's titles, a director's films, a collection, a title's words, an IMDb id.
+"""TMDB's titles as its lists give them, a person's credits, and what a film's own record says.
 
-What the follow rules (``acquire/follow_rules.py``) are matched against. A mixin of
-:class:`~personalscraper.api.metadata.tmdb.TMDBClient`, so its calls go through that client's one transport
-(rate limit, retries, circuit breaker). None of them is fail-soft: a rule tells « nothing matches » from an
-outage by what these raise.
+:class:`TmdbCatalogueReads` is a mixin of :class:`~personalscraper.api.metadata.tmdb.TMDBClient`, so its calls go
+through that client's one transport (rate limit, retries, circuit breaker). None of them is fail-soft: a caller tells
+« nothing » from an outage by what these raise.
 """
 
 from __future__ import annotations
 
 import re
-import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -22,13 +20,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CatalogueTitle",
-    "CatalogueTitles",
     "Credit",
     "CreditGroup",
     "CreditJob",
     "FilmFacts",
-    "NamedSubject",
-    "ShowFacts",
     "TmdbCatalogueReads",
     "person_credits",
 ]
@@ -71,36 +66,6 @@ class CatalogueTitle:
 
 
 @dataclass(frozen=True)
-class CatalogueTitles:
-    """What one bounded read of the catalogue gave.
-
-    Attributes:
-        titles: The titles read.
-        total: How many TMDB says there are, read or not.
-    """
-
-    titles: tuple[CatalogueTitle, ...]
-    total: int
-
-
-@dataclass(frozen=True)
-class NamedSubject:
-    """A studio, a person or a collection found by its name.
-
-    Attributes:
-        subject_id: Its TMDB id.
-        name: Its name.
-        detail: What tells it from its namesakes: a studio's country, a person's best-known titles.
-        image: Its logo, portrait or poster, or ``None``.
-    """
-
-    subject_id: int
-    name: str
-    detail: str = ""
-    image: str | None = None
-
-
-@dataclass(frozen=True)
 class FilmFacts:
     """What a film's own record says as it stands: a list read before may hold a date withdrawn since.
 
@@ -113,19 +78,6 @@ class FilmFacts:
     external_ids: dict[str, str] = field(default_factory=dict)
     release_date: str | None = None
     runtime_minutes: int | None = None
-
-
-@dataclass(frozen=True)
-class ShowFacts:
-    """What a show's own record says that a list of titles does not.
-
-    Attributes:
-        external_ids: ``"tvdb"`` / ``"imdb"`` → the id as text, for those TMDB knows.
-        episodes: How many episodes it counts, ``None`` when TMDB gives no number.
-    """
-
-    external_ids: dict[str, str] = field(default_factory=dict)
-    episodes: int | None = None
 
 
 def _text(value: object) -> str:
@@ -247,7 +199,7 @@ def _role_group(entry: Mapping[str, Any], media_type: MediaType) -> CreditGroup:
 
 
 def person_credits(credits: Mapping[str, Any], job: CreditJob, *, media_type: MediaType | None = None) -> list[Credit]:
-    """Read the titles a person worked on, by job: the one reading the explore pages and the follow rules share.
+    """Read the titles a person worked on, by job: the one reading the explore pages make.
 
     A title repeated across credits is kept once, its parts joined; the best of its parts says where it stands.
     Adult titles and those TMDB marks as videos are left out.
@@ -282,7 +234,7 @@ def person_credits(credits: Mapping[str, Any], job: CreditJob, *, media_type: Me
 
 
 class TmdbCatalogueReads:
-    """The catalogue's reads by criterion, over the client's own transport and language."""
+    """The catalogue's reads, over the client's own transport and language."""
 
     _transport: HttpTransport
     _language: str
@@ -305,165 +257,6 @@ class TmdbCatalogueReads:
             raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got {type(raw).__name__}")
         return raw
 
-    def _pages(self, path: str, params: Mapping[str, object], media_type: MediaType, max_pages: int) -> CatalogueTitles:
-        """Read the first pages of a list of titles.
-
-        Args:
-            path: The endpoint.
-            params: Its parameters, without the page.
-            media_type: The titles' type.
-            max_pages: The most pages read, one call each.
-
-        Returns:
-            The titles read and how many TMDB counts.
-
-        Raises:
-            ApiError: A call failed, or answered no list of titles: taken for the end, it would lose the ones after it.
-        """
-        rows: list[object] = []
-        total = 0
-        whole = True
-        for page in range(1, max_pages + 1):
-            raw = self._object(path, {**params, "language": self._language, "page": page})
-            results, pages = raw.get("results"), raw.get("total_pages")
-            if not isinstance(results, list) or not isinstance(pages, int):
-                raise ApiError(provider="tmdb", http_status=0, message=f"Page {page} of {path} is no list of titles")
-            rows.extend(results)
-            counted = raw.get("total_results")
-            total = counted if isinstance(counted, int) else len(rows)
-            if page >= pages:
-                break
-            # AN EMPTY PAGE BEFORE THE LAST is a gap, not the end: the count then says what is missing.
-            whole = whole and bool(results) and page < max_pages
-        titles = tuple(_titles_of(rows, media_type))
-        # READ TO THE END, WHAT WAS READ IS ALL THERE IS: an entry left out (no title, adult) is not one unread.
-        return CatalogueTitles(titles, len(titles) if whole else total)
-
-    def studio_titles(
-        self,
-        company_id: int,
-        media_type: MediaType,
-        *,
-        released_from: str | None = None,
-        released_to: str | None = None,
-        max_pages: int = 1,
-    ) -> CatalogueTitles:
-        """Read a studio's titles, the most popular first.
-
-        Args:
-            company_id: The studio's TMDB id.
-            media_type: Films or shows.
-            released_from: Only titles released on this ISO date or after.
-            released_to: Only titles released on this ISO date or before.
-            max_pages: The most pages read (20 titles each).
-
-        Returns:
-            The titles.
-
-        Raises:
-            ApiError: A call failed.
-        """
-        day = "first_air_date" if media_type == MediaType.TV else "primary_release_date"
-        params: dict[str, object] = {
-            "with_companies": company_id,
-            "sort_by": "popularity.desc",
-            "include_adult": "false",
-        }
-        if released_from is not None:
-            params[f"{day}.gte"] = released_from
-        if released_to is not None:
-            params[f"{day}.lte"] = released_to
-        return self._pages(f"/discover/{media_type}", params, media_type, max_pages)
-
-    def named_titles(self, words: str, media_type: MediaType, *, max_pages: int = 1) -> CatalogueTitles:
-        """Read the titles TMDB finds for some words, its best first.
-
-        Args:
-            words: The words.
-            media_type: Films or shows.
-            max_pages: The most pages read (20 titles each).
-
-        Returns:
-            The titles.
-
-        Raises:
-            ApiError: A call failed.
-        """
-        query = unicodedata.normalize("NFC", words)
-        return self._pages(f"/search/{media_type}", {"query": query, "include_adult": "false"}, media_type, max_pages)
-
-    def directed_films(self, person_id: int) -> CatalogueTitles:
-        """Read the films a person directed, announced ones included, in one call.
-
-        Args:
-            person_id: The person's TMDB id.
-
-        Returns:
-            The films.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        raw = self._object(f"/person/{person_id}/movie_credits", {"language": self._language})
-        titles = tuple(one.title for one in person_credits(raw, "directing", media_type=MediaType.MOVIE))
-        return CatalogueTitles(titles, len(titles))
-
-    def acted_titles(self, person_id: int, media_type: MediaType) -> CatalogueTitles:
-        """Read the films or shows a person plays a part in, in one call; appearances and small parts left out.
-
-        Args:
-            person_id: The person's TMDB id.
-            media_type: Films or shows.
-
-        Returns:
-            The titles.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        raw = self._object(f"/person/{person_id}/combined_credits", {"language": self._language})
-        titles = tuple(
-            one.title
-            for one in person_credits(raw, "acting")
-            if one.group == "main" and one.title.media_type == media_type
-        )
-        return CatalogueTitles(titles, len(titles))
-
-    def collection_films(self, collection_id: int) -> CatalogueTitles:
-        """Read the films of a collection, announced ones included, in one call.
-
-        Args:
-            collection_id: The collection's TMDB id.
-
-        Returns:
-            The films.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        raw = self._object(f"/collection/{collection_id}", {"language": self._language})
-        titles = tuple(_titles_of(raw.get("parts"), MediaType.MOVIE))
-        return CatalogueTitles(titles, len(titles))
-
-    def titles_by_imdb(self, imdb_id: str) -> CatalogueTitles:
-        """Read the film or show an IMDb id numbers.
-
-        Args:
-            imdb_id: The id (``tt…``).
-
-        Returns:
-            The title, or none when TMDB knows no title under it yet.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        raw = self._object(f"/find/{imdb_id}", {"external_source": "imdb_id", "language": self._language})
-        titles = (
-            *_titles_of(raw.get("movie_results"), MediaType.MOVIE)[:1],
-            *_titles_of(raw.get("tv_results"), MediaType.TV)[:1],
-        )
-        return CatalogueTitles(titles, len(titles))
-
     def film_facts(self, movie_id: int) -> FilmFacts:
         """Read a film's ids at the other providers, its release date and its length, in one call.
 
@@ -483,164 +276,3 @@ class TmdbCatalogueReads:
             release_date=_text(raw.get("release_date")) or None,
             runtime_minutes=runtime if isinstance(runtime := raw.get("runtime"), int) and runtime > 0 else None,
         )
-
-    def show_facts(self, tv_id: int) -> ShowFacts:
-        """Read a show's other ids and its number of episodes, in one call.
-
-        Args:
-            tv_id: The show's TMDB id.
-
-        Returns:
-            The facts.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        raw = self._object(f"/tv/{tv_id}", {"language": self._language, "append_to_response": "external_ids"})
-        appended = raw.get("external_ids")
-        episodes = raw.get("number_of_episodes")
-        return ShowFacts(
-            external_ids=parse_external_ids(appended) if isinstance(appended, dict) else {},
-            episodes=episodes if isinstance(episodes, int) and episodes > 0 else None,
-        )
-
-    def find_studios(self, name: str) -> list[NamedSubject]:
-        """Find studios by name, one page.
-
-        Args:
-            name: The name typed.
-
-        Returns:
-            The studios, each told by its country.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        return self._subjects(
-            "/search/company", name, image="logo_path", detail=lambda one: _text(one.get("origin_country"))
-        )
-
-    def find_directors(self, name: str) -> list[NamedSubject]:
-        """Find people by name, one page, the ones known for directing first.
-
-        Args:
-            name: The name typed.
-
-        Returns:
-            The people, each told by the titles it is best known for.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        return self._people(name, "Directing")
-
-    def _people(self, name: str, department: str) -> list[NamedSubject]:
-        """Find people by name, one page, the ones known for one department first.
-
-        Args:
-            name: The name typed.
-            department: TMDB's ``known_for_department`` laid before the others.
-
-        Returns:
-            The people.
-
-        Raises:
-            ApiError: The call failed.
-        """
-
-        def known_for(one: Mapping[str, Any]) -> str:
-            """Name what a person is best known for.
-
-            Args:
-                one: The raw person.
-
-            Returns:
-                Its best-known titles.
-            """
-            works = one.get("known_for")
-            names = [
-                _text(work.get("title")) or _text(work.get("name"))
-                for work in (works if isinstance(works, list) else [])
-                if isinstance(work, dict)
-            ]
-            return " · ".join([name for name in names if name][:2])
-
-        return self._subjects(
-            "/search/person",
-            name,
-            image="profile_path",
-            detail=known_for,
-            first=lambda one: one.get("known_for_department") == department,
-        )
-
-    def find_actors(self, name: str) -> list[NamedSubject]:
-        """Find people by name, one page, the ones known for acting first.
-
-        Args:
-            name: The name typed.
-
-        Returns:
-            The people, each told by the titles it is best known for.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        return self._people(name, "Acting")
-
-    def find_collections(self, name: str) -> list[NamedSubject]:
-        """Find collections by name, one page.
-
-        Args:
-            name: The name typed.
-
-        Returns:
-            The collections.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        return self._subjects("/search/collection", name, image="poster_path", detail=lambda one: "")
-
-    def _subjects(
-        self,
-        path: str,
-        name: str,
-        *,
-        image: str,
-        detail: Callable[[Mapping[str, Any]], str],
-        first: Callable[[Mapping[str, Any]], bool] | None = None,
-    ) -> list[NamedSubject]:
-        """Read one page of named subjects.
-
-        Args:
-            path: The search endpoint.
-            name: The name typed.
-            image: The field its picture's path is in.
-            detail: Reads what tells a subject from its namesakes.
-            first: Tells the subjects laid before the others; ``None`` keeps TMDB's order.
-
-        Returns:
-            The subjects.
-
-        Raises:
-            ApiError: The call failed.
-        """
-        query = unicodedata.normalize("NFC", name)
-        raw = self._object(path, {"query": query, "language": self._language, "include_adult": "false", "page": 1})
-        results = raw.get("results")
-        rows: list[Mapping[str, Any]] = [
-            one
-            for one in (results if isinstance(results, list) else [])
-            if isinstance(one, dict) and isinstance(one.get("id"), int) and _text(one.get("name"))
-        ]
-        if first is not None:
-            rows = sorted(rows, key=lambda one: not first(one))
-        return [
-            NamedSubject(
-                subject_id=one["id"],
-                name=_text(one.get("name")),
-                detail=detail(one),
-                image=_build_image_url(one.get(image), "w185") or None,
-            )
-            for one in rows
-        ]

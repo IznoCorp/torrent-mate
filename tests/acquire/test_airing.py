@@ -1029,30 +1029,3 @@ def test_a_poll_over_three_shows_one_unreadable_reads_all_three() -> None:
     assert unreadable.series_status == "Continuing"
     with pytest.raises(ProviderTitleUnreadableError):
         client.get_tv(UNREADABLE_ID)
-
-
-def test_the_seasons_out_are_those_a_follow_would_ask_for() -> None:
-    """One with an episode aired counts; one ahead, a special or one with no date does not."""
-    from personalscraper.acquire.airing import seasons_out
-    from personalscraper.core.identity import MediaRef
-
-    aired = {1: "2024-01-01", 2: "2024-06-01", 3: "2024-06-02", 4: ""}
-    details, episodes = MagicMock(), MagicMock()
-    details.get_tv.return_value.seasons = [_make_season(n) for n in (0, 1, 2, 3, 4)]
-    episodes.get_episodes.side_effect = lambda _id, season: [_make_episode(1, season, aired[season])]
-    registry, ref = _make_registry(details, episodes), MediaRef(tvdb_id=5, tmdb_id=6)
-    assert seasons_out(ref, "Show", registry, today=date(2024, 6, 1)) == 2
-
-
-def test_the_seasons_of_a_show_read_in_part_are_unknown() -> None:
-    """A season that could not be read, or the show itself: the number is not guessed."""
-    from personalscraper.acquire.airing import seasons_out
-    from personalscraper.core.identity import MediaRef
-
-    details, episodes = MagicMock(), MagicMock()
-    details.get_tv.return_value.seasons = [_make_season(1)]
-    episodes.get_episodes.side_effect = RuntimeError("down")
-    registry, ref = _make_registry(details, episodes), MediaRef(tvdb_id=5)
-    assert seasons_out(ref, "Show", registry, today=date(2024, 6, 1)) is None
-    details.get_tv.side_effect = RuntimeError("down")
-    assert seasons_out(ref, "Show", registry, today=date(2024, 6, 1)) is None
