@@ -336,7 +336,7 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
           {[
             <span data-part="run/trigger">
               {run.kind === MAINTENANCE && run.command
-                ? t("screens.system.runCommand", { command: commandName(run.command) })
+                ? commandName(run.command)
                 : t("screens.run.triggeredBy", {
                     trigger: t(`screens.system.trigger.${run.trigger}`, {
                       defaultValue: run.trigger,

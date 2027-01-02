@@ -1,7 +1,7 @@
 // A schedule's field: how often, at what time, and in words when that is; the cron code is its advanced entry.
 //
 // THE CODE WAS ALL IT OFFERED (« 0 1 * * 3 » in a text field, rehearsal of 2026-12-27), under a list that says « le
-// mercredi à 01 h 00 ». The choices are `schedule-choice.ts`'s; what they stand for is said under them, for a code
+// mercredi à 1 h 00 ». The choices are `schedule-choice.ts`'s; what they stand for is said under them, for a code
 // typed by hand too, before anything is validated.
 //
 // « VALIDER » READS ONE FIELD, this one's as any other's (`panel-setting.ts`): the input marked `field/input` holds

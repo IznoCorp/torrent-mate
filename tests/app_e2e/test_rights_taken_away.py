@@ -12,7 +12,7 @@ import pytest
 from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from playwright.sync_api import Page, Route, WebSocketRoute
 
@@ -38,6 +38,9 @@ _CLOSED: Final = (
 )
 
 _TITLE: Final = "An Invented Show"
+
+#: What is said as a page leaves with its right.
+_PAGE_GONE: Final = "Your rights have changed: this page is no longer available."
 
 
 @pytest.fixture(autouse=True)
@@ -115,6 +118,35 @@ def _keep(page: Page, name: str) -> None:
         page.screenshot(path=Path(_SCREENS) / f"{name}.png")
 
 
+def _one_follow(page: Page, seen: Callable[[], bool]) -> None:
+    """Answer the follows with one show's, its sheet served to whoever reads the library.
+
+    Args:
+        page: The page.
+        seen: Whether the account sees it now.
+    """
+    show: dict[str, Any] = {"title": _TITLE, "kind": "show", "ids": {"tvdb": 77}, "year": 2031, "poster": None}
+    follow = {
+        **show,
+        "status": "to_grab",
+        "owned": 0,
+        "aired": 46,
+        "nextAirDate": None,
+        "searches": 1,
+        "showStatus": None,
+        "addedAt": 1790000000,
+        "requesters": [{"id": "somebody", "name": "Somebody Else"}],
+    }
+    page.route(
+        "**/api/v1/acquisition/followed",
+        lambda route: route.fulfill(json=[follow] if seen() else []),
+    )
+    page.route("**/api/v1/acquisition/followed/*/completeness", lambda route: route.fulfill(json={"seasons": []}))
+    page.route("**/api/v1/media/tvdb/77/seasons*", lambda route: route.fulfill(json={"seasons": []}))
+    # THE MEDIUM'S OWN SHEET STAYS: whoever reads the library may read it.
+    page.route("**/api/v1/media/tvdb/77?*", lambda route: route.fulfill(json={**show, "seasons": []}))
+
+
 def _answer(page: Page, origin: str, address: str) -> str:
     """Open an address, and read what it answers.
 
@@ -164,6 +196,33 @@ def test_a_right_given_draws_its_page_and_withdrawn_takes_it_away(app_server: Ap
     page.locator('[data-part="system/index"]').wait_for()
     member.move(*_MEMBER)
     page.locator('[data-part="empty-state"]').wait_for(timeout=2_000)
+    page.get_by_text(_PAGE_GONE).wait_for(timeout=2_000)
+
+
+@pytest.mark.parametrize(("width", "height"), _SIZES)
+def test_a_page_taken_away_says_so_and_closes_the_panel_open_over_it(
+    app_server: AppServer, signed_in_page: Page, width: int, height: int
+) -> None:
+    """The member's own follow stood open over the library its page had become, and no word said why."""
+    page = signed_in_page
+    page.set_viewport_size({"width": width, "height": height})
+    member = _Member(page)
+    _one_follow(page, lambda: True)
+    page.goto(f"{app_server.origin}/acquisition")
+    page.locator("#view").get_by_text(_TITLE).first.click()
+    shown = page.locator("#sheet:is([data-open], [data-docked])")
+    shown.get_by_text(_TITLE).first.wait_for()
+
+    member.move("library.read")
+
+    page.get_by_text(_PAGE_GONE).wait_for(timeout=2_000)
+    shown.wait_for(state="detached")
+    page.wait_for_url("**/media")
+    _keep(page, f"page-gone-{width}")
+    # THE ENTRY THE PANEL STOOD ON went with it: the page is the library's, and stays so.
+    page.wait_for_timeout(600)
+    assert page.evaluate("location.pathname") == "/media"
+    assert page.locator('[data-part="empty-state"]', has_text="/acquisition").count() == 0
 
 
 @pytest.mark.parametrize(("width", "height"), _SIZES)
@@ -192,26 +251,7 @@ def test_a_follow_left_open_closes_when_its_medium_is_hidden(
     page.set_viewport_size({"width": width, "height": height})
     member = _Member(page)
     member.rights = [*_MEMBER, "acquisition.see.others"]
-    show: dict[str, Any] = {"title": _TITLE, "kind": "show", "ids": {"tvdb": 77}, "year": 2031, "poster": None}
-    follow = {
-        **show,
-        "status": "to_grab",
-        "owned": 0,
-        "aired": 46,
-        "nextAirDate": None,
-        "searches": 1,
-        "showStatus": None,
-        "addedAt": 1790000000,
-        "requesters": [{"id": "somebody", "name": "Somebody Else"}],
-    }
-    page.route(
-        "**/api/v1/acquisition/followed",
-        lambda route: route.fulfill(json=[follow] if "acquisition.see.others" in member.rights else []),
-    )
-    page.route("**/api/v1/acquisition/followed/*/completeness", lambda route: route.fulfill(json={"seasons": []}))
-    page.route("**/api/v1/media/tvdb/77/seasons*", lambda route: route.fulfill(json={"seasons": []}))
-    # THE MEDIUM'S OWN SHEET STAYS: whoever reads the library may read it.
-    page.route("**/api/v1/media/tvdb/77?*", lambda route: route.fulfill(json={**show, "seasons": []}))
+    _one_follow(page, lambda: "acquisition.see.others" in member.rights)
     page.goto(f"{app_server.origin}/acquisition")
     page.locator("#view").get_by_text(_TITLE).first.click()
     # Beside its list on a desktop, over it on a phone.

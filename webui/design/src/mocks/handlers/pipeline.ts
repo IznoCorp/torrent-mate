@@ -370,7 +370,7 @@ export function pipelineRoutes(): MockRoute[] {
         (run) => kind === EVERY_KIND || run.kind === kind,
       );
       const ordered = [...matching].sort(
-        (left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt),
+        (left, right) => Date.parse(right.endedAt ?? right.startedAt) - Date.parse(left.endedAt ?? left.startedAt),
       );
       if (request.query.get("sort") === OLDEST_FIRST) ordered.reverse();
       return {

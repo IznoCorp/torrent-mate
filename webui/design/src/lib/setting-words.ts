@@ -29,7 +29,7 @@
 // stop at the component boundary: « no UI string lives in the code ».
 import i18next from "i18next";
 import fr from "../i18n/fr.json";
-import { dayInMonth } from "./clock";
+import { dayInMonth, hourAndMinute } from "./clock";
 
 /** How many members of a list are named before the rest are counted. */
 const NAMED_MEMBERS = 3;
@@ -43,16 +43,6 @@ const NAMED_MEMBERS = 3;
  */
 function say(key: string, values?: Record<string, unknown>): string {
   return i18next.t(`settingValue.${key}`, values ?? {});
-}
-
-/**
- * Pads one number to two digits, the way a clock reads.
- *
- * @param value The number.
- * @returns Two digits.
- */
-function twoDigits(value: number | string): string {
-  return String(value).padStart(2, "0");
 }
 
 // One cron field as the scheduler's arithmetic reads it: `*`, a number or a range, an optional step, in a list.
@@ -181,13 +171,12 @@ export function evenStep(values: readonly number[], span: number): number | null
  */
 function momentsInWords(minutes: readonly number[], hours: readonly number[]): string {
   const everyHour = hours.length === 24;
-  const clock = (hour: number, minute: number) => say("clockTime", { hour: twoDigits(hour), minute: twoDigits(minute) });
   if (minutes.length === 1) {
     if (everyHour) return say("everyHourAtMinute", { minute: minutes[0] });
     const step = evenStep(hours, 24);
     // TWO TIMES A DAY ARE NAMED; an even spread of three and more is an interval.
-    if (step !== null && hours.length > 2) return say("everyHoursFrom", { hours: step, time: clock(hours[0], minutes[0]) });
-    return say("atTime", { time: enumerated(hours.map((hour) => clock(hour, minutes[0]))) });
+    if (step !== null && hours.length > 2) return say("everyHoursFrom", { hours: step, time: hourAndMinute(hours[0], minutes[0]) });
+    return say("atTime", { time: enumerated(hours.map((hour) => hourAndMinute(hour, minutes[0]))) });
   }
   const step = minutes[0] === 0 ? evenStep(minutes, 60) : null;
   const often = step === null ? say("atMinutes", { minutes: enumerated(minutes.map(String)) })
@@ -245,7 +234,7 @@ export function scheduleInWords(expression: string): string {
   const hours = ascending(hour, 1);
   const days = daysInWords(dayOfMonth, month, weekday);
   if (minutes.length === 1 && hours.length === 1) {
-    const time = say("clockTime", { hour: twoDigits(hours[0]), minute: twoDigits(minutes[0]) });
+    const time = hourAndMinute(hours[0], minutes[0]);
     if (days === null) return say("everyDayAt", { time });
     if (/^\d$/.test(weekday) && dayOfMonth === "*" && month === "*") {
       return say("onDayAt", { day: say(`days.${Number(weekday) % 7}`), time });

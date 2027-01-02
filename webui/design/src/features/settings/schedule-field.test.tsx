@@ -22,7 +22,7 @@ describe("a schedule's field", () => {
     expect(html).toContain('data-part="field/schedule-weekday"');
     expect(html).toMatch(/type="time"[^>]*value="01:00"/);
     expect(html).toMatch(/<input type="hidden" data-part="field\/input" data-field="schedules:one"[^>]*value="0 1 \* \* 3"/);
-    expect(html).toContain("le mercredi à 01 h 00"); // french-ok: the app's rendered output
+    expect(html).toContain("le mercredi à 1 h 00"); // french-ok: the app's rendered output
   });
 
   it("opens on the code itself when no choice says it, with its meaning in words", () => {
@@ -30,7 +30,7 @@ describe("a schedule's field", () => {
 
     expect(html).toMatch(/data-part="field\/input"[^>]*type="text"[^>]*value="0 3 1 \* \*"/);
     expect(html).not.toContain('type="time"');
-    expect(html).toContain("à 03 h 00, le 1er du mois"); // french-ok: the app's rendered output
+    expect(html).toContain("à 3 h 00, le 1er du mois"); // french-ok: the app's rendered output
   });
 
   // Preprod reading, 2026-12-27: the row then read « non défini », as if the job ran no more.
