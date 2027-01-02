@@ -29,8 +29,8 @@ import { useEffect, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import { useRights } from "../../lib/account";
 import { momentOf } from "../../lib/clock";
+import { typesReceivedBy } from "../../lib/notification-rights";
 import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
 import { Disclosure } from "../../ui/disclosure";
@@ -38,6 +38,7 @@ import { AwaitedRoom } from "../../ui/state-surfaces";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
 import { endedSince, useStateFacts } from "./notice-state";
 import { noticeInWords } from "./notice-words";
+import { useAccount } from "./queries";
 import { forgetEndings, useEndings, WORDS, type Ending } from "./session-end";
 import { shownAndFolded } from "./sessions-shown";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
@@ -230,7 +231,13 @@ export function SessionsSection({ still, landed }: { still: boolean; landed: boo
 export function NoticesList({ landed }: { landed: boolean }): ReactElement {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const rights = useRights();
+  // WHAT THE ACCOUNT IS SENT, by its role alone as the server reads it: an instance that forbids following still
+  // tells of the titles followed before.
+  const account = useAccount().data;
+  const sent = account === undefined ? [] : typesReceivedBy(account);
+  const holds = ["signIns", ...(sent.includes("system.disk_full") ? ["machine"] : []),
+    ...(sent.includes("acquisition.arrived") ? ["replaced"] : []),
+    ...(sent.some((type) => !type.startsWith("system.") && type !== "account.sign_in") ? ["elsewhere"] : [])];
   const notices = useNotices();
   const [marking, setMarking] = useState<"rest" | "marking" | "failed" | "held">("rest");
   const list = notices.data?.notices ?? [];
@@ -269,9 +276,7 @@ export function NoticesList({ landed }: { landed: boolean }): ReactElement {
           received « disque plein » looked for it here), the acquisition and tracker pushes are not. Each sentence is
           for those its notices reach: a guest read of alerts and of follows they never have. */}
       <p className={qualityHint()} data-part="profile/notices-holds">
-        {(["signIns", ...(rights.holds("system.view") ? ["machine"] : []), ...(rights.holds("acquisition.follow") ? ["replaced"] : []),
-          ...(rights.holdsAny(["acquisition.follow", "trackers.view", "system.view"]) ? ["elsewhere"] : [])])
-          .map((one) => t(`${WORDS}.notices.holds.${one}`)).join(" ")}
+        {holds.map((one) => t(`${WORDS}.notices.holds.${one}`)).join(" ")}
       </p>
       {state === "loading" ? (
         <p className={qualityHint()} role="status" data-part="profile/notices-loading">{t(`${WORDS}.notices.loading`)}</p>

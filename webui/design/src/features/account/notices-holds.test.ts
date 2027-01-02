@@ -12,20 +12,16 @@ import i18next from "../../i18n";
 import EN from "../../i18n/en.json";
 import FR from "../../i18n/fr.json";
 
-const held = vi.hoisted(() => ({ notices: undefined as object | undefined, rights: [] as string[] }));
-
-vi.mock("../../lib/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/account")>()),
-  useRights: () => ({
-    known: true, forbidden: [], holds: (right: string) => held.rights.includes(right),
-    holdsAny: (rights: readonly string[]) => rights.some((right) => held.rights.includes(right)),
-  }),
-}));
+const held = vi.hoisted(() => ({ notices: undefined as object | undefined, rights: [] as string[], forbidden: [] as string[] }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  // THE NOTICES ALONE ARE ANSWERED: the account and the machine's facts are not read here.
-  useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === "/api/v1/notices" ? held.notices : undefined, isError: false, isPending: false, error: null, refetch: vi.fn() }),
+  // THE NOTICES AND THE ACCOUNT ALONE ARE ANSWERED: the machine's facts are not read here.
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({
+    data: queryKey[0] === "/api/v1/notices" ? held.notices
+      : queryKey[0] === "/api/v1/auth/me" ? { id: "a", role: { id: "r", rights: held.rights }, forbiddenWrites: held.forbidden } : undefined,
+    isError: false, isPending: false, error: null, refetch: vi.fn(),
+  }),
 }));
 
 /** The notices block, as markup. */
@@ -62,6 +58,22 @@ describe("the notices section", () => {
     expect(html).toContain(SAID.replaced);
     expect(html).toContain(SAID.elsewhere);
     expect(html).not.toContain(SAID.machine);
+  });
+
+  // WHAT AN ACCOUNT RECEIVES IS ITS ROLE'S, as the server sends it: each push it gets and would look for here is said.
+  it("tells those who receive « À traiter » alone that it is not listed here", async () => {
+    Object.assign(held, { notices: { notices: [] }, rights: ["library.read", "acquisition.todo.view"] });
+    const html = await block();
+    expect(html).toContain(SAID.elsewhere);
+    expect(html).not.toContain(SAID.replaced);
+  });
+
+  it("says the same on an instance that forbids following", async () => {
+    Object.assign(held, { notices: { notices: [] }, rights: ["library.read", "acquisition.follow"], forbidden: ["acquisition.follow"] });
+    const html = await block();
+    expect(html).toContain(SAID.replaced);
+    expect(html).toContain(SAID.elsewhere);
+    held.forbidden = [];
   });
 
   it("names the sign-ins and the machine's alerts it keeps, and the pushes it does not, in both languages", () => {
