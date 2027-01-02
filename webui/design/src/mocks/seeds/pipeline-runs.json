@@ -1361,7 +1361,8 @@
     ],
     "error": null,
     "optionsJson": null,
-    "outputTail": null
+    "outputTail": null,
+    "outputRemoved": true
   },
   {
     "runUid": "74bd260c44d14630848d8a59658b8506",

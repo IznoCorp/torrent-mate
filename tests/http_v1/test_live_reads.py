@@ -21,6 +21,7 @@ _SOURCES: Final = _ROOT / "webui" / "design" / "src"
 _UNDER: Final[dict[str, str]] = {
     "readRun": "readPipelineHistory",
     "readFollowCompleteness": "readFollows",
+    "readRemoteResume": "readRemote",
 }
 
 

@@ -25,6 +25,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+#: The preprod's three stores, their names carrying the environment.
+_STAGING_STORES = ("library-staging.db", "acquire-staging.db", "app-staging.db")
+
+
 def _store(path: Path, rows: int = 100) -> None:
     """Make an invented store in WAL mode, its rows in one table of two.
 
@@ -56,6 +60,7 @@ class Machine:
         self.v0 = self.home / "v0-data"
         self.v1 = self.home / ".torrentmate" / "data"
         self.backups = self.home / ".torrentmate" / "backups"
+        self.staging = self.home / ".torrentmate" / "data-staging"
         self.client = self.home / "client" / "BT_backup"
         self.log = root / "snapshot.log"
         self.alert = root / "ALERT.txt"
@@ -67,13 +72,37 @@ class Machine:
         (self.v1 / "ingested_torrents.json").write_text("{}\n", encoding="utf-8")
         (self.v1 / "acquire.db.pre-migration-3.bak").write_text("old", encoding="utf-8")
 
-    def snapshot(self, *args: str, stamp: str = "20261201-023000", v0: str | None = None) -> int:
+    def with_a_preprod(self) -> None:
+        """Lay out the preprod's data folder, with everything that is no part of it."""
+        for name in _STAGING_STORES:
+            _store(self.staging / name)
+        (self.staging / ".tm-environment").write_text("staging\n", encoding="utf-8")
+        (self.staging / "ingested_torrents.json").write_text("{}\n", encoding="utf-8")
+        _store(self.staging / "app-staging.db.before-wave-9.db")
+        _store(self.staging / "library-staging.before-relink.db")
+        (self.staging / "app-staging.db.pre-migration-58.bak").write_text("old", encoding="utf-8")
+        _store(self.staging / "before-wave-9" / "app-staging.db")
+
+    def held(self, name: str) -> set[str]:
+        """What a daily snapshot holds.
+
+        Args:
+            name: The archive.
+
+        Returns:
+            Its files, below its own folder.
+        """
+        with tarfile.open(self.backups / "daily" / name) as tar:
+            return {member.name.partition("/")[2] for member in tar if member.isfile()}
+
+    def snapshot(self, *args: str, stamp: str = "20261201-023000", v0: str | None = None, **said: str) -> int:
         """Take a snapshot.
 
         Args:
             *args: The script's arguments.
             stamp: The date it is taken as.
             v0: What ``TM_V0_DATA`` says, v0's folder when ``None``.
+            **said: Other variables of the script.
 
         Returns:
             The exit status.
@@ -90,6 +119,7 @@ class Machine:
             "TM_PYTHON": sys.executable,
             "TM_STAMP": stamp,
             "TM_CLIENT_STATE": str(self.client),
+            **said,
         }
         return subprocess.run(["bash", str(_SNAPSHOT), *args], env=env, check=False, timeout=60).returncode
 
@@ -239,6 +269,76 @@ def test_the_secrets_archive_needs_the_certificate(machine: Machine, tmp_path: P
     done = subprocess.run(restore, capture_output=True, text=True, check=False)
     assert done.returncode == 0 and ".torrentmate/.env-prod" in done.stdout, done.stderr
     assert "planted" not in machine.log.read_text(encoding="utf-8")
+
+
+def test_the_preprod_is_saved_with_production(machine: Machine) -> None:
+    """Its stores and its state files, and none of the copies kept beside them; the check says it in words."""
+    machine.with_a_preprod()
+    assert machine.snapshot() == 0, machine.log.read_text(encoding="utf-8")
+    held = {path for path in machine.held(machine.dailies[0]) if path.startswith("staging/")}
+    wanted = (*_STAGING_STORES, "ingested_torrents.json", ".tm-environment")
+    assert held == {f"staging/{name}" for name in wanted}
+    done = machine.check("--covers", str(machine.v1), "--covers", str(machine.staging))
+    assert done.returncode == 0, done.stdout
+    assert "✓ staging/app-staging.db (user_version 7, 2 tables) restores" in done.stdout
+    assert "✓ production: the snapshot holds the 4 stores and state files" in done.stdout
+    assert "✓ the preprod: the snapshot holds the 4 stores and state files" in done.stdout
+
+
+@pytest.mark.parametrize("store", _STAGING_STORES)
+@pytest.mark.parametrize("harm", ["missing", "corrupt"])
+def test_a_preprod_that_cannot_be_saved_never_holds_production_back(machine: Machine, store: str, harm: str) -> None:
+    """Production's snapshot is rotated in without it, nothing half saved, and the alert names the preprod."""
+    machine.with_a_preprod()
+    if harm == "missing":
+        (machine.staging / store).unlink()
+    else:
+        with (machine.staging / store).open("r+b") as file:
+            file.seek(4096)
+            file.write(b"\xff" * 4096)
+    assert machine.snapshot() == 1
+    held = machine.held(machine.dailies[0])
+    assert {"v1/library.db", "v1/acquire.db", "v1/app.db", "v0/library.db"} <= held
+    assert not [path for path in held if path.startswith("staging/")]
+    told = machine.alert.read_text(encoding="utf-8")
+    assert "the PREPROD is not in this snapshot" in told and store in told
+    assert "NOT rotated in" not in told
+    assert machine.check("--covers", str(machine.v1)).returncode == 0
+    done = machine.check("--covers", str(machine.staging))
+    assert done.returncode == 1
+    assert f"✗ the preprod: {machine.staging}/" in done.stdout
+
+
+def test_production_s_failure_is_told_as_its_own(machine: Machine) -> None:
+    """The preprod is whole, and the alert does not speak of it."""
+    machine.with_a_preprod()
+    (machine.v1 / "app.db").unlink()
+    assert machine.snapshot() == 1
+    assert machine.dailies == []
+    told = machine.alert.read_text(encoding="utf-8")
+    assert "v1: required store app.db missing" in told and "PREPROD" not in told
+
+
+@pytest.mark.parametrize("left_out", [True, False])
+def test_a_machine_without_a_preprod_is_no_alert(machine: Machine, left_out: bool) -> None:
+    """Its folder gone, or given up by ``TM_STAGING_DATA=none``: the log says it."""
+    if left_out:
+        machine.with_a_preprod()
+    assert machine.snapshot(**({"TM_STAGING_DATA": "none"} if left_out else {})) == 0
+    assert not machine.alert.exists()
+    assert not [path for path in machine.held(machine.dailies[0]) if path.startswith("staging/")]
+    assert f"staging: {'left out' if left_out else 'SKIPPED'}" in machine.log.read_text(encoding="utf-8")
+
+
+def test_the_check_refuses_a_folder_no_snapshot_holds(machine: Machine, tmp_path: Path) -> None:
+    """Dev's data is not saved: the check does not answer for it."""
+    dev = tmp_path / "data-dev"
+    dev.mkdir()
+    (dev / ".tm-environment").write_text("dev\n", encoding="utf-8")
+    assert machine.snapshot() == 0
+    done = machine.check("--covers", str(dev))
+    assert done.returncode == 1
+    assert "« dev », which no snapshot holds" in done.stdout
 
 
 def _client(folder: Path, torrents: int) -> None:

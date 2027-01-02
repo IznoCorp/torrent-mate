@@ -263,7 +263,7 @@ def test_a_filing_cut_before_its_notice_was_sent_is_said_by_the_next_worker(
         told.append(list(push.codes))
         saved["tunnel-1"] = str(dest)  # left to its own dispatch until then
 
-    assert told == [[], ["acquisition.arrived.episode"], ["acquisition.arrived.episode"]]
+    assert told == [[], ["acquisition.arrived.filed_episode"], ["acquisition.arrived.filed_episode"]]
 
 
 def test_a_journey_killed_after_its_filing_gives_exactly_one_notice(
@@ -301,7 +301,7 @@ def test_a_journey_killed_after_its_filing_gives_exactly_one_notice(
         told.append(list(push.codes))
 
     assert tunnel.filed_path == str(dest)
-    assert told == [["acquisition.arrived"], ["acquisition.arrived"]]
+    assert told == [["acquisition.arrived.filed"], ["acquisition.arrived.filed"]]
 
 
 @pytest.mark.parametrize(

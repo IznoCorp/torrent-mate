@@ -14,6 +14,11 @@ import { LATEST, latestQuery, playbacksQuery } from "./queries";
 import { PlaybackRow, ViewingRow } from "./rows";
 import { headingLine, rows } from "./variants";
 import { useKeptOrder } from "./kept-order";
+import { TelevisionCards } from "./remote-cards";
+import { chooseDevice, useRemoteState } from "./remote-session";
+import { openRemote } from "./remote-start";
+import { RemoteView } from "./remote-view";
+import { televisionOf, useTelevisions } from "./use-remote";
 
 /** The latest viewings, under an « En cours » with nothing in it. */
 function Latest(): ReactElement | null {
@@ -41,6 +46,15 @@ export function PlayingTab(): ReactElement {
   const now = useNow(read.dataUpdatedAt);
   const playbacks = useKeptOrder(read.data?.playbacks ?? [], (one) => one.playId);
   const chosen = useUiState().playChosen;
+  const televisions = useTelevisions();
+  const commanded = useRemoteState().deviceId;
+  const cards = (beside: boolean, shownId?: number) => televisions.on && televisions.devices.length > 0 ? (
+    <TelevisionCards devices={televisions.devices} chosen={shownId} onOpen={(id) => {
+      if (!beside) return openRemote(id);
+      chooseDevice(id);
+      writeUiState({ playChosen: undefined });
+    }} />
+  ) : null;
   if (read.isError && !read.data) {
     return <SurfaceError subject={t("screens.playback.nowSubject")} failure={read.error} onRetry={() => void read.refetch()} />;
   }
@@ -56,7 +70,7 @@ export function PlayingTab(): ReactElement {
       </>
     );
   }
-  if (playbacks.length === 0) {
+  if (playbacks.length === 0 && !cards(false)) {
     return (
       <>
         <div className={emptyNote()} data-part="playback/empty">
@@ -67,19 +81,40 @@ export function PlayingTab(): ReactElement {
       </>
     );
   }
-  // BESIDE THE LIST, ONE IS ALWAYS SHOWN: the one chosen, or the first once the chosen one has stopped.
-  const shown = playbacks.find((one) => one.playId === chosen);
+  // BESIDE THE LIST, ONE IS ALWAYS SHOWN: the one chosen, or the first once the chosen one has stopped. Where the
+  // remote is offered, a television's playback, or nothing chosen, is shown as its remote.
+  const picked = playbacks.find((one) => one.playId === chosen);
+  const commandable = (id: number | undefined) => televisions.devices.find((one) => one.device.id === id);
+  const television = televisions.on
+    ? picked ? commandable(picked.device?.id) : televisionOf(televisions.devices, commanded)
+    : undefined;
+  const shown = picked ?? (television ? undefined : playbacks[0]);
   return (
     <SplitView
-      chooseDefault={() => writeUiState({ playChosen: playbacks[0].playId })}
+      chooseDefault={() => { if (!televisions.on && playbacks[0]) writeUiState({ playChosen: playbacks[0].playId }); }}
       list={(beside) => (
-        <div className={rows()} data-part="playback/list">
-          {playbacks.map((one) => (
-            <PlaybackRow key={one.playId} playback={one} now={now} selected={beside && one === shown} />
-          ))}
+        <div className="flex flex-col gap-7">
+          {cards(beside, beside ? television?.device.id : undefined)}
+          {playbacks.length === 0 ? (
+            <>
+              <div className={emptyNote()} data-part="playback/empty">
+                <b>{t("screens.playback.empty")}</b>
+                {t("screens.playback.emptyBody")}
+              </div>
+              <Latest />
+            </>
+          ) : (
+            <div className={rows()} data-part="playback/list">
+              {playbacks.map((one) => (
+                <PlaybackRow key={one.playId} playback={one} now={now} selected={beside && one === shown} />
+              ))}
+            </div>
+          )}
         </div>
       )}
-      detail={(beside) => beside && shown ? <PlaybackDetail key={shown.playId} playback={shown} now={now} /> : null}
+      detail={(beside) => !beside ? null : television
+        ? <RemoteView key={television.device.id} device={television} layout="pane" />
+        : shown ? <PlaybackDetail key={shown.playId} playback={shown} now={now} /> : null}
     />
   );
 }

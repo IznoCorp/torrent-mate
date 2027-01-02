@@ -286,7 +286,11 @@ def test_an_item_is_read_with_its_ids_and_its_tracks(server: FakePlex) -> None:
         (5, "audio", "French", True),
         (6, "subtitle", "English", False),
     ]
-    assert server.asked("/library/metadata/901")[0].query == {"includeGuids": "1"}
+    assert server.asked("/library/metadata/901")[0].query == {
+        "includeGuids": "1",
+        "includeChapters": "1",
+        "includeMarkers": "1",
+    }
 
 
 def test_the_episodes_of_a_show_are_read_in_one_request(server: FakePlex) -> None:

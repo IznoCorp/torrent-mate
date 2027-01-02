@@ -16,6 +16,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.notifications.arrivals import plex_word_in
 from personalscraper.app.notifications.askers import askers_of, better_copy_of
 from personalscraper.app.notifications.push_events import (
     AppStoreAccounts,
@@ -25,7 +26,7 @@ from personalscraper.app.notifications.push_events import (
     job_failed_entry,
 )
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, push_memory_of
-from personalscraper.app.notifications.titles import disk_name, medium_title, shown_title
+from personalscraper.app.notifications.titles import disk_id, disk_name, medium_title, shown_title
 from personalscraper.app.store.store import build_app_store
 from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import EventBus
@@ -161,10 +162,12 @@ def build_push_relay(
         ),
         memory=push_memory_of(config),
         disk_name_of=partial(disk_name, config),
+        disk_id_of=partial(disk_id, config),
         notices=AppStoreNotices(store, bus=bus),
         asked_by=partial(askers_of, lambda: build_acquire_store(config.acquire)),
         better_copy_of=partial(better_copy_of, lambda: build_acquire_store(config.acquire), store),
         shown_title=partial(shown_title, titles),
+        plex_word=partial(plex_word_in, store),
     )
 
 
@@ -378,6 +381,8 @@ def rearm_health_finding(config: Config) -> None:
         config: The typed configuration.
     """
     try:
-        push_memory_of(config).forget(HEALTH_FINDING)
+        memory = push_memory_of(config)
+        memory.forget(HEALTH_FINDING)
+        memory.forget_disks_back(())
     except Exception:  # the check's own outcome stands
         log.warning("health_finding_not_rearmed", exc_info=True)

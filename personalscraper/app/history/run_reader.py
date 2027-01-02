@@ -20,7 +20,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.history.uncoded import HEALTH_COMMAND, uncoded_failure
-from personalscraper.core.run_history_port import RunHistoryUnavailable, ended_as
+from personalscraper.core.run_history_port import RUN_SUCCESS, RunHistoryUnavailable, ended_as
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
@@ -280,6 +280,19 @@ def _in_error(steps: tuple[PipelineStepRecord, ...]) -> int:
         The sum.
     """
     return sum(step.error_count or 0 for step in steps)
+
+
+def went_whole(outcome: str | None, steps_json: str | None) -> bool:
+    """Say whether a run is shown as a success: recorded so, with no item in error in its steps.
+
+    Args:
+        outcome: The recorded outcome.
+        steps_json: Its recorded steps.
+
+    Returns:
+        ``True`` for one that left nothing undone.
+    """
+    return ended_as(outcome, _in_error(_step_records(steps_json))) == RUN_SUCCESS
 
 
 def _run_row(row: sqlite3.Row) -> RunRow:

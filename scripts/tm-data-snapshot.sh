@@ -11,15 +11,19 @@
 #       app.db. The previous version: library.db and acquire.db of its own folder, required while TM_V0_DATA names one;
 #       TM_V0_DATA=none once that version is given up. Of each: every other *.db, the small top-level *.json state
 #       files, .tm-environment.
-#   This script NEVER writes in either data folder: it only reads them.
+#   staging: the preprod's folder (TM_STAGING_DATA), its content going to production at the switchover. Its three stores
+#       are wanted, library-staging.db, acquire-staging.db, app-staging.db; its dated copies (*.before-*) are left out.
+#       It is taken whole or not at all, once production's part is good: when it fails, the snapshot is kept WITHOUT it
+#       and an alert says so. Its folder gone, or TM_STAGING_DATA=none: said in the log, no alert.
+#   This script NEVER writes in a data folder: it only reads them.
 #   Left out: *.bak, *.pre-*, -wal, -shm, *.lock, logs, and the *.key files (the secrets archive takes them).
 #
 # HOW: each SQLite store is copied with the backup API (sqlite3 .backup, source opened read-only) into a temporary
 #   folder, switched to journal_mode=DELETE (one self-contained file), checked with PRAGMA integrity_check, its
 #   user_version compared with the source's, its rows counted table by table ON THE COPY. A snapshot is one file,
-#   daily/tm-data-<YYYYMMDD-HHMMSS>.tar.gz, holding v0/ v1/ and manifest.json (sha256, size, user_version, integrity,
+#   daily/tm-data-<YYYYMMDD-HHMMSS>.tar.gz, holding v0/ v1/ staging/ and manifest.json (sha256, size, user_version, integrity,
 #   row counts). One file a snapshot on purpose: a mirror that counts deleted files sees one a day.
-#   A snapshot that fails any of this is NOT rotated in; the previous ones stay; an alert goes out.
+#   A snapshot whose v0 or v1 fails any of this is NOT rotated in; the previous ones stay; an alert goes out.
 #   INDEX.tsv lists every snapshot with the sha256 of its archive.
 #
 # SECRETS: tm_secrets_backup.py, expected beside this file, encrypts them to the operator's public certificate: with each
@@ -46,6 +50,7 @@ export COPYFILE_DISABLE=1                                       # no ._ AppleDou
 TM_ROOT="${TM_ROOT:-$HOME/.torrentmate}"
 V0_DATA="${TM_V0_DATA:-$HOME/dev/PersonalScraper/.data}"         # the previous version's; « none » once given up
 V1_DATA="${TM_V1_DATA:-$TM_ROOT/data}"                           # paths.data_dir of config-prod
+STAGING_DATA="${TM_STAGING_DATA:-$TM_ROOT/data-staging}"           # paths.data_dir of config-staging; « none » to leave it out
 BACKUP_DIR="${TM_BACKUP_DIR:-$TM_ROOT/backups}"
 STATE_DIR="${TM_STATE_DIR:-$HOME/.local/state/tm-data-snapshot}"  # temp work and lock, on the internal APFS
 RECIPIENT="${TM_RECIPIENT:-$BACKUP_DIR/backup-recipient.pem}"
@@ -86,9 +91,10 @@ size_of() { wc -c < "$1" | tr -d ' '; }
 # iso_week STAMP : its ISO year and week, by macOS's date or by GNU's
 iso_week() { date -j -f '%Y%m%d-%H%M%S' "$1" '+%G-W%V' 2>/dev/null || date -d "${1%-*}" '+%G-W%V'; }
 
-# skipped NAME : 0 when the name is a copy, a WAL file or a lock that is never saved
+# skipped TAG/NAME : 0 when the name is a copy, a WAL file or a lock that is never saved
 skipped() {
   case "$1" in
+    staging/*.before-*) return 0 ;;
     *.bak|*.bak-*|*.pre-*|*.legacy-bak|*-wal|*-shm|*.lock|*.tmp|*.log) return 0 ;;
   esac
   return 1
@@ -191,15 +197,28 @@ snap_folder() {
   shopt -s nullglob dotglob
   for f in "$dir"/*.db; do
     [ -f "$f" ] || continue
-    name=${f##*/}; skipped "$name" && continue
+    name=${f##*/}; skipped "$tag/$name" && continue
     if copy_store "$f" "$SNAP/$tag/$name" "$tag/$name"; then ENTRIES+=("$STORE_JSON"); else FAILED=1; fi
   done
   for f in "$dir"/*.json "$dir"/.tm-environment; do
     [ -f "$f" ] || continue
-    name=${f##*/}; skipped "$name" && continue
+    name=${f##*/}; skipped "$tag/$name" && continue
     if copy_file "$f" "$SNAP/$tag/$name" "$tag/$name"; then ENTRIES+=("$STORE_JSON"); fi
   done
   shopt -u nullglob dotglob
+}
+
+# snap_staging : the preprod's folder, whole or not at all; production's snapshot never waits on it
+snap_staging() {
+  local held=${#ENTRIES[@]}
+  if [ "$STAGING_DATA" = none ]; then log "staging: left out (TM_STAGING_DATA=none)"; return; fi
+  if [ ! -d "$STAGING_DATA" ]; then log "staging: SKIPPED — no data folder at $STAGING_DATA"; return; fi
+  snap_folder staging "$STAGING_DATA" library-staging.db acquire-staging.db app-staging.db
+  [ "$FAILED" = 1 ] || return
+  FAILED=0
+  ENTRIES=("${ENTRIES[@]:0:$held}")
+  rm -rf "$SNAP/staging"
+  alert "the PREPROD is not in this snapshot (a store failed its copy or its checks); production's part is good"
 }
 
 # prune DIR KEEP : keep the KEEP newest files of DIR (names sort by date, newest last)
@@ -293,9 +312,10 @@ main() {
 
   if [ "$FAILED" = 1 ] || [ ${#ENTRIES[@]} -eq 0 ]; then
     [ ${#ENTRIES[@]} -eq 0 ] && alert "nothing to snapshot"
-    alert "snapshot NOT rotated in (a store failed its copy or its checks); the previous snapshots are untouched"
+    alert "snapshot NOT rotated in (a store of v0 or v1 failed its copy or its checks); the previous snapshots are untouched"
     finish
   fi
+  snap_staging
 
   created=$(date '+%Y-%m-%dT%H:%M:%S%z')
   manifest="$SNAP/manifest.json"

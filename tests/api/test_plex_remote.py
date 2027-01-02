@@ -34,7 +34,7 @@ def _every_act(remote: PlexRemote, device: str) -> list[object]:
         lambda: remote.timeline(device),
         lambda: remote.create_queue(device, ["1"]),
         lambda: remote.queue(device, 5),
-        lambda: remote.queue_add(device, 5, "1"),
+        lambda: remote.queue_add(device, 5, ["1"]),
         lambda: remote.queue_remove(device, 5, 9),
         lambda: remote.queue_move(device, 5, 9, 8),
         lambda: remote.queue_shuffle(device, 5, True),
@@ -158,7 +158,7 @@ def test_a_queue_is_made_in_the_order_given_and_changed(server: FakePlex) -> Non
     assert one.query["uri"] == "server://server-1/com.plexapp.plugins.library/library/metadata/1"
     for change in (
         remote.queue(_TV, 5),
-        remote.queue_add(_TV, 5, "3"),
+        remote.queue_add(_TV, 5, ["3"]),
         remote.queue_remove(_TV, 5, 91),
         remote.queue_move(_TV, 5, 92, 91),
         remote.queue_shuffle(_TV, 5, False),

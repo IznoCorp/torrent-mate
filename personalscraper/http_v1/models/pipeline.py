@@ -400,6 +400,7 @@ class RunDetail(ContractModel):
         error_params: The facts that code's words name; ``None`` without a code.
         options_json: What it was asked, as recorded.
         output_tail: The tail of its raw output.
+        output_removed: Its text was there and left: a successful run keeps it 90 days.
         subject: For one medium's passage, its title.
         failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.
         journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;
@@ -422,6 +423,7 @@ class RunDetail(ContractModel):
     error_params: dict[str, ReasonFact] | None = None
     options_json: str | None = None
     output_tail: str | None = None
+    output_removed: bool = False
     subject: str | None = None
     failed_reason: StepReason | None = None
     journey_id: str | None = None
@@ -454,6 +456,7 @@ class RunDetail(ContractModel):
                 "error_params": run.error_params,
                 "options_json": run.options_json,
                 "output_tail": run.output_tail,
+                "output_removed": run.output_removed,
                 "subject": run.subject,
                 "failed_reason": (
                     None

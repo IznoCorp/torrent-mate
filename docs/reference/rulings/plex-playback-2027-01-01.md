@@ -26,4 +26,7 @@ How it is read:
 - The profile open on the television is the account that counts. Another person's playback is stopped by the Admin alone.
 - The remote is on without waiting for the Plex version that takes commands again; what it does otherwise than documented is
   corrected then. Until a television takes commands, the page says why.
+- In the remote, an episode's triangle starts it, as on the validated drawing: it is a player's own list. On a show's
+  sheet no row bears an act (`docs/reference/interface-behaviours.md`): a held episode's row opens the bottom panel, where
+  « Lire sur … » stands, for who holds `playback.command`. The seasons are the one pill of every list.
 - On a phone, nothing used often stands at the top centre of a screen; it goes under the thumb, inside the safe areas.

@@ -8,7 +8,7 @@ import { signedInId } from "../identity.ts";
 import { playbackDials } from "../playback-state.ts";
 import { scenario } from "../scenario.ts";
 import { refused, type MockRequest, type MockRoute } from "../router.ts";
-import { GET, POST, route } from "./shared.ts";
+import { GET, route } from "./shared.ts";
 
 type Schemas = components["schemas"];
 type Person = Schemas["Person"];
@@ -110,20 +110,7 @@ function viewers({ parameters }: MockRequest) {
   };
 }
 
-/** What the server answers while the remote is off. */
-const off = () => refused(409, "The remote is off.", "remote.off");
-
-/** The televisions the remote is listed, with what is on them and nobody's name: none while it is off. */
-function remoteDevices(): Schemas["RemoteDevice"][] {
-  if (!playbackDials.remoteOn) return [];
-  const on = new Map(SEED.playbacks.map((one) => [one.device, one.played as Played]));
-  return (SEED.devices as Device[]).filter((one) => one.kind === "appleTv" || one.kind === "television").map((one) => ({
-    device: one, state: "ready" as const, seenAt: STARTED,
-    ...(playbackDials.idle || !on.has(one.id) ? {} : { playing: on.get(one.id) }),
-  }));
-}
-
-/** Every route of « Lecture » and of its remote. */
+/** Every route of « Lecture ». */
 export function playbackRoutes(): MockRoute[] {
   return [
     route("readPlaybacks", GET, "/playback/now", () => ({
@@ -136,15 +123,7 @@ export function playbackRoutes(): MockRoute[] {
     route("readViewingPoster", GET, "/playback/viewings/{viewingId}/poster",
       () => refused(404, "No picture is held of this viewing.", "media.not_found")),
     route("readMediumViewings", GET, "/media/{provider}/{providerId}/viewings", viewers),
-    // The remote is off until its trial, unless a test or a capture turns it on; every act is refused.
-    route("readRemoteDevices", GET, "/remote/devices", () => ({ devices: remoteDevices() })),
-    // A device that says nothing: no control is drawn.
-    route("readRemote", GET, "/remote/devices/{deviceId}", () => ({
-      device: { id: 1, name: "Apple TV", kind: "appleTv" }, state: "silent", controls: [], audio: [], subtitles: [],
-    })),
-    route("commandRemote", POST, "/remote/devices/{deviceId}/commands", off),
-    route("playOnDevice", POST, "/remote/devices/{deviceId}/play", off),
-    route("changeRemoteQueue", POST, "/remote/devices/{deviceId}/queue", off),
-    route("stopPlayback", POST, "/playback/now/{playId}/stop", off),
+    route("readEpisodeStill", GET, "/media/{provider}/{providerId}/episodes/{season}/{episode}/still",
+      () => refused(404, "No picture is held of this episode.", "media.not_found")),
   ];
 }

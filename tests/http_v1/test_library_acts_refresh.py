@@ -137,6 +137,7 @@ _JOBS: Final[dict[JobId, tuple[_Said, ...]]] = {
     ),
     JobId.SUGGESTIONS_REFRESH: (),
     JobId.PLEX_WATCHLIST: (),
+    JobId.OLD_TRACES: (),
     JobId.FOLLOW_DETECT: (),
     JobId.SEARCH: (),
     JobId.GRAB: (),

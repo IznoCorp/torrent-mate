@@ -28,9 +28,9 @@ _PROD_PM2_CRONS: dict[JobId, str] = {
 }
 
 
-def test_the_catalogue_holds_the_fifteen_jobs() -> None:
+def test_the_catalogue_holds_the_sixteen_jobs() -> None:
     """One entry per job id, under its own id."""
-    assert len(JOBS) == 15
+    assert len(JOBS) == 16
     assert set(JOBS) == set(JobId)
     assert [job for job, spec in JOBS.items() if spec.id is not job] == []
 
@@ -105,7 +105,7 @@ def test_every_default_cron_is_valid() -> None:
 
 
 def test_the_heavy_and_the_quiet_jobs() -> None:
-    """Heavy: the index writers (DESIGN § 2.2). Quiet: the hourly passes (O-5)."""
+    """Heavy: the index writers (DESIGN § 2.2). Quiet: the hourly passes (O-5), and the daily one that clears."""
     assert {job for job, spec in JOBS.items() if spec.heavy} == {
         JobId.INDEX_FULL,
         JobId.INDEX_ENRICH,
@@ -117,6 +117,7 @@ def test_the_heavy_and_the_quiet_jobs() -> None:
         JobId.CROSS_SEED_SWEEP,
         JobId.OWED_RETRY,
         JobId.PLEX_WATCHLIST,
+        JobId.OLD_TRACES,
     }
 
 
