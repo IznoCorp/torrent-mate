@@ -85,7 +85,6 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
 from personalscraper.app.notifications.push_memory import (
     HEALTH_FINDING,
-    UNNAMED_WAITING,
     UNTIL_REARMED_S,
     component_entry,
     waiting_entry,
@@ -140,6 +139,8 @@ _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
 _JOB_FAILED: Final = "system.run_failed.job"
+#: What a job's entry holds when its failure was told to the accounts that hear of no outage, and to them alone.
+_TO_THE_UNAWARE: Final = "unaware"
 _JOB_CLIENT_DOWN: Final = "system.run_failed.client_down"
 _DISK_FULL: Final = "system.disk_full"
 _DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
@@ -627,7 +628,8 @@ class PushRelay:
         self._bus: EventBus | None = None
         self._tokens: tuple[SubscriptionToken, ...] = ()
         #: The breakers pushed as down and not closed since.
-        self._down: set[str] = set()
+        #: The breakers open as this process heard them, each with the epoch its outage was pushed.
+        self._down: dict[str, float] = {}
         #: The publications pushed as failed.
         self._failed_publications: set[str] = set()
         #: The arrivals pushed, each a medium in a run.
@@ -921,14 +923,17 @@ class PushRelay:
         succeeded (:func:`job_failed_entry` forgotten), or when no device took the push.
 
         AN OUTAGE ALREADY TOLD IS NOT TOLD AGAIN by each job it fails: only an account that switched
-        ``system.service_down`` off, and so heard nothing of it, is told of the job.
+        ``system.service_down`` off, and so heard nothing of it, is told of the job. The others are told once it fails
+        with no such outage to explain it.
 
         Args:
             job: The job's id, as the schedulers name it (``search``, ``health-check``).
             client_down: The torrent client that did not answer it (``qbittorrent``); empty for any other cause.
         """
         memory, key = self._memory, job_failed_entry(job)
-        if memory is not None and memory.recall(key):
+        explained = bool(client_down) and self._outage_told(client_down)
+        said = None if memory is None else memory.recall(key)
+        if said and (explained or said != _TO_THE_UNAWARE):
             return
 
         def settled(taken: bool) -> None:
@@ -938,10 +943,13 @@ class PushRelay:
                 taken: Whether a device took the push.
             """
             if taken and memory is not None:
-                memory.remember(key, True, UNTIL_REARMED_S)
+                memory.remember(key, _TO_THE_UNAWARE if explained else True, UNTIL_REARMED_S)
 
-        def unaware() -> Collection[str]:
-            """The accounts that heard nothing of the outage.
+        def told_of_outages(heard: bool) -> Collection[str]:
+            """The accounts that hear of outages, or those that do not.
+
+            Args:
+                heard: Which of the two.
 
             Returns:
                 Their ids.
@@ -949,13 +957,12 @@ class PushRelay:
             return [
                 account.id
                 for account in self._accounts.holding(Right.SYSTEM_VIEW)
-                if not self._preferences.enabled(account.id, _SERVICE_DOWN)
+                if self._preferences.enabled(account.id, _SERVICE_DOWN) is heard
             ]
 
         code = _JOB_CLIENT_DOWN if client_down else _JOB_FAILED
         params = {"job": job, **({"service": client_down} if client_down else {})}
-        told = bool(client_down) and self._outage_told(client_down)
-        only = unaware if told else None
+        only = partial(told_of_outages, not explained) if explained or said else None
         self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled, only=only)
 
     def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
@@ -1063,17 +1070,17 @@ class PushRelay:
                 lambda: {"disk": disk},
                 _SYSTEM_LINK,
                 object_key=disk,
-                settled=self._disk_settled(event, ()),
+                settled=self._disk_settled(event),
             )
             return
         readers = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
         others = {account.id for account in self._accounts.holding(Right.SYSTEM_VIEW)} - readers
-        named = tuple(dict.fromkeys(event.items))
-        for accounts, waiting in ((readers, named), (others, (UNNAMED_WAITING,))):
-            self._relay_waiting(event, disk, accounts, waiting)
+        waiting = tuple(dict.fromkeys(event.items))
+        self._relay_waiting(event, disk, readers, waiting, named=True)
+        self._relay_waiting(event, disk, others, waiting, named=False)
 
     def _relay_waiting(
-        self, event: DiskFullWarning, disk: str, accounts: Collection[str], waiting: Sequence[str]
+        self, event: DiskFullWarning, disk: str, accounts: Collection[str], waiting: Sequence[str], *, named: bool
     ) -> None:
         """Push to some accounts the downloads that wait for room, those already told left out.
 
@@ -1081,15 +1088,27 @@ class PushRelay:
             event: The full disk.
             disk: Its name.
             accounts: Who is told.
-            waiting: The downloads' names, or :data:`UNNAMED_WAITING` alone for who may not read them.
+            waiting: The downloads' names.
+            named: Whether these accounts may read them.
         """
         memory, unread = self._memory, event.free_bytes is None
         if memory is not None and not unread:
-            waiting = [name for name in waiting if not memory.recall(waiting_entry(event.disk_path, name))]
+            waiting = [name for name in waiting if not memory.recall(waiting_entry(event.disk_path, name, named=named))]
         if not accounts or not waiting:
             return
         more = f" (+{len(waiting) - _NAMED_WAITING})" if len(waiting) > _NAMED_WAITING else ""
-        said = ", ".join(waiting[:_NAMED_WAITING]) + more
+        said = ", ".join(waiting[:_NAMED_WAITING]) + more if named else ""
+
+        def settled(taken: bool) -> None:
+            """Remember the downloads told, and never the disk: it may be over its own floor, which one day it crosses.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if taken and memory is not None and not unread:
+                for name in waiting:
+                    memory.remember(waiting_entry(event.disk_path, name, named=named), True, _ARRIVAL_KEPT_S)
+
         self._relay(
             _DISK_FULL,
             _DISK_UNREADABLE if unread else _DISK_FULL_FOLLOWED,
@@ -1097,16 +1116,15 @@ class PushRelay:
             _SYSTEM_LINK,
             # Other downloads keep their own push on screen; the bare warning has one per disk.
             object_key=f"{disk}:{said}",
-            settled=self._disk_settled(event, waiting),
+            settled=settled,
             only=lambda: accounts,
         )
 
-    def _disk_settled(self, event: DiskFullWarning, waiting: Sequence[str]) -> Callable[[bool], None]:
+    def _disk_settled(self, event: DiskFullWarning) -> Callable[[bool], None]:
         """Give what remembers a disk's push once a device took it.
 
         Args:
             event: The full disk; one whose free space could not be read is not remembered.
-            waiting: The downloads it told of.
 
         Returns:
             It, told whether a device took the push.
@@ -1114,7 +1132,7 @@ class PushRelay:
         memory = self._memory
 
         def settled(taken: bool) -> None:
-            """Remember the crossing, and the downloads told.
+            """Remember the crossing.
 
             Args:
                 taken: Whether a device took the push.
@@ -1122,8 +1140,6 @@ class PushRelay:
             if not taken or memory is None or event.free_bytes is None:
                 return
             memory.remember_full_disk(event.disk_path)
-            for name in waiting:
-                memory.remember(waiting_entry(event.disk_path, name), True, _ARRIVAL_KEPT_S)
 
         return settled
 
@@ -1137,9 +1153,8 @@ class PushRelay:
             Whether the watch or one of its breakers said it.
         """
         memory = self._memory
-        return any(_service_of(breaker) == service for breaker in self._down) or (
-            memory is not None
-            and (memory.recall(component_entry(service)) is not None or self._told_at(service) is not None)
+        return self._told_at(service) is not None or (
+            memory is not None and memory.recall(component_entry(service)) is not None
         )
 
     def _told_at(self, service: str) -> float | None:
@@ -1149,11 +1164,15 @@ class PushRelay:
             service: Its id.
 
         Returns:
-            The epoch second of the push; ``None`` when none of its breakers is remembered as open.
+            The epoch second of the push; ``None`` when none of its breakers is remembered as open, or when it is old
+            enough to be said again: a breaker closes only once it is called, which may never come.
         """
-        if self._memory is None:
-            return None
-        kept = [self._memory.recall(_breaker_entry(breaker)) for breaker in _breakers_of(service)]
+        recent = self._clock() - _REPEAT_AFTER_S
+        kept: list[object] = [
+            at for breaker, at in self._down.items() if _service_of(breaker) == service and at > recent
+        ]
+        if self._memory is not None:
+            kept += [self._memory.recall(_breaker_entry(breaker)) for breaker in _breakers_of(service)]
         # An entry of a former version holds ``True``: told, at a time nothing says.
         told = [self._clock() if isinstance(at, bool) or not isinstance(at, (int, float)) else at for at in kept if at]
         return min(told) if told else None
@@ -1174,13 +1193,14 @@ class PushRelay:
             return
         service, memory, key = _service_of(breaker), self._memory, _breaker_entry(breaker)
         if self._outage_told(service):
+            told_at = self._told_at(service)
             if memory is None:
-                self._down.add(breaker)
-            elif (told_at := self._told_at(service)) is not None and memory.recall(key) is None:
+                self._down[breaker] = self._clock() if told_at is None else told_at
+            elif told_at is not None and memory.recall(key) is None:
                 # Held until the push it repeats may be said again, never longer.
                 memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
             return
-        self._down.add(breaker)
+        self._down[breaker] = self._clock()
 
         def settled(taken: bool) -> None:
             """Remember the push, or let the next trip ask again.
@@ -1189,7 +1209,7 @@ class PushRelay:
                 taken: Whether a device took the push.
             """
             if not taken:
-                self._down.discard(breaker)
+                self._down.pop(breaker, None)
             elif memory is not None:
                 memory.remember(key, self._clock(), _REPEAT_AFTER_S)
 
@@ -1211,7 +1231,7 @@ class PushRelay:
         Args:
             event: The recovery.
         """
-        self._down.discard(event.breaker)
+        self._down.pop(event.breaker, None)
         if self._memory is not None:
             self._memory.forget(_breaker_entry(event.breaker))
 
@@ -1228,6 +1248,7 @@ class PushRelay:
         component, memory = event.component, self._memory
         key = component_entry(component)
         if event.state is ServiceState.REACHABLE:
+            self._down = {one: at for one, at in self._down.items() if _service_of(one) != component}
             if memory is not None:
                 memory.forget(key)
                 for breaker in _breakers_of(component):

@@ -628,19 +628,52 @@ def test_a_download_already_told_to_wait_is_not_told_again_by_the_next_process(
     assert [m.params["item"] for account, m in push.sent if account == steward] == ["Show S01E01", "Show S01E02"]
 
 
-@pytest.mark.parametrize(("free_bytes", "signalled"), [(None, False), (0, True)])
-def test_only_a_disk_read_under_its_floor_is_remembered_as_signalled(
-    store: AppStore, push: _Push, operator: str, tmp_path: Path, free_bytes: int | None, signalled: bool
+@pytest.mark.parametrize(
+    ("free_bytes", "items", "signalled"),
+    [(None, ("Followed Show S03E04",), False), (0, ("Followed Show S03E04",), False), (0, (), True)],
+    ids=["a download, space unread", "a download too large for what is free", "the disk under its floor"],
+)
+def test_only_a_disk_under_its_floor_is_remembered_as_signalled(
+    store: AppStore,
+    push: _Push,
+    operator: str,
+    tmp_path: Path,
+    free_bytes: int | None,
+    items: tuple[str, ...],
+    signalled: bool,
 ) -> None:
-    """A free space that could not be read says nothing of the disk: the health check may still signal it full."""
+    """A download that waits says nothing of the disk's own floor: the health check still signals it once crossed."""
     memory = PushMemory(tmp_path / "pushed.json")
     disk = Path("/Volumes/Disk 2")
 
     _remembering_bus(store, push, memory).emit(
-        DiskFullWarning(disk_path=disk, free_bytes=free_bytes, threshold_bytes=0, items=("Followed Show S03E04",))
+        DiskFullWarning(disk_path=disk, free_bytes=free_bytes, threshold_bytes=0, items=items)
     )
 
     assert memory.disk_signalled(disk) is signalled
+
+
+def test_one_wait_rings_once_for_who_may_not_read_it_whatever_the_health_check_rearms(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """The disk is over its floor, so each hourly check re-arms it: the same wait is not told again, another one is."""
+    memory = PushMemory(tmp_path / "pushed.json")
+
+    def waits(*items: str) -> None:
+        """Tell of waiting downloads from a process of its own, after the hourly check.
+
+        Args:
+            *items: Their names.
+        """
+        memory.rearm_disk(_waiting().disk_path)
+        _remembering_bus(store, push, memory).emit(_waiting(*items))
+
+    waits("Show S01E01")
+    waits("Show S01E01")
+    assert len([account for account, _ in push.sent if account == operator]) == 1
+
+    waits("Show S01E01", "Another Show S02E02")
+    assert len([account for account, _ in push.sent if account == operator]) == 2
 
 
 @pytest.mark.parametrize(
@@ -746,6 +779,36 @@ def test_a_sibling_breaker_held_back_does_not_push_the_six_hours_further(
 
     now[0] += 3600 + 1
     tripped("c411-download")
+
+    assert len(push.sent) == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "meanwhile", "second"),
+    [("c411-download", None, "c411"), ("tvdb-bootstrap", "tvdb", "tvdb")],
+    ids=["days later", "the service having answered"],
+)
+def test_a_breaker_nobody_closed_does_not_silence_its_service_for_ever(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, first: str, meanwhile: str | None, second: str
+) -> None:
+    """A breaker closes only when it is called again: in one process, the next outage was never told."""
+    now = [1_800_000_000.0]
+    process = EventBus()
+    PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        memory=None if meanwhile is None else PushMemory(tmp_path / "pushed.json"),
+        defer=lambda send: send(),
+        clock=lambda: now[0],
+    ).subscribe(process)
+    process.emit(_breaker_opened(first))
+
+    if meanwhile is None:
+        now[0] += 3 * 24 * 3600
+    else:
+        process.emit(_changed(meanwhile, ServiceState.REACHABLE))
+    process.emit(_breaker_opened(second))
 
     assert len(push.sent) == 2
 
@@ -1134,6 +1197,28 @@ def test_a_job_failing_for_an_outage_is_told_to_who_switched_the_outage_off(
     assert [(account, m.code) for account, m in push.sent] == [
         (operator, "system.service_down"),
         (steward, "system.run_failed.client_down"),
+    ]
+
+
+def test_a_job_that_fails_past_the_outage_is_told_to_who_heard_of_the_outage_alone(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """Told of qBittorrent and not of the job, an account learns that the job still fails once qBittorrent answers."""
+    steward = _reader_of_every_request(store)
+    store.preferences.set_enabled(steward, "system.service_down", enabled=False, now=2.0)
+    relay = _keeping_relay(store, push, _Notices(), PushMemory(tmp_path / "pushed.json"))
+    relay.on_service_state_changed(_changed("qbittorrent", ServiceState.OFFLINE))
+    relay.push_job_failed("search", "qbittorrent")
+    relay.push_job_failed("search", "qbittorrent")
+
+    relay.on_service_state_changed(_changed("qbittorrent", ServiceState.REACHABLE))
+    relay.push_job_failed("search")
+    relay.push_job_failed("search")
+
+    assert [(account, m.code) for account, m in push.sent] == [
+        (operator, "system.service_down"),
+        (steward, "system.run_failed.client_down"),
+        (operator, "system.run_failed.job"),
     ]
 
 

@@ -21,7 +21,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HEALTH_FINDING",
-    "UNNAMED_WAITING",
     "UNTIL_REARMED_S",
     "PushMemory",
     "component_entry",
@@ -62,21 +61,18 @@ def _disk_entry(path: Path) -> str:
     return f"disk-full:{path}"
 
 
-#: The name of a waiting download for who may not read what others asked for.
-UNNAMED_WAITING: Final = ""
-
-
-def waiting_entry(path: Path, name: str) -> str:
+def waiting_entry(path: Path, name: str, *, named: bool) -> str:
     """Name the entry of a download told to wait for room on a disk.
 
     Args:
         path: The disk's configured path.
-        name: The download's name, or :data:`UNNAMED_WAITING`.
+        name: The download's name.
+        named: Whether those told may read it, or heard of « a followed download ».
 
     Returns:
         The entry's key.
     """
-    return f"waiting:{path}:{name}"
+    return f"{'waiting' if named else 'waiting-unnamed'}:{path}:{name}"
 
 
 class PushMemory:
@@ -163,7 +159,6 @@ class PushMemory:
             path: The disk's configured path.
         """
         self.forget(_disk_entry(path))
-        self.forget(waiting_entry(path, UNNAMED_WAITING))
 
 
 def push_memory_of(config: Config) -> PushMemory:
