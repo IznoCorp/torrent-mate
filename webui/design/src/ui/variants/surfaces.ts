@@ -131,7 +131,7 @@ export const posterFallback = cva(
     "[&_svg]:text-foreground [&_svg]:opacity-5 " +
     "[&_b]:relative [&_b]:[font-family:ui-monospace,SFMono-Regular,Menlo,monospace] " +
     "[&_b]:font-semibold [&_b]:tracking-[-0.02em] " +
-    "[&_b]:[color:color-mix(in_oklab,var(--color-muted-foreground)_90%,transparent)]",
+    "[&_b]:text-poster-word",
   {
     variants: {
       word: {
