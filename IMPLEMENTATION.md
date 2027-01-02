@@ -253,7 +253,8 @@ of his replaced, is not here.
 - **The pipeline's states readable per medium, each with a clear French label.** Built: each of the ten
   steps has its words on the run's page and stands under exactly one word of the card's ladder (a test
   reads the steps from the engine). The final name is given by the identification step, so the ladder's
-  rung reads « identifié et renommé ». Missing: each state read on the real application at phone width.
+  rung reads « identifié et renommé ». Each of the 66 states was read on the built application and the real
+  v1 server at 390 and 1440 px, in French and English (2027-01-02, invented stores). Missing: nothing in the code.
 - **Nothing silent**: every skip, wait, deferral and error shown with its reason. Built: the follow and
   the card say why a request still waits after a grab that took nothing (torrent file not downloaded,
   client that refused it, identifier refused, nobody sharing it…), after a download that disappeared, and
@@ -266,9 +267,10 @@ of his replaced, is not here.
   torrent-mate#1636). Nothing schedules them; both were run on the preprod at each delivery of the
   night of 2027-01-02, with no anomaly.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
-  screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
-  the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the
-  same wait is still to be seen on the real application.
+  screen (torrent-mate#1537), played whole on the built application, from the tap to Plex's answer
+  (`tests/app_e2e/test_replacement_played.py`). A film's follow ends once the film is confirmed in Plex (his
+  ruling of 2026-09-15), its card staying visible until then, read in the same play. Missing: one real film
+  replaced on the preprod.
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
   error.** Built: a tap detects, then searches and takes at once what it has just detected and nothing
   else (his ruling of 2026-12-26), under the scheduled passes' own limits; the figures fill in while it
