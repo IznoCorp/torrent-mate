@@ -13,6 +13,7 @@ from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
+from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.scanner._modes._item_stage import (
@@ -21,6 +22,8 @@ from personalscraper.indexer.scanner._modes._item_stage import (
     _detect_issues,
     _ensure_disk_row,
     _nfo_facts,
+    _read_episode_titles,
+    _scan_seasons,
     build_item_row,
     scan_and_stage_dir,
     stage_library_items,
@@ -771,6 +774,25 @@ def test_scan_and_stage_dir_complete_movie(tmp_path: Path) -> None:
     # No seasons for a movie.
     season_count = conn.execute("SELECT COUNT(*) FROM season WHERE item_id = ?", (item_id,)).fetchone()[0]
     assert season_count == 0
+
+
+@pytest.mark.parametrize("name", ["loop", "loop.mkv", "loop.nfo"])
+def test_a_link_that_loops_on_itself_fails_nothing_of_its_folder(tmp_path: Path, name: str) -> None:
+    """Neither a file nor a folder: the rest of the folder is read as if it were not there."""
+    (tmp_path / "poster.jpg").write_bytes(b"x")
+    season = tmp_path / "Season 01"
+    season.mkdir()
+    (season / "Show S01E01.mkv").write_bytes(b"x")
+    before = (artwork_inventory(tmp_path), _detect_issues(tmp_path, "Show", 2020, True), _scan_seasons(tmp_path))
+    for folder in (tmp_path, season):
+        (folder / name).symlink_to(folder / name)
+
+    assert (
+        artwork_inventory(tmp_path),
+        _detect_issues(tmp_path, "Show", 2020, True),
+        _scan_seasons(tmp_path),
+    ) == before
+    assert set(_read_episode_titles(season)) == {1}
 
 
 def test_scan_and_stage_dir_missing_nfo_skipped(tmp_path: Path, logged_events: LoggedEvents) -> None:

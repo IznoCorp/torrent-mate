@@ -26,6 +26,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from personalscraper.core.dir_entries import is_file_entry
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.core.path_forms import fold_text, one_spelling
 
@@ -266,7 +267,7 @@ def artwork_inventory(directory: Path) -> dict[str, str | None]:
     try:
         # The listing says what each name is: ``iterdir`` would ask the disk again, name by name.
         with os.scandir(directory) as entries:
-            names = [entry.name for entry in entries if entry.is_file()]
+            names = [entry.name for entry in entries if is_file_entry(entry)]
     except OSError:
         return dict.fromkeys(ARTWORK_KIND_RES, None)
     return artwork_inventory_from_names(names)

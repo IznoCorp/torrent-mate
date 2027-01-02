@@ -30,6 +30,7 @@ from xml.etree import ElementTree as ET
 
 from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.conf.ids import AUDIOBOOKS, NON_VIDEO_CATEGORY_IDS, TV_CATEGORY_IDS
+from personalscraper.core.dir_entries import is_dir_entry, is_file_entry
 from personalscraper.core.dispatch_marks import is_dispatch_mark
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
@@ -336,7 +337,7 @@ def _detect_issues(
         name = item.name
 
         # .actors directory
-        if name == ".actors" and item.is_dir():
+        if name == ".actors" and is_dir_entry(item):
             actors_dir = True
             issues.append(ISSUE_ACTORS_DIR)
             continue
@@ -347,7 +348,7 @@ def _detect_issues(
             continue
 
         # Empty subdirectories
-        if item.is_dir() and not _list_dir_entries(item.path):
+        if is_dir_entry(item) and not _list_dir_entries(item.path):
             if is_tvshow and not SEASON_DIR_RE.match(name):
                 # Non-season empty dir in a tvshow (likely release artifact)
                 issues.append(ISSUE_RELEASE_ARTIFACT)
@@ -447,7 +448,7 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
     entries = sorted(_list_dir_entries(str(show_dir)), key=lambda one: one.name)
     posters = {_season_of_poster(one.name) for one in entries}
     for subdir in entries:
-        if not subdir.is_dir() or not SEASON_DIR_RE.match(subdir.name):
+        if not is_dir_entry(subdir) or not SEASON_DIR_RE.match(subdir.name):
             continue
         # SSOT: numbered seasons → their int, Specials/Special → 0. None means
         # the regex matched but the name is not a known season form (defensive
@@ -457,7 +458,7 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
             continue
 
         nfo_count = sum(
-            1 for f in _list_dir_entries(subdir.path) if Path(f.name).suffix.lower() == ".nfo" and f.is_file()
+            1 for f in _list_dir_entries(subdir.path) if Path(f.name).suffix.lower() == ".nfo" and is_file_entry(f)
         )
 
         seasons.append(
@@ -508,7 +509,7 @@ def _read_episode_titles(season_dir: Path) -> dict[int, str | None]:
     nfo_by_stem = {Path(f.name).stem: season_dir / f.name for f in files if Path(f.name).suffix.lower() == ".nfo"}
     for entry in files:
         video = season_dir / entry.name
-        if video.suffix.lstrip(".").lower() not in _VIDEO_EXTENSIONS or not entry.is_file():
+        if video.suffix.lstrip(".").lower() not in _VIDEO_EXTENSIONS or not is_file_entry(entry):
             continue
         span = parse_episode_span(video.name)
         if span is None:
