@@ -6580,7 +6580,7 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
-      "seasons": "Ce sont les séries que vous regardez, présentes dans la médiathèque, dont une nouvelle saison sort dans le mois ou est sortie depuis moins de deux ans, et que vous ne suivez pas. Suivez-en une, et la saison arrivera. Touchez « Pas intéressé », et la série ne sera plus proposée ici : vous pourrez toujours la suivre depuis sa fiche.",
+      "seasons": "Ce sont les séries de la médiathèque dont vous avez vu des épisodes et dont une nouvelle saison sort dans le mois ou est sortie depuis moins de deux ans, et que vous ne suivez pas. Suivez-en une, et la saison arrivera. Touchez « Pas intéressé », et la série ne sera plus proposée ici : vous pourrez toujours la suivre depuis sa fiche.",
       "watchlist": "Ce sont les titres que vous avez ajoutés sur Plex à votre liste « à regarder plus tard ». Elle est relue régulièrement, et elle n'est montrée qu'à vous. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
       "from": "Ces titres ressemblent à ce que vous suivez, à ce que vous avez regardé sur Plex et à ce que contient la médiathèque.",
       "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez, à ce que vous avez regardé sur Plex et à ce que contient la médiathèque.",
