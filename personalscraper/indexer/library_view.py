@@ -545,9 +545,10 @@ def read_holders(
     """
     rows = conn.execute(
         f"SELECT {_COLUMNS} FROM media_item m"
-        f" WHERE CAST(json_extract(m.external_ids_json, '$.{provider}.series_id') AS TEXT) = ?"
+        # Bare, as the index of each provider's ids covers it: under a cast, every card asked the whole library.
+        f" WHERE json_extract(m.external_ids_json, '$.{provider}.series_id') IN (?, ?)"
         " ORDER BY m.id",
-        (provider_id,),
+        (provider_id, int(provider_id) if provider_id.isascii() and provider_id.isdigit() else provider_id),
     ).fetchall()
     holders = [_to_item(row) for row in rows]
     shows = [row for row in holders if row.kind == "show"]
@@ -1346,10 +1347,13 @@ class LibraryReader:
         named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
         french = [lang for lang in named if language_code(lang) == "fr"]
         rows = self._conn.execute(
+            # THE FILES WITH A FRENCH TRACK LEAVE FIRST, before any track is gathered: they are nearly all of them.
+            # ``+`` keeps to each file's own tracks: by its language, a track is looked for among half the library's.
             "SELECT p.rel_path, f.filename, json_group_array(json_array(s.lang, s.lang_ietf, s.title)) AS tracks"
-            " FROM media_stream s JOIN media_file f ON f.id = s.file_id JOIN path p ON p.id = f.path_id"
-            " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id"
-            f" HAVING SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) = 0",
+            " FROM media_file f JOIN media_stream s ON s.file_id = f.id AND +s.kind = 'audio'"
+            " JOIN path p ON p.id = f.path_id WHERE f.deleted_at IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM media_stream t WHERE t.file_id = f.id AND +t.kind = 'audio'"
+            f" AND +t.lang IN ({_marks(french)})) GROUP BY f.id",
             french,
         )
         without = unsaid = 0

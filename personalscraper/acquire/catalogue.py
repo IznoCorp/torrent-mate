@@ -566,6 +566,20 @@ class CatalogueStore:
         )
         return FollowedCatalogue(episodes=episodes, undated_seasons=undated, status=said, fetched_at=fetched_at)
 
+    def status_of(self, followed_id: int) -> str | None:
+        """Read a followed show's production status alone: its card needs none of its episodes.
+
+        Args:
+            followed_id: The follow's row.
+
+        Returns:
+            What :meth:`followed` says of it, in the show's own numbering; ``None`` when nothing says it.
+        """
+        conn = self._ensure_open()
+        row = conn.execute("SELECT media_ref_json FROM followed_series WHERE id = ?", (followed_id,)).fetchone()
+        keys = [] if row is None else follow_keys(_media_ref_from_json(row[0]))
+        return self._show(conn, keys[0])[0] if keys else None
+
     @staticmethod
     def _show(conn: sqlite3.Connection, key: tuple[str, str]) -> tuple[str | None, float | None, frozenset[int]]:
         """Read one show's row.

@@ -28,7 +28,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import date
-from functools import partial
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from personalscraper.acquire.arriving import read_arriving
@@ -470,6 +470,26 @@ class _Borrowed:
         """Leave the store open: the reading closes it."""
 
 
+class _ReadOnce:
+    """What the cards of one answer share, each read once: a show's episodes waiting are as many cards of one follow."""
+
+    def __init__(
+        self, store: AcquireStore, holds: RightCheck, name_of: Callable[[AccountId], tuple[str, bool]]
+    ) -> None:
+        """Bind it to the answer's store.
+
+        Args:
+            store: The open store.
+            holds: Whether an account's role holds a right, itself read once per account.
+            name_of: An account's display name, and whether the account was deleted.
+        """
+        self.follow = cache(store.follow.get)
+        self.card = cache(store.follow.card)
+        self.asked = cache(store.requesters.list_for)
+        self.name_of = cache(name_of)
+        self.holds = holds
+
+
 class AcquireFacts:
     """K3's acquisitions as the card reads them (an ``AcquisitionFacts``), the store opened per call."""
 
@@ -564,11 +584,12 @@ class AcquireFacts:
             return {}
         with closing(self._open_store()) as store:
             queued, searches, takes = self._queued(), self._searched(), self._taken()
+            once = self._reading_once(store)
             found: dict[int, Acquisition] = {}
             for wanted_id in sorted(wanted_ids):
                 item = store.wanted.get(wanted_id)
                 if item is not None:
-                    found[wanted_id] = self._of(store, item, queued, searches, takes)
+                    found[wanted_id] = self._of(store, item, queued, searches, takes, once)
             return found
 
     def open_acquisitions(self) -> Sequence[Acquisition]:
@@ -615,7 +636,10 @@ class AcquireFacts:
                 kept = [item for item in kept if item.grabbed_hash is not None or not coming.holds_back(item)]
             owned = self._owned(store, kept)
             queued, searches, takes = self._queued(), self._searched(), self._taken()
-            return [replace(self._of(store, item, queued, searches, takes), owned=item.id in owned) for item in kept]
+            once = self._reading_once(store)
+            return [
+                replace(self._of(store, item, queued, searches, takes, once), owned=item.id in owned) for item in kept
+            ]
 
     def asked(self) -> list[AskedUnit]:
         """What the shows are asked for, no release taken yet: the figures say it asked, and no screen missing.
@@ -640,6 +664,7 @@ class AcquireFacts:
             stopped = {one.id for one in follows.values() if one.removed_at is not None or not one.active}
             searches, takes = self._searched(), self._taken()
             down = self._down()
+            once = self._reading_once(store)
             requesters: dict[int, tuple[CardRequester, ...]] = {}
             found: list[AskedUnit] = []
             for item in waiting:
@@ -649,7 +674,7 @@ class AcquireFacts:
                 under_way = searched_since(item, searches.of(item))
                 taken = _being_taken(item, takes) and store.wanted.grab_reason(item.id) not in HOLD_REASONS
                 if item.followed_id not in requesters:
-                    requesters[item.followed_id] = self._requesters(store, follow)
+                    requesters[item.followed_id] = self._requesters(once, follow)
                 # WHAT PLACES A CARD, and nothing of what it says: every screen's figures read this.
                 acquisition = Acquisition(
                     wanted_id=item.id,
@@ -714,7 +739,8 @@ class AcquireFacts:
         """
         with closing(self._open_store()) as store:
             hashes = store.provenance.hashes_under(folder)
-            return [self._of(store, item) for item in store.wanted.list_by_grabbed_hashes(hashes)]
+            once = self._reading_once(store)
+            return [self._of(store, item, once=once) for item in store.wanted.list_by_grabbed_hashes(hashes)]
 
     def grabbed_by(self, info_hash: str) -> Acquisition | None:
         """Read the acquisition that grabbed a torrent, whatever its status (row 420).
@@ -784,6 +810,7 @@ class AcquireFacts:
         queued: Collection[int] = (),
         searches: Searches | None = None,
         takes: Takes = (),
+        once: _ReadOnce | None = None,
     ) -> Acquisition:
         """Read a wanted row as the card does: its follow's title and poster, its key and its requesters.
 
@@ -793,16 +820,18 @@ class AcquireFacts:
             queued: The follows a pass waiting in the supervisor's queue names.
             searches: The follows a search under way names, with the instant their rows are searched since.
             takes: The rows whose found release a pass takes.
+            once: What the cards of the same answer share; ``None`` for a card read alone.
 
         Returns:
             The acquisition; a row whose follow cannot be read is titled by its key and asked by the owner.
         """
         assert item.id is not None  # read from the store
-        follow = store.follow.get(item.followed_id)
+        once = once or self._reading_once(store)
+        follow = once.follow(item.followed_id)
         follow_kind = follow.kind if follow is not None else ("movie" if item.kind == "movie" else "show")
         key = AcquisitionKey.of(item.media_ref, follow_kind).wire
         provenance = store.provenance.by_hash(item.grabbed_hash) if item.grabbed_hash is not None else None
-        card = store.follow.card(item.followed_id)
+        card = once.card(item.followed_id)
         awaited = followed_film_awaited(follow, card, self._today()) if item.kind == "movie" else None
         title = follow.shown_title if follow is not None else key
         poster = card.poster_url if card is not None else None
@@ -821,7 +850,7 @@ class AcquireFacts:
             status=item.status,
             # A switched download restarted the row's clock: the journey says when the title was asked.
             enqueued_at=store.wanted.asked_at_of(item.id) or item.enqueued_at,
-            requesters=self._requesters(store, follow),
+            requesters=self._requesters(once, follow),
             media_key=key,
             asked_keys=_asked_keys(item, follow),
             season=item.season,
@@ -920,7 +949,18 @@ class AcquireFacts:
             return None
         return store.stall_watch.withheld([item.grabbed_hash]).get(item.grabbed_hash.lower())
 
-    def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
+    def _reading_once(self, store: AcquireStore) -> _ReadOnce:
+        """Open what the cards of one answer share.
+
+        Args:
+            store: The answer's open store.
+
+        Returns:
+            It, kept for that answer alone.
+        """
+        return _ReadOnce(store, self._holds(), self._name_of)
+
+    def _requesters(self, once: _ReadOnce, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.
 
         A removed follow or request reads as removed, whatever requester rows remain (row 627): the leave
@@ -929,18 +969,17 @@ class AcquireFacts:
         par » nor « demandé par » on a removal.
 
         Args:
-            store: The open store.
+            once: What the cards of the answer share.
             follow: The follow, if the row has one.
 
         Returns:
             Its requesters, each named, asking as they asked, or the owner alone when it has none, asking as
             the follow's scope does (``requesters_or_owner``'s rule); a removed one's, each as removed.
         """
-        asked = store.requesters.list_for(follow.id) if follow is not None and follow.id is not None else []
+        asked = once.asked(follow.id) if follow is not None and follow.id is not None else []
         if asked:
-            holds = self._holds()
             accounts = [
-                (AccountId(one.account_id), RequesterVia(one.via), requester_of(one).alone(holds).paused)
+                (AccountId(one.account_id), RequesterVia(one.via), requester_of(one).alone(once.holds).paused)
                 for one in asked
             ]
         else:
@@ -949,7 +988,7 @@ class AcquireFacts:
         if follow is not None and follow.removed_at is not None:
             removed = RequesterVia.REQUEST_REMOVED if follow.scope == "request" else RequesterVia.FOLLOW_REMOVED
             accounts = [(account, removed, paused) for account, _, paused in accounts]
-        named = [(account, via, paused, *self._name_of(account)) for account, via, paused in accounts]
+        named = [(account, via, paused, *once.name_of(account)) for account, via, paused in accounts]
         return tuple(
             CardRequester(account, name, via, removed, paused) for account, via, paused, name, removed in named
         )

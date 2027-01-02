@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.library_view import read_holders
 from personalscraper.indexer.ownership import is_owned
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
@@ -653,3 +654,44 @@ class TestAVideoUnderAnUnlistedExtensionIsOwned:
         """« Show.S02E03.The.Sample.mkv » at full size is an episode (N-7), and a title holding the word is one."""
         assert self._owns_episode(self._episode("Old.Show.S01E03.The.Sample.mkv", 700 * MEGABYTE)) is True
         assert self._owns_episode(self._episode("Free.Sample.S01E03.x264.mkv", 40 * MEGABYTE)) is True
+
+
+def test_a_title_is_looked_up_by_the_index_of_its_ids_however_they_are_stored() -> None:
+    """Each card of a deck walked the whole library: 2 ms a film, thousands of films.
+
+    The number is found stored as text, as every writer stores it, and as a number.
+    """
+    conn = _open_db()
+    path = _insert_path(conn, _insert_disk(conn))
+    statements: list[str] = []
+    for tmdb_id, stored in ((77, '{"tmdb": {"series_id": "77"}}'), (78, '{"tmdb": {"series_id": 78}}')):
+        item = _insert_movie_item(conn, tmdb_id=tmdb_id)
+        conn.execute("UPDATE media_item SET external_ids_json = ? WHERE id = ?", (stored, item))
+        release = conn.execute("INSERT INTO media_release(item_id) VALUES (?)", (item,)).lastrowid
+        conn.execute(
+            "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+            " last_verified_at) VALUES (?, ?, ?, 1, 1, 1, 1)",
+            (release, path, f"{tmdb_id}.mkv"),
+        )
+        conn.set_trace_callback(statements.append)
+        assert is_owned(conn, kind="movie", tvdb_id=None, tmdb_id=tmdb_id, imdb_id=None)
+        conn.set_trace_callback(None)
+    assert not is_owned(conn, kind="movie", tvdb_id=None, tmdb_id=79, imdb_id=None)
+
+    for asked in statements:
+        plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {asked}")]
+        assert any("idx_external_ids_tmdb" in step for step in plan), plan
+
+
+def test_the_holders_of_an_id_are_found_by_its_index() -> None:
+    """A page of cards asked the whole library who holds each one."""
+    conn = _open_db()
+    conn.row_factory = sqlite3.Row
+    held = _insert_show_item(conn, tvdb_id=501)
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    assert [row.item_id for row in read_holders(conn, "tvdb", "501")] == [held]
+    conn.set_trace_callback(None)
+
+    plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {statements[0]}")]
+    assert any("idx_external_ids_tvdb" in step for step in plan), plan
