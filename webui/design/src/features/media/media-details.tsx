@@ -50,6 +50,7 @@ export function MediaDetails({
   acquisitionPanel = null,
   journeys = null,
   followUnread = false,
+  nothingToFollow = false,
   requestUnread = false,
   answeredBy,
 }: {
@@ -89,6 +90,8 @@ export function MediaDetails({
   journeys?: Action | null;
   /** Whether the follows could not be read: « inactif » and « Suivre » would answer for them. */
   followUnread?: boolean;
+  /** Whether the show is over and held whole: its follow is refused, so it is not offered. */
+  nothingToFollow?: boolean;
   /** Whether what is being acquired could not be read: a film is not asked for again over an acquisition nobody saw. */
   requestUnread?: boolean;
   /** The film its request brought in its place, corrected since: the act then searches this one again. */
@@ -242,7 +245,7 @@ export function MediaDetails({
             {asked}
             {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
                 miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
-            {isFilm === false && !followed && !followUnread && asked === null && request && Object.keys(prov).length > 0 ? (
+            {isFilm === false && !nothingToFollow && !followed && !followUnread && asked === null && request && Object.keys(prov).length > 0 ? (
             <><button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
               data-follow-ids={JSON.stringify(prov)}>
               <Icon paths={icons.refresh} />
@@ -276,7 +279,7 @@ export function MediaDetails({
                 the quality that go and that the copy stays until the new one is filed (DOIT-8,
                 `replace-film.ts`). By the film's TMDB id, which is what the request sends. While a
                 replacement the account asks runs, the act is the way to its card. */}
-            {replaceId === null ? null : replacing !== null ? (
+            {replaceId === null && !acquiring ? null : replacing !== null ? (
               replacing.panel === null ? null : (
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={replacing.panel}>
                   <Icon paths={icons.right} />

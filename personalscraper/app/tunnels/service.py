@@ -98,7 +98,7 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
-from personalscraper.app.tunnels.plex_wait import DETAIL_MATCH_SENT
+from personalscraper.app.tunnels.plex_wait import DETAIL_MATCH_SENT, judged
 from personalscraper.app.tunnels.real_audio import (
     AudioAnswer,
     answer_details,
@@ -136,6 +136,7 @@ __all__ = [
     "NotAtPlexMatch",
     "NothingToConfirm",
     "PlexCorrectionRefused",
+    "PlexMatchChanged",
     "TunnelNotFound",
     "TunnelService",
     "YearNotAwaited",
@@ -308,6 +309,10 @@ class JourneyNotFiled(IllegalMove):
 
 class NotAtPlexMatch(IllegalMove):
     """An answer to a Plex match the tunnel does not wait on."""
+
+
+class PlexMatchChanged(IllegalMove):
+    """A confirmation, at its turn, of a match that is no longer the one it was given on."""
 
 
 class NothingToConfirm(IllegalMove):
@@ -1018,7 +1023,12 @@ class TunnelService:
 
     @requires("resolvePlexMatch")
     def resolve_plex(
-        self, actor: Actor, tunnel_id: TunnelId, *, correction: AcquisitionKey | None = None
+        self,
+        actor: Actor,
+        tunnel_id: TunnelId,
+        *,
+        correction: AcquisitionKey | None = None,
+        shown: Mapping[str, Any] | None = None,
     ) -> RunAsked | None:
         """Answer the Plex match a tunnel is blocked on: confirm it, or correct it (DESIGN § 2.11).
 
@@ -1027,6 +1037,8 @@ class TunnelService:
             tunnel_id: The tunnel, blocked ``plex_match``.
             correction: The identity held, by any of its provider ids, which Plex is re-matched with;
                 ``None`` confirms Plex's match as the medium.
+            shown: The match a confirmation that waited its turn was given on (:func:`judged`); ``None`` when it
+                answers at once.
 
         Returns:
             ``None`` for a confirmation (the tunnel is done, nothing to run); the request of the
@@ -1036,12 +1048,14 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             NotAtPlexMatch: The tunnel is not blocked on a Plex match.
+            JourneyRunning: The match is being checked again: the answer waits for the check's end.
+            PlexMatchChanged: Plex shows another match than the one *shown*: nobody judged it.
             NothingToConfirm: A confirmation of a folder Plex showed no item for, or recognised as nothing.
             PlexCorrectionRefused: Plex cannot take the correction; the block is kept.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         if correction is None:
-            self._confirm_plex(actor, tunnel_id)
+            self._confirm_plex(actor, tunnel_id, shown)
             return None
         self._send_match(self._plex_blocked(tunnel_id), correction)
         with self._store.immediate():
@@ -1548,22 +1562,27 @@ class TunnelService:
             self._bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.FILES_ABSENT))
         return len(closed)
 
-    def _confirm_plex(self, actor: Actor, tunnel_id: TunnelId) -> None:
+    def _confirm_plex(self, actor: Actor, tunnel_id: TunnelId, shown: Mapping[str, Any] | None) -> None:
         """End a tunnel whose Plex match is the medium: its check passed by the operator's word.
 
         Args:
             actor: Who confirms.
             tunnel_id: The tunnel.
+            shown: The match it was given on, when it waited its turn.
 
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             NotAtPlexMatch: The tunnel is not blocked on a Plex match.
+            JourneyRunning: The match is being checked again.
+            PlexMatchChanged: It is another match than the one *shown*.
             NothingToConfirm: Plex matched nothing.
         """
         now = int(self._clock())
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
+            if shown is not None and judged(tunnel.block_details) != dict(shown):
+                raise PlexMatchChanged(f"confirmation of tunnel {tunnel_id} refused: Plex shows another match")
             if tunnel.block_details.get(DETAIL_CAUSE) in (CAUSE_NOT_FOUND, CAUSE_NO_SECTION, CAUSE_UNRECOGNISED):
                 raise NothingToConfirm(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
             tunnel.resume(now)
@@ -1678,11 +1697,14 @@ class TunnelService:
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: It has ended.
+            JourneyRunning: The match it was blocked on is being checked again.
             NotAtPlexMatch: It is not blocked on a Plex match.
         """
         tunnel = self._read(tunnel_id)
         if tunnel.state in ENDED_STATES:
             raise JourneyEnded(f"Plex answer to tunnel {tunnel_id} refused: it is {tunnel.state}")
+        if tunnel.checks_match_again:
+            raise JourneyRunning(f"Plex answer to tunnel {tunnel_id} waits: its match is being checked again")
         if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
             raise NotAtPlexMatch(f"Plex answer to tunnel {tunnel_id} refused: it waits on no Plex match")
         return tunnel

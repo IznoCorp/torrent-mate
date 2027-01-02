@@ -179,7 +179,7 @@ describe("the end of an act", () => {
   });
 
   it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "correct_episode", "undo_correction", "delete_quarantined", "return_quarantined",
-    "reclassify_staged", "restore_reclassified"] as const)(
+    "reclassify_staged", "restore_reclassified", "confirm_plex", "correct_plex"] as const)(
     "has a sentence for %s in both languages", async (verb) => {
       for (const language of ["fr", "en"]) {
         await i18next.changeLanguage(language);
@@ -187,6 +187,19 @@ describe("the end of an act", () => {
         expect(lineWords({ ...ACT, verb })).not.toContain("acts.");
       }
     });
+});
+
+describe("an answer to a Plex match that waited", () => {
+  beforeEach(async () => { await i18next.changeLanguage("fr"); });
+
+  it("says the check ended by itself, with nothing left to answer", () => {
+    expect(endWords(ended({ verb: "confirm_plex", reason: "journey.ended" }))).toBe(i18next.t("acts.end.nothingLeftPlex", { title: "Voyage" }));
+  });
+
+  it("says why a confirmation was not made on another match", () => {
+    expect(endWords(ended({ verb: "confirm_plex", outcome: "refused", reason: "journey.plex_match_changed" })))
+      .toContain(i18next.t("refusals.journey.plex_match_changed"));
+  });
 });
 
 describe("where an act is shown", () => {

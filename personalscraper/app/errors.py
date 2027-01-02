@@ -162,6 +162,7 @@ class RefusalCode(StrEnum):
     JOURNEY_YEAR_NOT_AWAITED = "journey.year_not_awaited"
     JOURNEY_AUDIO_NOT_AWAITED = "journey.audio_not_awaited"
     JOURNEY_NOTHING_TO_CONFIRM = "journey.nothing_to_confirm"
+    JOURNEY_PLEX_MATCH_CHANGED = "journey.plex_match_changed"
     TUNNEL_MEDIUM_FILED = "tunnel.medium_filed"
     DECISION_NOT_FOUND = "decision.not_found"
     DECISION_NOT_PENDING = "decision.not_pending"

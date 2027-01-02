@@ -78,6 +78,18 @@ const PRESS_MILLISECONDS = 480;
  */
 export const PRESS_TOLERANCE_PIXELS = 12;
 
+/** Whether the finger down has already opened a panel by staying: the rest of its gesture moves nothing under it. */
+let answered = false;
+
+/**
+ * Whether the gesture under way is a long press that was answered.
+ *
+ * @returns True from the panel's opening until the next finger lands.
+ */
+export function pressAnswered(): boolean {
+  return answered;
+}
+
 /** A point in client coordinates — where a finger landed or a click arrived. */
 type Point = { readonly x: number; readonly y: number };
 
@@ -216,6 +228,7 @@ export function installPressArbitration(
         element.removeAttribute(PRESSING_ATTRIBUTE);
         press = null;
         swallowClick = { x: point.x, y: point.y };
+        answered = true;
         // THROUGH THE SEAM, before the surface acts. Every gesture in the
         // interface passes through `feedback()` — one call site, so haptics
         // are one file's change the day the platform allows them (D9).
@@ -252,6 +265,7 @@ export function installPressArbitration(
     (event) => {
       // A new gesture clears any mark the previous one left unconsumed.
       swallowClick = null;
+      answered = false;
       // Only the MAIN button arms a press: a held right button is a right click, answered below.
       secondaryDown = event.pointerType === "mouse" && event.button === 2;
       if (event.isPrimary && event.button === 0 && event.target instanceof Element) {

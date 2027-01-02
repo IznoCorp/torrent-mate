@@ -835,8 +835,8 @@
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "No configured tracker",
-      "sent_one": "{{size}} sent in the last days, over {{count}} measured torrent",
-      "sent_other": "{{size}} sent in the last days, over {{count}} measured torrents",
+      "sent_one": "{{size}} sent by {{count}} torrent",
+      "sent_other": "{{size}} sent by {{count}} torrents",
       "sentUnknown": "what was sent is not known yet",
       "owed_one": "{{count}} still owes seeding",
       "owed_other": "{{count}} still owe seeding",
@@ -2485,6 +2485,7 @@
       "unidentifiedHeading_one": "No identity · {{count}} folder",
       "unidentifiedHeading_other": "No identity · {{count}} folders",
       "unidentifiedNote": "These folders are in the library with no provider identifier: they have no sheet. Say what they are, and they will have one. Their path finds them on the disk.",
+      "unidentifiedNoteRead": "These folders are in the library with no provider identifier: they have no sheet.",
       "unidentifiedNoPath": "path not recorded",
       "unidentifiedAway": "The disk {{disk}} is not connected. This folder can be identified once it is back.",
       "incompleteTitle": "Incomplete series",
@@ -5454,7 +5455,8 @@
       "replace": "Replace…",
       "replacementAsked": "Replacement asked",
       "chooseProfile": "Choose its quality profile",
-      "unownedShow": "Following it searches for all its seasons already out and the episodes to come."
+      "unownedShow": "Following it searches for all its seasons already out and the episodes to come.",
+      "newSeasonShow": "Following it searches for this season and the episodes to come."
     },
     "follow": {
       "film": "Movie",
@@ -5464,7 +5466,7 @@
       "followToo": "Follow too",
       "followedBy": "Followed by {{names}}.",
       "followedWith": "You follow it with {{names}}.",
-      "joinNote": "Following it too asks again for nothing already searched: the searches go on for as long as one of you has not paused it.",
+      "joinNote": "Following it too asks again for nothing already searched: the searches stop only once everybody following it has paused it.",
       "joinWakes": "Paused by those who follow it: if you follow it too, the searches start again.",
       "goesOnShow_one": "{{names}} still follows it: the searches go on.",
       "goesOnShow_other": "{{names}} still follow it: the searches go on.",
@@ -6222,6 +6224,8 @@
       "return_quarantined": "return to the folder",
       "reclassify_staged": "filing outside the media",
       "restore_reclassified": "return to the acquisitions",
+      "confirm_plex": "confirmation of the Plex match",
+      "correct_plex": "correction of the Plex match",
       "correct_identity": "identification"
     },
     "wait": {
@@ -6272,6 +6276,9 @@
       "return_quarantined": "The files of “{{title}}” are back in their folder.",
       "reclassify_staged": "“{{title}}” is filed outside the media: it leaves the acquisitions.",
       "restore_reclassified": "“{{title}}” is back in the acquisitions.",
+      "confirm_plex": "The match of “{{title}}” is confirmed: nothing waits in Plex any more.",
+      "correct_plex": "The correction of “{{title}}” is sent: Plex checks the new match.",
+      "nothingLeftPlex": "The check of “{{title}}” in Plex is over: there was nothing left to answer.",
       "returnKept": {
         "names_another": "“{{title}}”: the files that name the former medium are still kept. All the rest is back in the folder.",
         "episode_gone": "“{{title}}”: images of episodes no longer in the folder are still kept. All that could return is back in the folder.",
@@ -6684,7 +6691,8 @@
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
       "year_not_awaited": "This journey waits on no year: another cause blocks it, or it has resumed.",
       "audio_not_awaited": "This journey asks nothing about its files, or no longer.",
-      "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
+      "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed.",
+      "plex_match_changed": "Plex now shows another title than the one you saw: look at it, then answer."
     },
     "tunnel": {
       "medium_filed": "This title is already filed in the library: it is no longer in the sorting area."

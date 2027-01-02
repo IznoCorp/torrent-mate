@@ -31,6 +31,7 @@ from personalscraper.app.tunnels.service import (
     JourneyRunning,
     NotAtPlexMatch,
     NothingToConfirm,
+    PlexMatchChanged,
     TunnelNotFound,
     YearNotAwaited,
 )
@@ -169,6 +170,12 @@ _JOURNEY_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]],
     (JourneyFiled, lambda: AppConflict("This journey's medium is filed.", code=RefusalCode.JOURNEY_FILED)),
     (NotAtPlexMatch, lambda: AppConflict("This journey waits on no Plex match.", code=RefusalCode.JOURNEY_NOT_AT_PLEX)),
     (
+        PlexMatchChanged,
+        lambda: AppConflict(
+            "Plex shows another match than the one judged.", code=RefusalCode.JOURNEY_PLEX_MATCH_CHANGED
+        ),
+    ),
+    (
         NothingToConfirm,
         lambda: AppConflict("Plex showed no item to confirm.", code=RefusalCode.JOURNEY_NOTHING_TO_CONFIRM),
     ),
@@ -196,7 +203,7 @@ def journey_answers() -> Iterator[None]:
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, no tunnel has it.
         AppConflict: ``journey.ended``, ``journey.filed``, ``journey.not_at_plex``,
-            ``journey.nothing_to_confirm``, ``journey.not_closed``, ``journey.running``,
+            ``journey.nothing_to_confirm``, ``journey.plex_match_changed``, ``journey.not_closed``, ``journey.running``,
             ``journey.not_filed``, ``journey.year_not_awaited`` or
             ``journey.audio_not_awaited``.
     """

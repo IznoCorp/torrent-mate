@@ -11,6 +11,9 @@ const heard = vi.hoisted(() => {
   return { Element_, listeners, add };
 });
 
+const press = vi.hoisted(() => ({ answered: false }));
+vi.mock("./press-arbitration", async (original) => ({ ...(await original<object>()), pressAnswered: () => press.answered }));
+
 const { installCommitSwipe } = await import("./commit-swipe");
 const { keepPicturesInPlace } = await import("./picture-drag");
 
@@ -75,5 +78,12 @@ describe("a picture under a dragging mouse", () => {
     };
     expect(picked(true)).toBe(false);
     expect(picked(false)).toBe(true);
+  });
+
+  it("throws nothing once the finger that stayed has opened the row's panel", () => {
+    press.answered = true;
+    gesture(160);
+    press.answered = false;
+    expect(thrown.right).not.toHaveBeenCalled();
   });
 });

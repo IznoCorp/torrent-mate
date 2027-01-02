@@ -835,8 +835,8 @@
       "held_one": "{{count}} torrent · {{size}}",
       "held_other": "{{count}} torrents · {{size}}",
       "noTracker": "Sans tracker configuré",
-      "sent_one": "{{size}} envoyés ces derniers jours, sur {{count}} torrent mesuré",
-      "sent_other": "{{size}} envoyés ces derniers jours, sur {{count}} torrents mesurés",
+      "sent_one": "{{size}} envoyés par {{count}} torrent",
+      "sent_other": "{{size}} envoyés par {{count}} torrents",
       "sentUnknown": "on ne sait pas encore ce qui a été envoyé",
       "owed_one": "{{count}} doit encore du partage",
       "owed_other": "{{count}} doivent encore du partage",
@@ -2485,6 +2485,7 @@
       "unidentifiedHeading_one": "Sans identité · {{count}} dossier",
       "unidentifiedHeading_other": "Sans identité · {{count}} dossiers",
       "unidentifiedNote": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont pas de fiche. Dites ce qu'ils sont, et ils en auront une. Leur chemin permet de les retrouver sur le disque.",
+      "unidentifiedNoteRead": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont pas de fiche.",
       "unidentifiedNoPath": "chemin non enregistré",
       "unidentifiedAway": "Le disque {{disk}} n'est pas branché. Ce dossier pourra être identifié à son retour.",
       "incompleteTitle": "Séries incomplètes",
@@ -5454,7 +5455,8 @@
       "replace": "Remplacer…",
       "replacementAsked": "Remplacement demandé",
       "chooseProfile": "Choisir son profil de qualité",
-      "unownedShow": "La suivre cherche toutes ses saisons déjà sorties et les épisodes à venir."
+      "unownedShow": "La suivre cherche toutes ses saisons déjà sorties et les épisodes à venir.",
+      "newSeasonShow": "La suivre cherche cette saison et les épisodes à venir."
     },
     "follow": {
       "film": "Film",
@@ -5464,7 +5466,7 @@
       "followToo": "Suivre aussi",
       "followedBy": "Suivi par {{names}}.",
       "followedWith": "Vous le suivez avec {{names}}.",
-      "joinNote": "Le suivre aussi ne relance aucune recherche déjà faite : les recherches continuent tant que l'un de vous ne le met pas en pause.",
+      "joinNote": "Le suivre aussi ne relance aucune recherche déjà faite : les recherches ne s'arrêtent que si tous ceux qui le suivent le mettent en pause.",
       "joinWakes": "En pause pour ceux qui le suivent : si vous le suivez aussi, les recherches reprennent.",
       "goesOnShow_one": "{{names}} la suit encore : les recherches continuent.",
       "goesOnShow_other": "{{names}} la suivent encore : les recherches continuent.",
@@ -6222,6 +6224,8 @@
       "return_quarantined": "remise au dossier",
       "reclassify_staged": "rangement hors des médias",
       "restore_reclassified": "retour dans les acquisitions",
+      "confirm_plex": "confirmation du match Plex",
+      "correct_plex": "correction du match Plex",
       "correct_identity": "identification"
     },
     "wait": {
@@ -6272,6 +6276,9 @@
       "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
       "reclassify_staged": "« {{title}} » est rangé hors des médias : il quitte les acquisitions.",
       "restore_reclassified": "« {{title}} » est de retour dans les acquisitions.",
+      "confirm_plex": "Le match de « {{title}} » est confirmé : rien n'attend plus dans Plex.",
+      "correct_plex": "La correction de « {{title}} » est envoyée : Plex vérifie le nouveau match.",
+      "nothingLeftPlex": "La vérification de « {{title}} » dans Plex est terminée : il n'y avait plus rien à répondre.",
       "returnKept": {
         "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
         "episode_gone": "« {{title}} » : des images d'épisodes qui ne sont plus dans le dossier restent gardées. Tout ce qui pouvait revenir est de retour dans le dossier.",
@@ -6684,7 +6691,8 @@
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
       "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a déjà repris.",
       "audio_not_awaited": "Ce parcours ne pose aucune question sur ses fichiers, ou n'en pose plus.",
-      "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
+      "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé.",
+      "plex_match_changed": "Plex montre maintenant un autre titre que celui que vous aviez vu : regardez-le, puis répondez."
     },
     "tunnel": {
       "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans la zone de tri."

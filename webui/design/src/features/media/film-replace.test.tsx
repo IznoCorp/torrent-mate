@@ -10,6 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
+import type { AcquisitionQueue } from "../../lib/queue";
+import { checkedCardOf } from "../../lib/film-request";
 import { MediaDetails } from "./media-details";
 
 const held = vi.hoisted(() => ({ rights: null as string[] | null }));
@@ -69,5 +71,36 @@ describe("the acts of a film the library holds", () => {
     const html = markup({ ...OWNED, acquiring: true, acquisitionPanel: "journey:j-1" });
     expect(html).not.toContain("data-replacefilm");
     expect(html).toContain('data-panel="journey:j-1"');
+  });
+
+  it("leads an account that may replace nothing to that card too", () => {
+    held.rights = ["acquisition.request"];
+    expect(markup({ ...OWNED, acquiring: true, acquisitionPanel: "journey:j-1" })).toContain('data-panel="journey:j-1"');
+  });
+});
+
+describe("the card of a film the library holds already", () => {
+  const RUNGS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
+  const DUNE = { title: "Dune", kind: "movie" as const, ids: { tmdb: 438631 } };
+  /** A queue whose one card, a film's, stands on a rung; a stopped one is served among the blocked. */
+  const standingOn = (at: number, state: string, kind = "movie") => {
+    const card = {
+      title: "Dune", kind, ids: { tmdb: 438631 }, journeyId: "j-1", reason: state === "blocked" ? "plex_not_found" : undefined,
+      ladder: RUNGS.map((rung, index) => ({ rung, state: index < at ? "done" : index === at ? state : "pending" })),
+    };
+    return { takeable: [], inFlight: [], outages: [], blocked: state === "blocked" ? [card] : [],
+      arrivals: state === "blocked" ? [] : [card] } as unknown as AcquisitionQueue;
+  };
+
+  it.each(["waiting", "now", "blocked"])("is its journey while the Plex check is not passed (%s)", (state) => {
+    expect(checkedCardOf(standingOn(7, state), DUNE)?.journeyId).toBe("j-1");
+  });
+
+  it("is none of a replacement on its way, which another may join, of a show, nor of another film", () => {
+    expect(checkedCardOf(standingOn(3, "now"), DUNE)).toBeNull();
+    expect(checkedCardOf(standingOn(6, "now"), DUNE)).toBeNull();
+    expect(checkedCardOf(standingOn(7, "waiting", "show"), DUNE)).toBeNull();
+    expect(checkedCardOf(standingOn(7, "waiting"), { ...DUNE, title: "Arrival", ids: { tmdb: 329865 } })).toBeNull();
+    expect(checkedCardOf(undefined, DUNE)).toBeNull();
   });
 });

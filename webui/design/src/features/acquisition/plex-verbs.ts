@@ -120,6 +120,13 @@ export async function answerMatch(
       unexplained ? "verbs.acquisition.plexCorrectionRefused" : "verbs.acquisition.refused"));
   }
   if (sent.kind === "failed") return notTaken(i18next.t("verbs.acquisition.failed"));
+  // THE MATCH IS BEING CHECKED AGAIN (§ 6): the answer is given once the check ends, and its end is said then.
+  const queued = queuedAct(sent.answer);
+  if (queued !== null) {
+    await heldClient?.invalidateQueries({ queryKey: QUEUE_KEY });
+    sayQueued(outcome === "correct" ? "correct_plex" : "confirm_plex", title, queued);
+    return true;
+  }
   // A CORRECTION IS A CHECK UNDER WAY: its outcome is said when it comes.
   if (outcome === "correct" && heldClient !== null)
     watchPlexCheck(heldClient, journeyId, (tapped && stoppedAt(tapped)) ?? Math.floor(Date.now() / 1000),

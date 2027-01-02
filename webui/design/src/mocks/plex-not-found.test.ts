@@ -138,3 +138,24 @@ describe("abandoning the journey of a folder Plex never shows", () => {
     expect(call("POST", `/acquisition/journeys/${encodeURIComponent(FOLDER)}/abandon`).status).toBe(400);
   });
 });
+
+describe("an answer to a match that is being checked again", () => {
+  it("waits for the check's end, then is given", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    resetMockState();
+    poseDisagreement(FOLDER, { title: "Star Trek: Discovery", found: true, ids: { tvdb: 328711 } });
+    const { journeyId } = todoCard();
+    const confirm = () => call("POST", `/acquisition/journeys/${encodeURIComponent(journeyId)}/plex-match`, { outcome: "confirm" });
+    expect(ask("requeue").status).toBe(200);
+
+    const answer = confirm();
+
+    expect(answer.status).toBe(202);
+    const acts = () => call("GET", "/acts").payload.acts;
+    expect(acts()).toMatchObject([{ uid: answer.payload.act, verb: "confirm_plex", state: "queued", waitReason: "items_held", journeyId }]);
+    vi.setSystemTime(1_000_000 + 200_000);
+    expect(acts()).toMatchObject([{ verb: "confirm_plex", state: "settled", outcome: "done" }]);
+    expect(todoCard()).toBeUndefined();
+    vi.useRealTimers();
+  });
+});

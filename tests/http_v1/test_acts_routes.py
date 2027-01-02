@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import errno
 import os
+import shutil
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -50,6 +51,7 @@ from personalscraper.app.supervisor.worker import FAILED_EXIT, act_body
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
+from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.steps import TunnelRunContext, _take_along
 from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
@@ -865,6 +867,345 @@ class TestAStagedMediumItsTunnelCarries:
 
         tunnel = services.app_store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+
+class TestAFolderFiledOutOfTheMediaUnderATunnel:
+    """« Ce n'est pas un média » and its undo while a tunnel carries the folder: they wait, never « busy »."""
+
+    @staticmethod
+    def _ebooks(config: Config) -> tuple[str, Path]:
+        """The directory a folder is filed into: its label and its path."""
+        entry = next(one for one in config.staging_dirs if one.file_type == "ebook")
+        return entry.name, config.paths.staging_dir / folder_name(entry)
+
+    def _filed(self, client: TestClient, config: Config) -> tuple[Path, Path, str]:
+        """File a folder no tunnel carries: where it was, where it is, and its id there."""
+        entry = next(one for one in config.staging_dirs if one.file_type == "movie" and one.role is None)
+        origin = config.paths.staging_dir / folder_name(entry) / "Book"
+        origin.mkdir(parents=True)
+        (origin / "video.mkv").write_bytes(b"x")
+        label, home = self._ebooks(config)
+        media_id = media_id_for(f"{folder_name(entry)}/Book")
+        answer = client.post(f"/staging/media/{media_id}/reclassify", json={"destination": label})
+        assert answer.status_code == 200, answer.text
+        return origin, home / "Book", media_id_for(f"{home.name}/Book")
+
+    @staticmethod
+    def _carried_there(client: TestClient, folder: Path, state: TunnelState) -> RunUid | None:
+        """Put a tunnel on a folder, its request admitted when it runs."""
+        store = _services(client).app_store
+        tunnel = Tunnel(id=TunnelId("tunnel-there"), created_at=2000, updated_at=2000, staging_path=str(folder))
+        tunnel.advance(Rung.SCRAPE, 2100)
+        if state is TunnelState.BLOCKED:
+            tunnel.block(BlockReason.STEP_ERROR, {"error": "boom"}, 2200)
+        store.tunnels.save(tunnel)
+        if state is TunnelState.BLOCKED:
+            return None
+        job = TunnelJob(TunnelAction.START, "tunnel-there")
+        request = RunRequest.ask(RunKind.TUNNEL, RunTrigger.SYSTEM, job, AccountId("account-1"), 2000.0)
+        request.admit(os.getpid(), time.time())
+        store.runs.insert(request)
+        return request.uid
+
+    def test_the_tunnel_stops_then_the_folder_is_filed(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """202; the tunnel stops at its next step, the folder is filed and the journey ends with it."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        label, home = self._ebooks(staging)
+
+        response = client.post(f"/staging/media/{carried.media_id}/reclassify", json={"destination": label})
+
+        assert response.status_code == 202, response.text
+        assert carried.folder.is_dir()
+        [waiting] = _acts(client)
+        assert (waiting["verb"], waiting["state"], waiting["cancellable"]) == ("reclassify_staged", "queued", True)
+        carried.stops(client, staging)
+        assert _run(client, staging, response.json()["act"]) == 0
+        assert (home / "Dune (2021)" / "video.mkv").is_file() and not carried.folder.exists()
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is TunnelState.DONE
+
+    @pytest.mark.parametrize("act", ["reclassify", "restore"])
+    @pytest.mark.parametrize("why", ["right.missing", "staging.place_taken"])
+    def test_what_would_refuse_it_anyway_is_said_at_once_and_stops_nobody(
+        self, v1_client: Callable[..., TestClient], staging: Config, act: str, why: str
+    ) -> None:
+        """Waiting would change nothing: refused now, the journey at work on the folder never told to stop."""
+        client = v1_client(rights=_CONTROL)
+        label, home = self._ebooks(staging)
+        if act == "restore":
+            origin, filed, media_id = self._filed(client, staging)
+            uid = self._carried_there(client, filed, TunnelState.RUNNING)
+            taken = origin
+        else:
+            carried = _Carried(client, staging)
+            media_id, uid, taken = carried.media_id, carried.uid, home / "Dune (2021)"
+        assert uid is not None
+        if why == "staging.place_taken":
+            taken.mkdir(parents=True)
+        else:
+            client = _with_rights(v1_client, frozenset({Right.PIPELINE_CONTROL}))
+
+        address = f"/staging/media/{media_id}/reclassify"
+        response = client.delete(address) if act == "restore" else client.post(address, json={"destination": label})
+
+        assert (response.status_code, response.json()["code"]) == (403 if why == "right.missing" else 409, why)
+        assert not kill_mark(staging.paths.data_dir, uid).exists()
+        assert _acts(client) == []
+
+    def test_taken_back_the_folder_stays_and_the_tunnel_goes_on(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """Nothing moved, and the journey the act had stopped is set going."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        label, _ = self._ebooks(staging)
+        act = client.post(f"/staging/media/{carried.media_id}/reclassify", json={"destination": label}).json()["act"]
+        carried.stops(client, staging)
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        assert (carried.folder / "video.mkv").is_file()
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+    def test_filed_into_the_library_meanwhile_it_says_why_it_no_longer_applies(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The tunnel filed the medium before its stop was read: refused as filed, never said done."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        label, home = self._ebooks(staging)
+        act = client.post(f"/staging/media/{carried.media_id}/reclassify", json={"destination": label}).json()["act"]
+        store = _services(client).app_store
+        tunnel, request = store.tunnels.get(TunnelId("tunnel-1")), store.runs.get(carried.uid)
+        assert tunnel is not None and request is not None
+        shutil.rmtree(carried.folder)
+        tunnel.advance(Rung.DISPATCH, 1200)
+        tunnel.filing_complete("/d1/films/Dune (2021)", 1210)
+        tunnel.done(1220)
+        store.tunnels.save(tunnel)
+        request.settle(acts_module.Settlement.SUCCESS, time.time())
+        store.runs.save(request)
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("refused", "tunnel.medium_filed")
+        assert not (home / "Dune (2021)").exists()
+
+    def test_a_restore_ends_the_journey_that_waits_on_the_folder(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """Nobody is at work on it: the folder goes back at once, and the journey opened there ends with its place."""
+        client = v1_client(rights=_CONTROL)
+        origin, filed, media_id = self._filed(client, staging)
+        self._carried_there(client, filed, TunnelState.BLOCKED)
+
+        response = client.delete(f"/staging/media/{media_id}/reclassify")
+
+        assert response.status_code == 200, response.text
+        assert (origin / "video.mkv").is_file() and not filed.exists()
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-there"))
+        assert tunnel is not None and tunnel.state is TunnelState.DONE
+
+    def test_a_restore_waits_for_the_journey_at_work_on_the_folder(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """202; the tunnel stops at its next step, then the folder goes back where it was."""
+        client = v1_client(rights=_CONTROL)
+        origin, filed, media_id = self._filed(client, staging)
+        uid = self._carried_there(client, filed, TunnelState.RUNNING)
+        assert uid is not None
+
+        response = client.delete(f"/staging/media/{media_id}/reclassify")
+
+        assert response.status_code == 202, response.text
+        assert filed.is_dir() and not origin.exists()
+        store = _services(client).app_store
+        assert kill_mark(staging.paths.data_dir, uid).exists()
+        tunnel, request = store.tunnels.get(TunnelId("tunnel-there")), store.runs.get(uid)
+        assert tunnel is not None and request is not None
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "killed"}, 2300)
+        store.tunnels.save(tunnel)
+        request.settle(acts_module.Settlement.KILLED, time.time())
+        store.runs.save(request)
+        assert _run(client, staging, response.json()["act"]) == 0
+        assert (origin / "video.mkv").is_file() and not filed.exists()
+
+    def test_a_restore_the_disk_refuses_leaves_its_journey_as_it_stood(
+        self, v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The move failed: the folder is where it was filed, and the journey waits on it as it did."""
+        client = v1_client(rights=_CONTROL)
+        origin, filed, media_id = self._filed(client, staging)
+        self._carried_there(client, filed, TunnelState.BLOCKED)
+
+        def refused(*_args: Any) -> None:
+            """The disk refuses."""
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+        monkeypatch.setattr(staging_module.os, "rename", refused)
+
+        response = client.delete(f"/staging/media/{media_id}/reclassify")
+
+        assert response.status_code == 500
+        assert (filed / "video.mkv").is_file() and not origin.exists()
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-there"))
+        assert tunnel is not None
+        assert (tunnel.state, tunnel.block_details) == (TunnelState.BLOCKED, {"error": "boom"})
+
+
+class TestAPlexAnswerWhileTheMatchIsCheckedAgain:
+    """« Confirmer » and « Corriger » on a match whose check another ask started again: they wait for its end."""
+
+    _SEEN: ClassVar[dict[str, Any]] = {
+        "cause": "guid_mismatch",
+        "held_key": "tmdb:603",
+        "rating_key": "42",
+        "match_title": "Other",
+        "match_year": 2003,
+        "match_key": "tmdb:604",
+    }
+
+    def _checked_again(self, client: TestClient, *, running: bool = True) -> Tunnel:
+        """A filed journey whose Plex match was asked, lifted since: its check runs, or waits for its next look."""
+        store = _services(client).app_store
+        tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, media_key="tmdb:603")
+        tunnel.advance(Rung.DISPATCH, 1050)
+        tunnel.filing_complete("/d1/films/The Matrix (1999)", 1060)
+        tunnel.advance(Rung.PLEX, 1100)
+        tunnel.block(BlockReason.PLEX_MATCH, self._SEEN, 1200)
+        tunnel.resume(1300)
+        tunnel.advance(Rung.PLEX, 1310)
+        if not running:
+            tunnel.wait(1320)
+        store.tunnels.save(tunnel)
+        return tunnel
+
+    def _ends(self, client: TestClient, move: Callable[[Tunnel], None]) -> None:
+        """What the check's worker writes at its end."""
+        store = _services(client).app_store
+        tunnel = store.tunnels.get(TunnelId("tunnel-plex"))
+        assert tunnel is not None
+        move(tunnel)
+        store.tunnels.save(tunnel)
+
+    def _confirm(self, client: TestClient) -> Any:
+        """Ask « Confirmer »."""
+        return client.post("/acquisition/journeys/tunnel-plex/plex-match", json={"outcome": "confirm"})
+
+    @pytest.mark.parametrize("running", [True, False], ids=["the check runs", "the check waits for its next look"])
+    def test_it_waits_then_confirms_the_match_it_was_asked_on(
+        self, v1_client: Callable[..., TestClient], staging: Config, running: bool
+    ) -> None:
+        """202; the check stops on the same match, and the act ends the journey."""
+        client = v1_client(rights=_CONTROL)
+        self._checked_again(client, running=running)
+
+        response = self._confirm(client)
+
+        assert response.status_code == 202, response.text
+        [waiting] = _acts(client)
+        assert (waiting["verb"], waiting["title"]) == ("confirm_plex", "The Matrix (1999)")
+        assert (waiting["journeyId"], waiting["cancellable"]) == ("tunnel-plex", True)
+        if not running:
+            self._ends(client, lambda one: one.advance(Rung.PLEX, 1400))
+        self._ends(client, lambda one: one.block(BlockReason.PLEX_MATCH, self._SEEN, 1410))
+        assert _run(client, staging, response.json()["act"]) == 0
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert tunnel is not None and tunnel.state is TunnelState.DONE
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("done", None)
+
+    def test_a_check_still_on_its_way_at_its_turn_keeps_it_queued(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """Nothing is answered over a check: the act goes back to the queue."""
+        client = v1_client(rights=_CONTROL)
+        self._checked_again(client)
+        act = self._confirm(client).json()["act"]
+
+        assert _run(client, staging, act) == HELD_EXIT
+
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert tunnel is not None and tunnel.state is TunnelState.RUNNING
+
+    def test_the_match_already_made_it_says_there_was_nothing_left(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The check passed by itself: done, and why nothing was left to do."""
+        client = v1_client(rights=_CONTROL)
+        self._checked_again(client)
+        act = self._confirm(client).json()["act"]
+        self._ends(client, lambda one: one.done(1400))
+
+        assert _run(client, staging, act) == 0
+
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("done", "journey.ended")
+
+    def test_another_match_than_the_one_shown_is_not_confirmed(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """Plex holds a third medium now, which nobody judged: refused, and the match still to answer."""
+        client = v1_client(rights=_CONTROL)
+        self._checked_again(client)
+        act = self._confirm(client).json()["act"]
+        other = {**self._SEEN, "match_title": "Third", "match_key": "tmdb:605"}
+        self._ends(client, lambda one: one.block(BlockReason.PLEX_MATCH, other, 1410))
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("refused", "journey.plex_match_changed")
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert tunnel is not None and tunnel.block_reason is BlockReason.PLEX_MATCH
+
+    def test_a_correction_waits_then_is_sent_with_the_identity_it_named(
+        self, v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its own act, sent to Plex once the check stopped."""
+        client = v1_client(rights=_CONTROL)
+        self._checked_again(client)
+        sent: list[str] = []
+        monkeypatch.setattr(TunnelService, "_send_match", lambda _self, _tunnel, key: sent.append(key.wire))
+        body = {"outcome": "correct", "identity": {"title": "The Matrix", "ids": {"tmdb": 603}}}
+
+        response = client.post("/acquisition/journeys/tunnel-plex/plex-match", json=body)
+
+        assert response.status_code == 202, response.text
+        assert [one["verb"] for one in _acts(client)] == ["correct_plex"]
+        assert sent == []
+        self._ends(client, lambda one: one.block(BlockReason.PLEX_MATCH, self._SEEN, 1410))
+        assert _run(client, staging, response.json()["act"]) == 0
+        assert sent == ["tmdb:603"]
+
+    def test_taken_back_it_never_answers(self, v1_client: Callable[..., TestClient], staging: Config) -> None:
+        """The check goes on, never stopped by an answer that waits for it."""
+        client = v1_client(rights=_CONTROL)
+        self._checked_again(client)
+        act = self._confirm(client).json()["act"]
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        tunnel = _services(client).app_store.tunnels.get(TunnelId("tunnel-plex"))
+        assert tunnel is not None and tunnel.state is TunnelState.RUNNING
+
+    def test_a_first_check_shows_no_match_to_answer(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """No match was ever shown: refused, for there is nothing to wait for."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, media_key="tmdb:603")
+        tunnel.advance(Rung.PLEX, 1100)
+        _services(client).app_store.tunnels.save(tunnel)
+
+        response = self._confirm(client)
+
+        assert (response.status_code, response.json()["code"]) == (409, "journey.not_at_plex")
 
 
 class _LeftFolder:

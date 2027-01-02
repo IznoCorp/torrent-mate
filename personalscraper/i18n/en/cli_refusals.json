@@ -185,7 +185,8 @@
     "not_filed": "This journey's medium is not filed: its staged folder is discarded instead.",
     "year_not_awaited": "This journey waits on no year: another cause blocks it, or it goes on.",
     "audio_not_awaited": "This journey asks nothing about its files, or no longer.",
-    "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm."
+    "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm.",
+    "plex_match_changed": "Plex shows another match than the one you answered."
   },
   "tunnel": {
     "medium_filed": "The tunnel's medium is filed: it left the staging."
