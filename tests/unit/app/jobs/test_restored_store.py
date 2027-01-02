@@ -10,11 +10,14 @@ import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.delete_authority import StrictDeletePermit
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.restored_store import client_short
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.jobs.seed_sweep import awaits_comparison
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -187,6 +190,25 @@ def test_a_client_put_in_place_empty_breaks_and_frees_nothing(world: _World, tmp
     assert world.store.comparison_held is None
     assert isinstance(world.ask(held), _Veto)
     assert world.ask(other) is ALLOW
+
+
+@pytest.mark.parametrize(
+    ("owed", "present", "trusted"),
+    [(10, 6, False), (100, 89, False), (100, 90, True), (10, 9, True), (3, 1, False), (3, 2, True), (2, 1, True)]
+    + [(2, 0, False), (1, 0, False), (1, 1, True)],
+)
+def test_nearly_all_of_what_owes_must_be_in_the_client(world: _World, owed: int, present: int, trusted: bool) -> None:
+    """At six in ten the four others were written as broken half an hour later, for good."""
+    hashes = [f"{n:040x}" for n in range(owed)]
+    for one in hashes:
+        world.store.seed.add(SeedObligation(one, "c411", 259_200, 1.0, 5))
+    there = SimpleNamespace(
+        get_by_hashes=lambda asked: [SimpleNamespace(hash=one) for one in hashes[:present] if one in asked]
+    )
+
+    held = client_short(world.store, there, scope=None)  # type: ignore[arg-type]
+
+    assert held == (None if trusted else ComparisonHeld("client_short", owed=owed, present=present))
 
 
 def test_a_client_that_will_stay_empty_is_said_so_by_a_person(world: _World, tmp_path: Path) -> None:

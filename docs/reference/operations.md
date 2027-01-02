@@ -559,6 +559,7 @@ store before anything is deleted.
 | The first good snapshot of each ISO week | with it | `weekly/` | 8 weeks |
 | A snapshot with a name (`--label before-switchover`) | by hand | `labeled/` | for good |
 | The secrets, encrypted | with each new weekly, and with `--secrets` | `secrets/` | 8 archives |
+| The torrent client's own state, encrypted the same way | with each run of the snapshot | `client/` | 14 archives |
 | A copy of that whole folder on another disk | every week, by the machine's own media backup, outside this repository | the backup disk | as the folder |
 
 **What a snapshot covers.** Each store is copied through SQLite's backup API, its source opened read-only, then checked
@@ -596,7 +597,8 @@ the store has forgotten. In this order, with the environment's variables set (`P
    folder and marks as ingested what is filed already. It logs `seed_sweep_store_compared` once deletions are
    possible again. Wait for the client to have checked its files before running it: one still being checked is not read.
    Until it succeeds, System's locks block says « Deletions: refused for now » with what is missing: the client silent,
-   a disk away, or **fewer than half of the torrents that still owe** in the client. In that last case nothing is swept at
+   a disk away, or **more than a tenth of the torrents that still owe missing** from the client (one is accepted of a few,
+   never all). In that last case nothing is swept at
    all, since each missing torrent would be written as a broken obligation half an hour later. Put them back in the client;
    when they will not come back, a person says so: `personalscraper seed sweep --silent --client-is-whole`.
 6. Start the web, then the supervisor. A store of an older version migrates when it is first opened. The supervisor asks
@@ -616,7 +618,7 @@ the journal of that day). The index and the obligations come back from the disks
 | One store | the steps above; for `library.db` alone, step 5's index is enough | seconds, plus the full scan |
 | Every store | the steps above, step 4 with all of `v1/` | seconds, plus the full scan |
 | The settings or the secrets | « The secrets » below: restore, then put each file at its path; no store to touch | seconds, once the private key is at hand |
-| The whole machine | [`INSTALLATION.md`](INSTALLATION.md), the secrets, the disks, the torrent client **with its torrents**, then the steps above, step 4 with all of `v1/` | as above, plus the installation |
+| The whole machine | [`INSTALLATION.md`](INSTALLATION.md), the secrets, the disks, the torrent client **with its torrents** (« The torrent client's state » below), then the steps above, step 4 with all of `v1/` | as above, plus the installation |
 | A library disk | nothing at once: see below | |
 
 **A library disk that is away or dead.** Nothing is concluded from it: its titles stay owned, nothing of it is deleted, asked
@@ -626,9 +628,27 @@ its identity is another. Once the former one will not come back, say so:
 looked for, and counted as gone after `indexer.scan.n_strikes_for_softdelete` full scans (3): **the episodes of followed shows are then asked again**, so pause the
 follows that should not be before it.
 
-**What no backup of this repository holds**, to keep by other means: the torrent client's own state (its torrents and where
-each one's files are: without it nothing seeds again), the media themselves, the LaunchAgents, the reverse proxy's and the
+**What no backup of this repository holds**, to keep by other means: the media themselves, the torrent client's settings, the LaunchAgents, the reverse proxy's and the
 tunnel's settings, and Plex's own library. Redis holds nothing that must survive.
+
+### The torrent client's state
+
+One `.torrent` and one `.fastresume` a torrent, and the queue: without them nothing seeds again, whatever the disks hold. They
+carry private announce addresses, so they are archived encrypted, to the certificate of « The secrets », and the plain snapshot
+never holds them. The client runs meanwhile and is only read. `TM_CLIENT_STATE` names the folder when it is not
+`~/Library/Application Support/qBittorrent/BT_backup`. No folder or no certificate is said in the log and is no alert;
+a folder that holds no torrent any more is one, and the earlier archives stay. `tm_snapshot_check.py` says how many torrents the
+newest archive holds. It supposes that the client keeps its resume data as files (its « Resume data storage type »), not in a database.
+
+**Putting it back**, the client **stopped, and before it is first started** on a new machine, since a client that starts empty
+writes its own state over it:
+
+```bash
+python3 tm_secrets_backup.py restore tm-client-<stamp>-<torrents>.tar.gz.cms --key torrentmate-backup.key --into client-back
+```
+
+Copy what `client-back/BT_backup/` holds into the client's own `BT_backup`. The disks must be mounted at the same paths. Start
+the client, and let it check its files before « Back from a backup », step 5.
 
 ### The secrets
 

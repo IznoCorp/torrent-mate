@@ -61,11 +61,12 @@ class DiskAway(OSError):
 
 
 def client_short(store: AcquireStore, client: HashLookup, *, scope: ClientScope | None) -> ComparisonHeld | None:
-    """Say whether the client lacks most of the torrents the restored store knows to owe.
+    """Say whether the client lacks torrents the restored store knows to owe.
 
     Asked BEFORE the sweep: a client put in place empty, or half filled, is « those torrents left » to it, and half an
     hour later their obligations are written as broken, for good. Counted are the torrents the store last saw there and
-    that still owe: a broken one, and one already missing when the backup was made, are expected from nobody.
+    that still owe: a broken one, and one already missing when the backup was made, are expected from nobody. A
+    backup is a day old, so nearly all are there: one in ten may have been removed since, or one of a few, never all.
 
     Args:
         store: The store put back.
@@ -73,7 +74,7 @@ def client_short(store: AcquireStore, client: HashLookup, *, scope: ClientScope 
         scope: What this instance owns in a shared client, or ``None`` for the whole of it.
 
     Returns:
-        How many it holds of how many, when that is fewer than half; else ``None``.
+        How many it holds of how many, when more are missing than a day explains; else ``None``.
 
     Raises:
         Exception: The client did not answer, as its adapter raises it.
@@ -87,7 +88,9 @@ def client_short(store: AcquireStore, client: HashLookup, *, scope: ClientScope 
         return None
     own, foreign = lookup_scoped(client, expected, scope)
     present = len(({item.hash.lower() for item in own} | foreign) & expected)
-    return ComparisonHeld("client_short", owed=len(expected), present=present) if present * 2 < len(expected) else None
+    if present and len(expected) - present <= max(1, len(expected) // 10):
+        return None
+    return ComparisonHeld("client_short", owed=len(expected), present=present)
 
 
 def place_again(

@@ -56,6 +56,7 @@ class Machine:
         self.v0 = self.home / "v0-data"
         self.v1 = self.home / ".torrentmate" / "data"
         self.backups = self.home / ".torrentmate" / "backups"
+        self.client = self.home / "client" / "BT_backup"
         self.log = root / "snapshot.log"
         self.alert = root / "ALERT.txt"
         for path in (self.v0 / "library.db", self.v0 / "acquire.db"):
@@ -88,6 +89,7 @@ class Machine:
             "TM_NOTIFIER": "true",
             "TM_PYTHON": sys.executable,
             "TM_STAMP": stamp,
+            "TM_CLIENT_STATE": str(self.client),
         }
         return subprocess.run(["bash", str(_SNAPSHOT), *args], env=env, check=False, timeout=60).returncode
 
@@ -237,3 +239,101 @@ def test_the_secrets_archive_needs_the_certificate(machine: Machine, tmp_path: P
     done = subprocess.run(restore, capture_output=True, text=True, check=False)
     assert done.returncode == 0 and ".torrentmate/.env-prod" in done.stdout, done.stderr
     assert "planted" not in machine.log.read_text(encoding="utf-8")
+
+
+def _client(folder: Path, torrents: int) -> None:
+    """Make an invented torrent client's state.
+
+    Args:
+        folder: Its ``BT_backup``.
+        torrents: How many torrents it holds.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    for n in range(torrents):
+        (folder / f"{n:040x}.torrent").write_bytes(b"d8:announce30:https://planted.example/secrete")
+        (folder / f"{n:040x}.fastresume").write_bytes(b"d4:save5:/xxxxe")
+    (folder / "queue").write_text("one\n", encoding="utf-8")
+
+
+@pytest.fixture
+def sealed(machine: Machine, tmp_path: Path) -> Path:
+    """Give the machine the public certificate, and answer the private key made with it."""
+    machine.backups.mkdir(parents=True, exist_ok=True)
+    key = tmp_path / "private.pem"
+    command = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=t", "-days", "2"]
+    certificate = machine.backups / "backup-recipient.pem"
+    subprocess.run([*command, "-keyout", str(key), "-out", str(certificate)], check=True, capture_output=True)
+    for name in (".env-prod", "secrets/fcm.json", "config-prod/paths.json5"):
+        (machine.home / ".torrentmate" / name).parent.mkdir(exist_ok=True)
+        (machine.home / ".torrentmate" / name).write_text("{}\n", encoding="utf-8")
+    return key
+
+
+def test_the_torrent_client_s_state_is_kept_encrypted(machine: Machine, sealed: Path, tmp_path: Path) -> None:
+    """Every night, nothing of it in plain nor in the log, and it comes back whole with the private key."""
+    _client(machine.client, 3)
+    (machine.client / "notes.txt").write_text("not the client's", encoding="utf-8")
+
+    assert machine.snapshot() == 0, machine.log.read_text(encoding="utf-8")
+
+    (archive,) = (machine.backups / "client").iterdir()
+    assert archive.name == "tm-client-20261201-023000-3.tar.gz.cms"
+    assert b"planted" not in archive.read_bytes()
+    with tarfile.open(next((machine.backups / "daily").iterdir())) as plain:
+        assert not [
+            name for name in plain.getnames() if "torrent" in name.rpartition("/")[2] and "ingested" not in name
+        ]
+    log = machine.log.read_text(encoding="utf-8")
+    assert "3 torrents" in log and f"{0:040x}" not in log and "planted" not in log
+    assert "holds 3 torrents (encrypted)" in machine.check("--max-age-hours", "1").stdout
+    restore = [sys.executable, str(_SCRIPTS / "tm_secrets_backup.py"), "restore", str(archive), "--key", str(sealed)]
+    done = subprocess.run(
+        [*restore, "--into", str(tmp_path / "back")], capture_output=True, text=True, check=False, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert f"{0:040x}" not in done.stdout
+    back = tmp_path / "back" / "BT_backup"
+    assert {one.name: one.read_bytes() for one in back.iterdir()} == {
+        one.name: one.read_bytes() for one in machine.client.iterdir() if one.name != "notes.txt"
+    }
+
+
+def test_a_machine_with_no_torrent_client_is_no_alert(machine: Machine, sealed: Path) -> None:
+    """Said in the log, and the night is a good one."""
+    assert machine.snapshot() == 0
+    assert "client: SKIPPED" in machine.log.read_text(encoding="utf-8")
+    assert not (machine.backups / "client").exists()
+
+
+def test_a_client_emptied_overnight_never_takes_the_place_of_the_good_archives(machine: Machine, sealed: Path) -> None:
+    """An alert, and the earlier archive stays; the stores are saved all the same."""
+    _client(machine.client, 2)
+    assert machine.snapshot() == 0
+    for one in machine.client.iterdir():
+        one.unlink()
+
+    assert machine.snapshot(stamp="20261202-023000") == 1
+
+    assert "holds no torrent" in machine.alert.read_text(encoding="utf-8")
+    assert [one.name for one in (machine.backups / "client").iterdir()] == ["tm-client-20261201-023000-2.tar.gz.cms"]
+    assert len(machine.dailies) == 2
+
+
+def test_a_torrent_without_its_resume_file_is_said(machine: Machine, sealed: Path) -> None:
+    """Where its files are would be lost: kept all the same, and told."""
+    _client(machine.client, 2)
+    (machine.client / f"{1:040x}.fastresume").unlink()
+
+    assert machine.snapshot() == 1
+
+    assert "2 torrents, 1 without" in machine.alert.read_text(encoding="utf-8")
+    assert len(list((machine.backups / "client").iterdir())) == 1
+
+
+def test_fourteen_nights_of_the_client_are_kept(machine: Machine, sealed: Path) -> None:
+    """Whatever the count its name ends with."""
+    for night in range(1, 17):
+        _client(machine.client, 9 + night % 3)
+        assert machine.snapshot(stamp=f"202612{night:02d}-023000") == 0
+    kept = sorted(one.name for one in (machine.backups / "client").iterdir())
+    assert len(kept) == 14 and kept[0].startswith("tm-client-20261203-")

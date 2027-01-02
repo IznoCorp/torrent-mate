@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
 from personalscraper.acquire.client_comparison import ComparisonHeld, read_held
+from personalscraper.acquire.client_comparison import HeldCause as HeldCause  # the contract's model reads it here
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.history.run_reader import RunHistoryIndex, RunHistoryReader
 from personalscraper.app.library.listing import library_unavailable, open_reader
@@ -49,7 +50,7 @@ from personalscraper.app.tunnels.staging import QUARANTINE_DIR, LibraryJournal
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.staging import staging_path
 from personalscraper.core.run_history_port import RunHistoryUnavailable
-from personalscraper.core.sqlite import is_mounted
+from personalscraper.core.sqlite import connect_read_only, is_mounted
 from personalscraper.dispatch.crash_recovery import (
     DISPATCH_TMP_PREFIX,
     INGEST_TMP_PREFIX,
@@ -1188,7 +1189,7 @@ class SystemReads:
         if self._config.torrent.client_off() or db_path is None or not Path(db_path).exists():
             return None
         try:
-            with closing(sqlite3.connect(f"{Path(db_path).as_uri()}?mode=ro", uri=True)) as conn:
+            with closing(connect_read_only(Path(db_path))) as conn:
                 return read_held(conn, Path(db_path))
         except (sqlite3.Error, OSError) as exc:
             log.warning("app.system.deletions_held_unread", error=str(exc))

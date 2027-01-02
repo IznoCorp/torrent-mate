@@ -28,7 +28,7 @@ from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.stats_poll import AccountStatsPoll
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH, media_folder_of
-from personalscraper.core.sqlite._fs_probe import is_mounted, names_a_volume
+from personalscraper.core.sqlite import is_mounted, names_a_volume
 from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
@@ -284,7 +284,11 @@ def _may_sweep(
     store.hold_comparison(held)
     log.error("seed_sweep_client_not_trusted", cause=held.cause, owed=held.owed, present=held.present)
     if on_refusal is not None:
-        on_refusal(t(f"cli_acquisition.seed.sweep.{held.cause}", owed=held.owed or 0, present=held.present or 0))
+        on_refusal(
+            t("cli_acquisition.seed.sweep.client_short", owed=held.owed or 0, present=held.present or 0)
+            if held.cause == "client_short"
+            else t("cli_acquisition.seed.sweep.client_silent")
+        )
     return False
 
 
@@ -384,7 +388,7 @@ def run(
         on_refusal: Told why the sweep cannot run, in words.
         on_report: Told the report line (the sweep's figures, then the poll's).
         client_is_whole: A person said that the client will hold no more than it does: a restored store is then swept
-            though most of the torrents that owe are not in it.
+            though torrents that owe are not in it.
         silent: Whether the pass tells nobody and leaves the trackers alone (K9, the first sweep).
 
     Returns:

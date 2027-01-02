@@ -25,6 +25,11 @@
 # SECRETS: tm_secrets_backup.py, expected beside this file, encrypts them to the operator's public certificate: with each
 #   new weekly, with --secrets, and when no archive exists yet. No certificate: said in the log, no archive.
 #
+# THE TORRENT CLIENT'S STATE: what it needs to seed again (TM_CLIENT_STATE, its BT_backup folder), encrypted by the same
+#   script to the same certificate, every night, 14 kept in client/. It holds private announce addresses: never in the
+#   plain snapshot, and nothing of it is named here. Read only, the client running. No folder, or no certificate: said
+#   in the log, no alert. A folder that no longer holds a torrent is an alert, and the earlier archives stay.
+#
 # RESTORE: tm_snapshot_check.py ARCHIVE proves that a snapshot restores. By hand, on any computer:
 #   tar -xzf tm-data-<stamp>.tar.gz ; sqlite3 -readonly tm-data-<stamp>/v1/library.db 'PRAGMA integrity_check'
 #
@@ -53,10 +58,12 @@ LABEL_PREFIX="${TM_ALERT_LABEL:-}"                               # bench: "TEST 
 SQLITE="${TM_SQLITE:-/usr/bin/sqlite3}"
 SECRETS_SCRIPT="${TM_SECRETS_SCRIPT:-$(cd "$(dirname "$0")" && pwd)/tm_secrets_backup.py}"
 SECRETS_HOME="${TM_SECRETS_HOME:-$HOME}"
+CLIENT_STATE="${TM_CLIENT_STATE:-$HOME/Library/Application Support/qBittorrent/BT_backup}"
 PYTHON="${TM_PYTHON:-python3}"
 KEEP_DAILY=14
 KEEP_WEEKLY=8
 KEEP_SECRETS=8
+KEEP_CLIENT=14
 MIN_FREE_KB=$((5 * 1024 * 1024))                                 # 5 GiB free on the snapshot volume or no snapshot
 STAMP="${TM_STAMP:-$(date '+%Y%m%d-%H%M%S')}"
 
@@ -234,6 +241,21 @@ do_secrets() {  # one encrypted archive, by tm_secrets_backup.py: nothing plain 
   fi
 }
 
+do_client() {  # one encrypted archive of the torrent client's state; its counts alone are said
+  local said rc name
+  if [ ! -d "$CLIENT_STATE" ]; then log "client: SKIPPED — no torrent client's state at $CLIENT_STATE"; return; fi
+  if [ ! -f "$RECIPIENT" ]; then log "client: SKIPPED — no public certificate at $RECIPIENT"; return; fi
+  said=$("$PYTHON" "$SECRETS_SCRIPT" --home "$SECRETS_HOME" client-backup --folder "$CLIENT_STATE" \
+      --recipient "$RECIPIENT" --out "$BACKUP_DIR/client" --stamp "$STAMP" 2>&1); rc=$?
+  said=$(printf '%s' "$said" | tail -1)
+  if [ $rc -ne 0 ] && [ $rc -ne 3 ]; then alert "client: no archive — $said"; return; fi
+  name=${said%% *}
+  index_add "client/$name"
+  log "client: archive $said"
+  [ $rc -eq 0 ] || alert "client: archive written, but incomplete — $said"
+  prune "$BACKUP_DIR/client" "$KEEP_CLIENT"
+}
+
 main() {
   local opt snapname arc sha size week manifest count created new_weekly=0 free
   while [ $# -gt 0 ]; do
@@ -260,6 +282,8 @@ main() {
 
   free=$(df -k "$STATE_DIR" | awk 'NR==2 {print $4}')
   if [ "${free:-0}" -lt "$MIN_FREE_KB" ]; then alert "less than 5 GiB free on the snapshot volume, no snapshot"; finish; fi
+
+  do_client   # first: a store that fails ends the run
 
   snapname="tm-data-$STAMP${LABEL:+-$LABEL}"
   SNAP="$WORK/$snapname"; mkdir -p "$SNAP"

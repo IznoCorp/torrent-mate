@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 
 from pydantic import WithJsonSchema
 
-from personalscraper.acquire.client_comparison import HeldCause
 from personalscraper.app.history.reads import RunOutcome
 from personalscraper.app.system import reads
 from personalscraper.http_v1.contract import ContractModel
@@ -188,7 +187,7 @@ class DeletionsHeld(ContractModel):
         present: How many of them the client holds; with it.
     """
 
-    cause: HeldCause
+    cause: reads.HeldCause
     disk: str | None
     owed: int | None
     present: int | None

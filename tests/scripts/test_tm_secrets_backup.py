@@ -192,3 +192,35 @@ def test_the_listing_names_and_never_quotes(home: Path, capsys: pytest.CaptureFi
     assert "~/.torrentmate/.env-dev: absent" in said
     assert "~/.torrentmate/.env-staging: 1 file, readable by other accounts" in said
     assert _VALUE not in said
+
+
+def test_a_file_the_client_writes_meanwhile_is_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Half of an old file and half of a new one would be a torrent that no longer starts."""
+    for name in ("a.torrent", "a.fastresume"):
+        (tmp_path / name).write_bytes(b"old")
+    monkeypatch.setattr(backup.time, "sleep", lambda _s: None)
+    real, written = Path.read_bytes, []
+
+    def read(path: Path) -> bytes:
+        content = real(path)
+        if path.name == "a.fastresume" and not written:
+            written.append(path.write_bytes(b"newer"))
+            (tmp_path / "b.torrent").write_bytes(b"added")
+            (tmp_path / "b.fastresume").write_bytes(b"added")
+        return content
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+
+    held, torrents, bare = backup.read_client(tmp_path)
+
+    assert held["a.fastresume"] == b"newer"
+    assert (torrents, bare) == (2, 0)
+
+
+def test_a_client_that_never_stands_still_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Said, rather than archived torn."""
+    (tmp_path / "a.torrent").write_bytes(b"x")
+    monkeypatch.setattr(backup.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(backup, "_unmoved", lambda _path: None)
+    with pytest.raises(backup.Refused, match="changed during"):
+        backup.read_client(tmp_path)
