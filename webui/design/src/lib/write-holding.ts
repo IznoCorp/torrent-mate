@@ -151,6 +151,9 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   changeRemoteQueue: {
     method: "POST", template: "/remote/devices/{deviceId}/queue", holding: "never", gesture: "screens.playback.queue",
   },
+  continuePlayback: {
+    method: "POST", template: "/remote/devices/{deviceId}/continue", holding: "never", gesture: "screens.playback.play",
+  },
   stopPlayback: {
     method: "POST", template: "/playback/now/{playId}/stop", holding: "never", gesture: "screens.playback.stop",
   },

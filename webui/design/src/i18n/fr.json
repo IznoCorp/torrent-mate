@@ -661,6 +661,21 @@
     "playback": {
       "remote": {
         "network": "Lecteurs Plex cherchés sur le réseau local du serveur. Ceux qui sont ailleurs ne peuvent pas être commandés.",
+          "continue": {
+            "act": "Continuer sur…",
+            "hint": "La lecture reprend au même endroit, puis s'arrête sur {{from}}.",
+            "screenMessage": "La lecture continue sur {{device}}.",
+            "moving": "Lancement sur {{device}}…",
+            "moved": "La lecture continue sur {{device}}.",
+            "both": "{{device}} a démarré, mais la lecture sur {{from}} n'a pas pu être arrêtée : elle tourne sur les deux.",
+            "notStarted": "{{device}} n'a pas démarré. La lecture continue sur {{from}}.",
+            "refused": "{{device}} a refusé. La lecture continue sur {{from}}.",
+            "noAnswer": "{{device}} n'a pas répondu. La lecture continue sur {{from}}.",
+            "gone": "{{device}} n'est plus joignable. La lecture continue sur {{from}}.",
+            "changed": "La lecture vient de changer : rien n'a été lancé.",
+            "lost": "Connexion perdue avant la réponse. Regardez les deux lecteurs.",
+            "nothing": "Rien n'a été lancé."
+          },
         "msg": {
           "notAnswered": "La télé n'a pas répondu. Rien n'a changé ici.",
           "retry": "Réessayer",
@@ -6792,6 +6807,7 @@
       "not_listed": "Cet appareil ne se commande pas d'ici.",
       "moved": "La lecture a changé entre-temps : rien n'a été envoyé.",
       "not_accepted": "L'appareil n'a pas pris la commande.",
+      "not_started": "L'appareil n'a jamais commencé la lecture.",
       "no_answer": "L'appareil n'a pas répondu à temps.",
       "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
     },

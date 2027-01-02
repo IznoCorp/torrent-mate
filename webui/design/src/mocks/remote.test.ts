@@ -73,6 +73,15 @@ describe("the mocked televisions", () => {
     expect(codes.slice(0, 2)).toEqual(["2.5", "2.6"]);
   });
 
+  it("move a playback to another television, and stop the first unless the server will not", () => {
+    const moved = ask("continuePlayback", { fromDevice: 1, message: "m" }, "2");
+    expect(moved.status).toBe(409);
+    const now = ask("readRemote", undefined, "2").payload.now?.item;
+    expect(ask("continuePlayback", { fromDevice: 1, message: "m", replaces: now }, "2").payload).toEqual({ outcome: "moved" });
+    expect(ask("readRemote", undefined, "2").payload.played).toMatchObject({ season: 2, episode: 5 });
+    expect(ask("readRemote").payload.now).toBeUndefined();
+  });
+
   it("say whether each television plays or is paused", () => {
     const listed = () => ask("readRemoteDevices").payload.devices.find((one: any) => one.device.id === 1);
     expect(listed().playingState).toBe("playing");

@@ -9,6 +9,8 @@ import i18next from "../../i18n";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { connectionNotice } from "../../ui/variants";
+import { ContinueButton } from "./continue-on";
+import { PlaybackDetail } from "./detail";
 import { PlaybackPage } from "./page";
 import { PlayingTab } from "./now-tab";
 import { latestQuery, playbacksQuery } from "./queries";
@@ -83,6 +85,31 @@ beforeEach(async () => {
 });
 
 afterEach(() => { vi.useRealTimers(); });
+
+describe("« Continuer sur… »", () => {
+  const OTHER: Schemas["RemoteDevice"] = { device: { id: 2, name: "Télé de la chambre", kind: "television" }, state: "ready", seenAt: 0 };
+  const two = read({ devices: [LIVING, OTHER], everReady: true });
+  const button = createElement(ContinueButton, { source: { deviceId: 1, name: "Télé du salon", title: "Heat" } });
+
+  it("is drawn for who may command and stop, while another player is ready", () => {
+    ui.rights = ["playback.view", "playback.command", "playback.stop"];
+    expect(drawn(button, two)).toContain('data-part="remote/continue"');
+    expect(drawn(button, read(ON))).toBe("");
+    expect(drawn(button, read({ devices: [LIVING, { ...OTHER, state: "seen" }], everReady: true }))).toBe("");
+  });
+
+  it.each([["playback.command"], ["playback.stop"]])("is not drawn with « %s » alone", (right) => {
+    ui.rights = ["playback.view", right];
+    expect(drawn(button, two)).toBe("");
+  });
+
+  it("stands under the facts of a playback that may be stopped, and of no other", () => {
+    ui.rights = ["playback.view", "playback.command", "playback.stop"];
+    const facts = (stoppable: boolean) => drawn(createElement(PlaybackDetail, { playback: { ...PLAYBACK, stoppable }, now: 0 }), two);
+    expect(facts(true)).toContain('data-part="remote/continue"');
+    expect(facts(false)).not.toContain('data-part="remote/continue"');
+  });
+});
 
 describe("while the remote is off", () => {
   it("draws nothing of it: no card, no strip, no start button, and « Lecture » is the page without it", () => {

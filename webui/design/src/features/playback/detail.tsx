@@ -11,6 +11,7 @@ import { Chip } from "../../ui/chip";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Icon } from "../../ui/icon";
 import { actionButton, factList, guidance, sectionHeading, sheetActions } from "../../ui/variants";
+import { ContinueButton } from "./continue-on";
 import { instantOf } from "./grouping";
 import { Artwork, Face, Place } from "./parts";
 import { sameMediumQuery } from "./queries";
@@ -79,6 +80,11 @@ export function PlaybackDetail({ playback, now }: { playback: Schemas["Playback"
         chip={playback.state === "paused" ? <Chip tone="warning" label={t(`${say}paused`)} /> : undefined} />
       <Place playback={playback} now={now} detail />
       <Facts rows={rows} />
+      {playback.stoppable && playback.device ? (
+        <ContinueButton source={{
+          deviceId: playback.device.id, name: deviceOf(playback.device), title: titleOf(playback.played), playId: playback.playId,
+        }} />
+      ) : null}
       <SheetAct played={playback.played} />
     </div>
   );
