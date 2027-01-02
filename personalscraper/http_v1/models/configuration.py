@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from personalscraper.app.configuration.catalogue import Setting, SettingsTopic, SettingType
 from personalscraper.app.configuration.files import FileContent, FileEntry
@@ -12,6 +12,7 @@ from personalscraper.app.configuration.save import SaveOutcome
 from personalscraper.app.configuration.secrets import SecretState
 from personalscraper.app.supervisor.model import RunKind
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.text import NO_CONTROL
 
 
 class SettingModel(ContractModel):
@@ -200,7 +201,7 @@ class SaveBody(ContractModel):
         digest: The digest of the file as it was read; empty for a file not declared yet.
     """
 
-    edits: dict[str, Any]
+    edits: Annotated[dict[str, Any], NO_CONTROL]
     digest: str
 
 

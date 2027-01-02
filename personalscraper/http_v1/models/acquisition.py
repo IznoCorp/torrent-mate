@@ -34,6 +34,7 @@ from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.http_v1.models.text import TitleText
 
 #: How long a follow is « fresh » after it was made: the interface marks it and sorts it first. The
 #: contract's ``Follow.fresh`` describes it as 24 hours (K3-G17, chosen on recommendation, no ruling
@@ -614,7 +615,7 @@ class CreateFollowBody(ContractModel):
         profile: What the caller chose of its quality profile, in force from its first search.
     """
 
-    title: str
+    title: TitleText
     kind: str
     year: int | None = None
     provider: str | None = None
@@ -637,7 +638,7 @@ class AskReplacementBody(ContractModel):
             which asks the right to delete from the library.
     """
 
-    title: str
+    title: TitleText
     kind: str
     year: int | None = None
     provider: str

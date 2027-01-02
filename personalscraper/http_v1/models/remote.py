@@ -14,6 +14,7 @@ from personalscraper.http_v1.models.playback import (
     PlaybackDeviceModel,
     PlayState,
 )
+from personalscraper.http_v1.models.text import SearchText
 
 _Name = Annotated[str, Field(min_length=1, max_length=64)]
 _Count = Annotated[int, Field(ge=0, le=SQLITE_MAX_INTEGER)]
@@ -294,7 +295,7 @@ class StopPlaybackRequest(ContractModel):
         message: It.
     """
 
-    message: Annotated[str, Field(min_length=1, max_length=200)]
+    message: Annotated[SearchText, Field(min_length=1, max_length=200)]
 
 
 class RemoteTaken(ContractModel):
