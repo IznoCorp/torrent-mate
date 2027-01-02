@@ -1404,6 +1404,14 @@ class RatioSubStore(Protocol):
         """
         ...
 
+    def forget_take(self, info_hash: str) -> None:
+        """Drop the take of a torrent the client refused.
+
+        Args:
+            info_hash: Its info-hash.
+        """
+        ...
+
     def taken_since(self, tracker: str, since: int) -> int:
         """Count the takes of a tracker since a moment.
 

@@ -305,6 +305,15 @@ class _RatioSubStore:
             )
             self._conn.execute("DELETE FROM ratio_take WHERE taken_at < ?", (taken_at - self.TAKES_KEPT_S,))
 
+    def forget_take(self, info_hash: str) -> None:
+        """Drop the take of a torrent the client refused.
+
+        Args:
+            info_hash: The torrent's info-hash.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("DELETE FROM ratio_take WHERE info_hash = ?", (info_hash.lower(),))
+
     def taken_since(self, tracker: str, since: int) -> int:
         """Count the takes of a tracker since a moment.
 

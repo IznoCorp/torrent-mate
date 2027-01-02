@@ -55,6 +55,7 @@ RwkNotTaken = Literal[
     "add_failed",
     "no_free_release",
     "library_unreadable",
+    "interrupted",
 ]
 
 

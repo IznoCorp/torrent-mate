@@ -12111,7 +12111,8 @@
                   "obligation_unwritten",
                   "add_failed",
                   "no_free_release",
-                  "library_unreadable"
+                  "library_unreadable",
+                  "interrupted"
                 ],
                 "type": "string"
               },
@@ -14507,7 +14508,8 @@
                   "obligation_unwritten",
                   "add_failed",
                   "no_free_release",
-                  "library_unreadable"
+                  "library_unreadable",
+                  "interrupted"
                 ],
                 "type": "string"
               },
@@ -14645,7 +14647,8 @@
                   "obligation_unwritten",
                   "add_failed",
                   "no_free_release",
-                  "library_unreadable"
+                  "library_unreadable",
+                  "interrupted"
                 ],
                 "type": "string"
               },
