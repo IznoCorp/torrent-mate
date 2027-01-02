@@ -21,7 +21,7 @@ from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.registry._events import ProviderCallCompleted
 from personalscraper.api.transport._auth import ApiKeyAuth
-from personalscraper.api.transport._outbound import guard_session
+from personalscraper.api.transport._outbound import guard_session, same_home
 from personalscraper.api.transport._policy import TransportPolicy
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.core.circuit import CircuitBreaker
@@ -202,9 +202,14 @@ class HttpTransport:
         self._session.headers["Accept"] = "application/json"
         for k, v in policy.extra_headers.items():
             self._session.headers[k] = v
+        unauthenticated = dict(self._session.headers)
         policy.auth.apply(self._session)
+        # What the authentication put on the session, and ``Authorization``, which basic auth adds per request.
+        credentials = {"Authorization"} | {
+            name for name, value in self._session.headers.items() if unauthenticated.get(name) != value
+        }
         # A download address or a redirect comes from the provider's answer: only the configured host may be local.
-        guard_session(self._session, trusted_url=policy.base_url)
+        guard_session(self._session, trusted_url=policy.base_url, credential_headers=credentials)
 
         self._circuit = CircuitBreaker(name=policy.provider_name, failure_threshold=policy.circuit.failure_threshold, cooldown_seconds=policy.circuit.cooldown_seconds, event_bus=event_bus)  # noqa: E501  # fmt: skip
         self._rate_limiter = RateLimiter(policy.rate_limit.requests_per_second)
@@ -342,9 +347,10 @@ class HttpTransport:
         used verbatim; a relative URL is joined onto ``policy.base_url``.
 
         Auth (D9): the absolute/override URL is sent as-is — ``auth_params()``
-        is **not** re-merged onto the query string. Session-header auth applied
-        at init still applies. This avoids appending a duplicate ``apikey=``
-        when the tracker download URL already carries its passkey/token.
+        is **not** re-merged onto the query string. This avoids appending a duplicate
+        ``apikey=`` when the tracker download URL already carries its passkey/token.
+        A credential header leaves only towards the host of ``policy.base_url``, on the
+        first request and on each redirect; the download goes on without it elsewhere.
 
         Isolation (D3): uses the dedicated download circuit + rate limiter, so
         a flaky download endpoint never opens (or is throttled by) the search
@@ -383,7 +389,8 @@ class HttpTransport:
             auth = self._policy.auth
             if not isinstance(auth, ApiKeyAuth):
                 raise TypeError(f"{self._policy.provider_name}: no API key to send in {header!r}")
-            key_headers = auth.header_form(header, prefix)
+            # Away from the configured address the request goes without the key, and still follows no redirect.
+            key_headers = auth.header_form(header, prefix) if same_home(self._policy.base_url, full_url) else {}
 
         def _download_mapper(resp: requests.Response) -> bytes:
             """Stream the response body, enforcing the size cap and non-empty rule."""

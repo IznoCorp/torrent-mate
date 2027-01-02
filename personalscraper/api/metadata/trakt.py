@@ -52,6 +52,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.transport._http import HttpTransport
+    from personalscraper.core.health_window import HealthWindow
 
 log = get_logger("api.trakt")
 
@@ -125,6 +126,15 @@ class TraktClient(
             language: Language code (unused by Trakt, accepted for Protocol compat).
         """
         super().__init__(transport, language=language)
+
+    @property
+    def health(self) -> HealthWindow:
+        """The sliding health score of the calls made to Trakt.
+
+        Returns:
+            The window of the transport's breaker.
+        """
+        return self._transport._circuit.health
 
     # -- MetadataProvider Protocol ------------------------------------------
 

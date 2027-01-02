@@ -9,6 +9,9 @@ are the exception: they may live on the local network.
 through, so each one is judged as the first address is. The name is judged before anything is
 asked, and the address really connected to is judged again before a byte is sent: a name may
 answer differently from one resolution to the next.
+
+The same adapter keeps a session's credential headers for the configured address
+(:func:`same_home`): a request or a redirect's hop towards any other leaves without them.
 """
 
 from __future__ import annotations
@@ -47,6 +50,31 @@ class OutboundRefused(requests.exceptions.InvalidURL):
     A ``RequestException`` and a ``ValueError``: every caller that takes a failed download or a
     malformed address takes this one too.
     """
+
+
+def same_home(home_url: str, url: str) -> bool:
+    """Whether an address is where the configured one's credentials may go.
+
+    Args:
+        home_url: The configured address.
+        url: The address about to be requested.
+
+    Returns:
+        True for the same scheme, host and port, or the ``https`` form of an ``http`` configured
+        address on the default ports. False when either cannot be read.
+    """
+    try:
+        home, asked = parse_url(home_url), parse_url(url)
+    except LocationParseError:
+        return False
+    if not home.host or not asked.host or _host_name(home.host) != _host_name(asked.host):
+        return False
+    ports = {"http": 80, "https": 443}
+    home_port = home.port or ports.get(home.scheme or "")
+    asked_port = asked.port or ports.get(asked.scheme or "")
+    if home.scheme == asked.scheme:
+        return home_port == asked_port
+    return (home.scheme, home_port, asked.scheme, asked_port) == ("http", 80, "https", 443)
 
 
 class _PeerRefused(Exception):
@@ -177,15 +205,25 @@ def _judged_pools(trusted: Collection[str]) -> Mapping[str, type[HTTPConnectionP
 class PublicOnlyAdapter(HTTPAdapter):
     """A ``requests`` adapter that judges every address before it connects, and bounds what it reads."""
 
-    def __init__(self, *, trusted_url: str = "", max_bytes: int | None = None, deadline_s: float | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        trusted_url: str = "",
+        max_bytes: int | None = None,
+        deadline_s: float | None = None,
+        credential_headers: Collection[str] = (),
+    ) -> None:
         """Build the adapter.
 
         Args:
             trusted_url: The configured address whose host is asked wherever it is; empty for none.
             max_bytes: The heaviest body read for a caller that does not stream; ``None`` sets no ceiling.
             deadline_s: The longest such a body may take to arrive; ``None`` sets no deadline.
+            credential_headers: Headers sent only to ``trusted_url`` (:func:`same_home`).
         """
         super().__init__()
+        self._home = trusted_url
+        self._credential_headers = tuple(credential_headers)
         try:
             host = parse_url(trusted_url).host if trusted_url else None
         except LocationParseError:
@@ -223,6 +261,11 @@ class PublicOnlyAdapter(HTTPAdapter):
             requests.exceptions.ConnectionError: The host's name does not resolve.
         """
         check_address(request.url or "", self._trusted)
+        if self._credential_headers and not same_home(self._home, request.url or ""):
+            # A copy: the redirects are built from the caller's request, so a hop back home carries them again.
+            request = request.copy()
+            for name in self._credential_headers:
+                request.headers.pop(name, None)
         bounded = self._max_bytes is not None and not stream
         try:
             response = super().send(
@@ -264,7 +307,12 @@ class PublicOnlyAdapter(HTTPAdapter):
 
 
 def guard_session(
-    session: requests.Session, *, trusted_url: str = "", max_bytes: int | None = None, deadline_s: float | None = None
+    session: requests.Session,
+    *,
+    trusted_url: str = "",
+    max_bytes: int | None = None,
+    deadline_s: float | None = None,
+    credential_headers: Collection[str] = (),
 ) -> None:
     """Send every HTTP(S) request of a session through :class:`PublicOnlyAdapter`.
 
@@ -273,7 +321,10 @@ def guard_session(
         trusted_url: The configured address whose host is asked wherever it is.
         max_bytes: The heaviest body read for a call that does not stream.
         deadline_s: The longest such a body may take to arrive.
+        credential_headers: Headers sent only to ``trusted_url``.
     """
-    adapter = PublicOnlyAdapter(trusted_url=trusted_url, max_bytes=max_bytes, deadline_s=deadline_s)
+    adapter = PublicOnlyAdapter(
+        trusted_url=trusted_url, max_bytes=max_bytes, deadline_s=deadline_s, credential_headers=credential_headers
+    )
     session.mount("http://", adapter)
     session.mount("https://", adapter)
