@@ -54,7 +54,6 @@ import type { Action } from "../../ui/panel/contract";
 import { SheetUnread } from "./sheet-unread";
 import { marksUnbroken } from "../../lib/unbroken";
 import { MediaTrailer } from "./media-trailer";
-import { holdPlace } from "../../lib/hold-place";
 
 /**
  * What the route hands the screen, owned by other features, so they compose in
@@ -80,15 +79,6 @@ export type MediaScreenProperties = {
 
 /** The provider whose numbers name a series alone. */
 const SERIES_PROVIDER = "tvdb";
-
-/**
- * Holds the sheet's acts where they are: a way to a journey, drawn above them as a season is asked, pushed every
- * button down by its height.
- *
- * @param port The screen's scrolling port.
- * @returns What stops the holding.
- */
-const holdsItsActs = (port: HTMLDivElement) => holdPlace(port, "[data-part='sheet/actions'] button");
 
 /** What stands under the title while the sheet's next part is read: lines, taken away whole when it lands. */
 function SheetWaits() {
@@ -336,7 +326,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
           {marksUnbroken(barName)}
         </span>
       </div>
-      <div className={scrollport()} data-part="viewport" ref={holdsItsActs}>
+      <div className={scrollport()} data-part="viewport">
         {/* A SKELETON SAYS « NOT YET » TO AN EYE AND NOTHING AT ALL TO A SCREEN
             READER, which would otherwise meet a heading followed by silence.
             `aria-busy` is what says the silence is temporary. */}

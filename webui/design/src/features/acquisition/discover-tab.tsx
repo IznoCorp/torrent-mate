@@ -25,7 +25,7 @@ import { Markup } from "../../ui/markup";
 import { fillSug, refreshDeck, sugFoot } from "./discover-feed";
 import { deckBody, deckSourceRow, discoverOthers } from "./variants";
 import { discoverCounts, headerSentence } from "./panel-discover-header";
-import { discoverKindInForce, discoverKindWord } from "./discover-kind";
+import { discoverKindInForce, discoverKindWord, isListApart } from "./discover-kind";
 import { PillSelect } from "../../ui/pill-select";
 import { suggestionsQuery } from "./queries";
 import { DeckSource } from "./deck-source";
@@ -53,9 +53,9 @@ export function DiscoverTab(): ReactElement {
   const loading = !refused && (state.phase === "loading" || read.data === undefined || state.sugTurning === true);
   // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
   // « D'AUTRES SUGGESTIONS » STANDS ON THAT LINE, in the three modes: a deck with a card has one.
-  // THE READER'S PLEX LIST COMES FROM THEM: no source proposed it, and there are no others to ask for.
+  // A LIST APART (the reader's Plex list, the new seasons): no source proposed it, and there are no others to ask for.
   const kind = discoverKindInForce(state);
-  const deckSource = kind === "plex" ? null : (
+  const deckSource = isListApart(kind) ? null : (
     <div className={deckSourceRow()}>
       <DeckSource source={refused ? null : read.data?.source} />
       {!refused && read.data?.source && read.data.suggestions.length > 0 ? (
@@ -71,8 +71,8 @@ export function DiscoverTab(): ReactElement {
   const { data: sources = [] } = useRecommendationSources();
   // AN EMPTY DECK IS ONE THE READ ANSWERED WITH NO CARD: before the read lands, nothing is known to be empty.
   // THE NOTE NAMES THE DECK'S FEEDER, the source the server serves, never a source that merely answered (row 924).
-  // NOR OVER THE READER'S PLEX LIST, which no source feeds: empty, it says nothing of the deck.
-  const sourceNote = kind === "plex" ? null : (
+  // NOR OVER A LIST APART, which no source feeds: empty, it says nothing of the deck.
+  const sourceNote = isListApart(kind) ? null : (
     <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} source={read.data?.source} />
   );
 

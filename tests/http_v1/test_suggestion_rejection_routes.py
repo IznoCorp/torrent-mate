@@ -121,7 +121,13 @@ class TestTheReasonOnTheWire:
 
         cards = _deck(v1_client(rights=_REQUEST))
 
-        assert cards[1]["why"] == {"code": "similar_to_owned", "titles": ["The Matrix"], "count": None}
+        assert cards[1]["why"] == {
+            "code": "similar_to_owned",
+            "titles": ["The Matrix"],
+            "count": None,
+            "season": None,
+            "airsOn": None,
+        }
 
     def test_a_followed_seed_is_served_to_its_requester_and_not_to_another_account(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
@@ -137,7 +143,7 @@ class TestTheReasonOnTheWire:
         )
 
         assert [card["why"] for card in _deck(mine)] == [
-            {"code": "similar_to_followed", "titles": ["Silo"], "count": None}
+            {"code": "similar_to_followed", "titles": ["Silo"], "count": None, "season": None, "airsOn": None}
         ]
         assert _deck(theirs) == []
 

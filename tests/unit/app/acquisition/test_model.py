@@ -424,7 +424,7 @@ class TestRequesterLessFollow:
 
 
 def test_a_requester_who_follows_is_a_follower_from_then_on() -> None:
-    """Asked once, then followed: its cards say « follows », its floor, pause and date kept; Bob's ask stays one."""
+    """Asked once, then followed: a follower dated from now, its floor and pause kept; Bob's ask stays one."""
     alice = _requester(ALICE, floor=QualityFloor.P2160, paused=True, since=50, via=Via.REQUEST)
     bob = _requester(BOB, since=60, via=Via.REQUEST)
     asked = replace(_follow(alice, bob), scope=Scope.REQUEST)
@@ -432,4 +432,4 @@ def test_a_requester_who_follows_is_a_follower_from_then_on() -> None:
     followed = asked.followed_by(ALICE, 900, owner=OWNER)
 
     assert followed.scope is Scope.FOLLOW
-    assert followed.requesters == (replace(alice, via=Via.FOLLOW), bob)
+    assert followed.requesters == (replace(alice, via=Via.FOLLOW, since=900), bob)

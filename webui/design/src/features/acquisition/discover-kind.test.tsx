@@ -31,7 +31,7 @@ vi.mock("../../lib/query-client", async (original) => ({
     if (!path.endsWith("/suggestions")) return [];
     asked.push(parameters?.get("kind") ?? null);
     askedOf.push(parameters?.get("of") ?? null);
-    return { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5, plex: 4 } };
+    return { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5, plex: 4, seasons: 2 } };
   },
 }));
 vi.mock("../../lib/store-access", () => ({
@@ -55,7 +55,7 @@ const { producerFor } = await import("../../ui/panel/contract");
 const { DiscoverTab } = await import("./discover-tab");
 const { turnDeck, turnShownDeck } = await import("./discover-others");
 
-const page = { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5, plex: 4 } };
+const page = { suggestions: [], nextCursor: null, source: "tmdb", totals: { movies: 3, shows: 5, plex: 4, seasons: 2 } };
 const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
 
 let client: QueryClient;
@@ -133,7 +133,7 @@ describe("what the reader put aside on Plex", () => {
 
   it("is offered to who has one, and to no other", () => {
     expect(choices()).toBe(true);
-    client.setQueryData(suggestionsQuery.queryKey, { ...page, totals: { movies: 3, shows: 5, plex: 0 } } as never);
+    client.setQueryData(suggestionsQuery.queryKey, { ...page, totals: { movies: 3, shows: 5, plex: 0, seasons: 0 } } as never);
     expect(choices()).toBe(false);
   });
 
@@ -147,6 +147,22 @@ describe("what the reader put aside on Plex", () => {
     expect(html).not.toContain("data-discover-others");
     expect(html).not.toContain("discover/deck-source");
     expect(headerSentence(held as never, new Set([0]), "plex")).toBe(say("headerPlexList", { count: 3 }));
+  });
+
+  it("is read, offered and counted as the new seasons are", async () => {
+    const choice = JSON.stringify(say("pillNewSeasons"));
+    const offered = () => JSON.stringify(producerFor("discover-filter")!("", {
+      held: () => client.getQueryData(suggestionsQuery.queryKey),
+    } as never)).includes(choice);
+    expect(offered()).toBe(true);
+    client.setQueryData(suggestionsQuery.queryKey, { ...page, totals: { ...page.totals, seasons: 0 } } as never);
+    expect(offered()).toBe(false);
+
+    state.sugKind = "seasons";
+    const held = { ...page, suggestions: [{ id: "a", kind: "show", why: { code: "new_season" } }] };
+    expect(headerSentence(held as never, new Set([0]), "seasons")).toBe(say("headerNewSeasons", { count: 1 }));
+    await client.fetchQuery(suggestionsQuery);
+    expect([asked.at(-1), askedOf.at(-1)]).toEqual([null, "seasons"]);
   });
 
   it("says nothing of a source that refused, empty or not: none feeds it", () => {

@@ -3540,14 +3540,21 @@ export interface components {
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {
             /**
-             * @description `popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, is announced or lately out; `popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now";
+            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now" | "new_season";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */
             count: number | null;
+            /** @description the season a `new_season` title is proposed for; null for any other reason */
+            season: number | null;
+            /**
+             * Format: date
+             * @description the day that season starts, or started; null for any other reason
+             */
+            airsOn: string | null;
         };
         Suggestion: {
             /** @description the card's handle, which `rejectSuggestion` and `undoSuggestionRejection` address it by: issued by the server, opaque, sent back as it came, and the same from one deck to the next */
@@ -5958,6 +5965,8 @@ export interface components {
             shows: number;
             /** @description the titles of the reader's own Plex watchlist, the list read apart; 0 when they have none */
             plex: number;
+            /** @description the shows of the library with a new season to propose, the other list read apart */
+            seasons: number;
         };
         /** @description one folder of a medium several library folders hold, with what tells it from the others (§ 8) */
         SameIdFolder: {
@@ -8689,8 +8698,8 @@ export interface operations {
                 cursor?: string;
                 /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
                 kind?: "movie" | "show";
-                /** @description read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it */
-                of?: "plex";
+                /** @description read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02) */
+                of?: "plex" | "seasons";
             };
             header?: never;
             path?: never;

@@ -43,7 +43,7 @@ def _suggestion(number: int) -> dict[str, Any]:
         "year": 2001,
         "kind": "movie",
         "rating": 7.1,
-        "why": {"code": "popular_now", "count": None, "titles": []},
+        "why": {"code": "popular_now", "count": None, "titles": [], "season": None, "airsOn": None},
         "ids": {"tmdb": 9000 + number},
         "poster": None,
         "posterHighDefinition": None,

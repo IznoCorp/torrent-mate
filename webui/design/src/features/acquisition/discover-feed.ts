@@ -25,7 +25,7 @@ import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } f
 import {
   hasMoreSuggestions, isReserveExhausted, isReserveRead, loadMoreSuggestions, onSourcesLanded, rebuiltWords, reserveUnavailable, suggestions,
 } from "./queries";
-import { discoverKindInForce } from "./discover-kind";
+import { discoverKindInForce, isListApart, type DiscoverKind } from "./discover-kind";
 import { failureWords } from "../../lib/refusal";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
@@ -207,7 +207,7 @@ function aSourceFailed(): boolean {
  * @param kind The kind shown alone.
  * @returns The mark.
  */
-function noneOfKindHTML(kind: "movie" | "show" | "plex"): string {
+function noneOfKindHTML(kind: Exclude<DiscoverKind, "all">): string {
   return `<div class="${emptyNote()}" data-part="empty-state"><b>${say(`noneOf.${kind}`)}</b>
         <p>${say("noneOfRest")}</p>
         <button class="${cx(actionButton({ size: "footer" }), loadFooterAction())}" data-discover-kind="all">${say("showAll")}</button></div>`;
@@ -220,7 +220,7 @@ export function nothingLeftHTML(): string {
   if (reserve().length === 0) {
     if (!isReserveRead()) return "";
     // NOTHING TO RESEMBLE comes before a source that failed: answering, it would have had nothing to be asked of.
-    if (kind === "plex") return noneOfKindHTML(kind);
+    if (isListApart(kind)) return noneOfKindHTML(kind);
     const bare = noSeedHTML();
     if (bare !== null) return bare;
     if (kind !== "all") return noneOfKindHTML(kind);
