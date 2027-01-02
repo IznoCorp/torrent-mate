@@ -25,7 +25,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, _Veto
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
-from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _PACK, _filed, _World
+from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _filed, _World
 
 
 def _backed_up(world: _World, into: Path) -> None:
@@ -286,46 +286,44 @@ _VOLUMES = [
 ]
 
 
-def test_a_release_taken_in_archives_is_found_by_what_they_weigh(world: _World, tmp_path: Path) -> None:
-    """Its video was unpacked in the staging: no file of the torrent is in the library."""
+def test_a_release_in_archives_is_found_by_its_name_whatever_weighs_as_much(world: _World, tmp_path: Path) -> None:
+    """Its video was unpacked in the staging, two in one set: a film of their weight hid the folder, left free."""
     _backed_up(world, tmp_path / "kept")
     world.client.held, world.client.files = True, _VOLUMES
-    held = world.file("series/L'Au-delà (2022)/Saison 04/S04E01 - L'arrivée.mkv", _PACK[0][1])
-    other = world.file("series/Else (2019)/Saison 04/S04E01 - Other.mkv", 1_500_000_009)
+    held = world.file("series/Beyond (2022)/Saison 04/S04E01 - One.mkv", 1_250_000_000)
+    heavy = world.file("films/Else (2019)/Else.mkv", 2_450_000_000)
+    other = world.file("films/Other (2019)/Other.mkv", 1_500_000_009)
     _restored(world, tmp_path / "kept", "acquire.db", "library.db")
 
     world.sweep()
 
     assert isinstance(world.ask(held), _Veto)
+    assert isinstance(world.ask(heavy), _Veto)
     assert world.ask(other) is ALLOW
 
 
-def test_a_release_in_archives_of_another_weight_is_found_by_its_name(world: _World, tmp_path: Path) -> None:
-    """Several videos in one set weigh what none does."""
+@pytest.mark.parametrize("weight", [1_200_000_000, 2_450_000_000], ids=["no weight", "a weight"])
+@pytest.mark.parametrize("unreadable", [False, True], ids=["no sheet", "a sheet that cannot be read"])
+def test_a_release_in_archives_no_name_fits_waits_for_a_person(
+    world: _World, tmp_path: Path, weight: int, unreadable: bool
+) -> None:
+    """Filed under another title, it may be any folder: none is free before someone says so."""
     _backed_up(world, tmp_path / "kept")
     world.client.held, world.client.files = True, _VOLUMES
-    held = world.file("series/Beyond (2022)/Saison 04/S04E01 - One.mkv", 1_200_000_000)
-    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
-
-    world.sweep()
-
-    assert isinstance(world.ask(held), _Veto)
-
-
-def test_a_release_in_archives_found_nowhere_waits_for_a_person(world: _World, tmp_path: Path) -> None:
-    """Under another title and another weight, it may be any folder: none is free before someone says so."""
-    _backed_up(world, tmp_path / "kept")
-    world.client.held, world.client.files = True, _VOLUMES
-    folder = world.file("series/L'Au-delà (2022)/Saison 04/S04E01 - L'arrivée.mkv", 1_200_000_000)
+    world.file("series/L'Au-delà (2022)/Saison 04/S04E01 - L'arrivée.mkv", weight)
+    other = world.file("films/Other (2019)/Other.mkv", 1_500_000_009)
+    if unreadable:
+        (world.disk / "series" / "L'Au-delà (2022)" / "tvshow.nfo").write_text("<tvshow", encoding="utf-8")
     _restored(world, tmp_path / "kept", "acquire.db", "library.db")
 
     world.sweep()
     assert world.store.comparison_held == ComparisonHeld("unsettled")
     with pytest.raises(ObligationsUnreadable):
-        world.ask(folder)
+        world.ask(other)
 
     world.sweep(client_is_whole=True)
     assert world.store.comparison_held is None
+    assert world.ask(other) is ALLOW
 
 
 def test_an_episode_moved_to_another_folder_since_the_backup_is_found_there(world: _World, tmp_path: Path) -> None:
@@ -393,13 +391,17 @@ def test_a_folder_the_restored_store_names_and_that_moved_is_found_again(world: 
 
 
 @pytest.mark.parametrize("names", [("acquire.db",), ("acquire.db", "library.db")], ids=["index of today", "old index"])
-def test_what_is_filed_already_is_not_taken_in_again(world: _World, tmp_path: Path, names: tuple[str, ...]) -> None:
-    """The journal of the ingest is as old as the store: what the library holds whole is written in it."""
+@pytest.mark.parametrize("checking", [False, True], ids=["checked", "being checked"])
+def test_what_is_filed_already_is_not_taken_in_again(
+    world: _World, tmp_path: Path, names: tuple[str, ...], checking: bool
+) -> None:
+    """The journal of the ingest is as old as the store: what the library holds whole is written in it, for good."""
     _backed_up(world, tmp_path / "kept")
     world.client.held = True
     _filed(world)
     _restored(world, tmp_path / "kept", *names)
 
+    world.client.checking = checking
     world.sweep()
 
     assert IngestTracker(tracker_file(tmp_path)).is_ingested(_HASH)

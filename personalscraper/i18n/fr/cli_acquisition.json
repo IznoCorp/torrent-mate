@@ -75,7 +75,7 @@
       "client_is_whole_help": "Après une restauration : dire que le client n'aura rien de plus que ce qu'il a. Les torrents qui doivent encore et qui n'y sont pas sont alors comptés comme partis, et leurs obligations comme rompues.",
       "client_silent": "Le client torrent n'a pas répondu : rien n'a été balayé, et toute suppression reste refusée.",
       "client_short": "Le client a {{present}} des {{owed}} torrents qui doivent encore être partagés : rien n'a été balayé, et toute suppression reste refusée. Remettez-les dans le client, puis relancez ; s'ils ne reviendront pas, ajoutez --client-is-whole.",
-      "unsettled": "{{torrents}} torrent(s) pris en archives, dont la vidéo n'est retrouvée nulle part dans la médiathèque (le journal les nomme) : toute suppression reste refusée. Une fois rangés, relancez ; pour passer outre, ajoutez --client-is-whole.",
+      "unsettled": "{{torrents}} torrent(s) pris en archives, dont le nom ne correspond à aucun dossier de la médiathèque (le journal les nomme) : toute suppression reste refusée. Une fois leur dossier trouvé ou leur partage fini, passez outre avec --client-is-whole.",
       "silent_help": "Régler les obligations sans prévenir personne : ni notification, ni flux en direct, ni lecture de tracker. Refusé tant qu'un superviseur détient son bail.",
       "supervisor_running": "Un superviseur détient son bail : le balayage silencieux est refusé, rien n'a été balayé. Arrêtez d'abord le superviseur.",
       "lease_unreadable": "L'état du superviseur est illisible pour le moment : le balayage silencieux est refusé, rien n'a été balayé. Réessayez dans un instant."

@@ -50,7 +50,7 @@ class PlacedAgain:
         whole: Whether every torrent in question was looked for; ``False`` keeps the store unknown.
         disk_away: The disk that could not be read, when that is why it is not whole.
         filed: The torrents the library holds, each with its folder: every video there, or its obligation names it.
-        unsettled: How many torrents keep the store unknown: taken in archives whose video is found nowhere.
+        unsettled: How many torrents keep the store unknown: taken in archives and not found by their name.
     """
 
     whole: bool
@@ -121,7 +121,7 @@ class _Found:
         item: The torrent.
         folders: The library folders to hold for it, beside the one its obligation names.
         home: The one folder that holds every video of it, if any.
-        lost: Whether it was taken in archives whose video is found nowhere, though it may owe its seeding.
+        lost: Whether it was taken in archives and its name fits no folder, though it may owe its seeding.
     """
 
     item: TorrentItem
@@ -155,15 +155,10 @@ def place_again(
         What was found.
     """
     try:
-        completed = {one.hash.lower() for one in client.get_completed()}
         held = [one for one in client.get_by_hashes(scoped_hashes(client, scope)) if not is_ratio(one)]
         rows = {row.info_hash.lower(): row for row in store.seed.list_unreleased()}
         shelves = _Shelves(library() if held else {})
-        found = [
-            _look_for(store, client, one, rows.get(info_hash), info_hash in completed, shelves)
-            for one in held
-            for info_hash in (one.hash.lower(),)
-        ]
+        found = [_look_for(store, client, one, rows.get(one.hash.lower()), shelves) for one in held]
     except Exception as exc:  # noqa: BLE001 — what cannot be read is unknown: the store stays so, the next pass asks again
         log.warning("acquire.restored_store.unread", error=str(exc) or type(exc).__name__)
         return PlacedAgain(whole=False, disk_away=exc.disk if isinstance(exc, DiskAway) else None)
@@ -219,7 +214,6 @@ def _look_for(
     client: BackfillClient,
     item: TorrentItem,
     row: SeedObligation | None,
-    completed: bool,
     shelves: _Shelves,
 ) -> _Found:
     """Look for the files of one torrent.
@@ -229,7 +223,6 @@ def _look_for(
         client: The torrent client.
         item: The torrent.
         row: Its running obligation, if any.
-        completed: Whether the client has all of it, checked.
         shelves: The library.
 
     Returns:
@@ -243,17 +236,19 @@ def _look_for(
         # Its folder stands, and a part of it may have been moved to another since.
         elsewhere = [shelves.holding(size) for size in videos] + [shelves.unpacked(size) for size in archives]
         moved = {one for places in elsewhere if not any(_same_place(recorded, one) for one in places) for one in places}
-        return _Found(item, tuple(sorted(moved)), recorded if completed else None)
+        return _Found(item, tuple(sorted(moved)), recorded)
     places = [shelves.holding(size) for size in videos]
+    named = {one for one in shelves.folders if may_be_filed_in(one, _named(item.name))} if archives else set()
+    # A folder whose sheet cannot be read may be anybody's: it is held, and settles nothing.
+    sure = any(not may_be_filed_in(one, _named()) for one in named)
     lost = False
     for size in archives:
-        unpacked = shelves.unpacked(size)
-        named = set() if unpacked else {one for one in shelves.folders if may_be_filed_in(one, _named(item))}
-        places.append(unpacked or named)
-        # Its video has another name and another size than what was taken: found nowhere is not « nowhere ».
-        lost = lost or not (unpacked or named)
+        # By weight and by name both: in thousands of videos one often weighs as much, which proves nothing alone. Its
+        # video has another name and another size than what was taken: found by neither is not « nowhere ».
+        places.append(shelves.unpacked(size) | named)
+        lost = lost or not sure
     folders = tuple(sorted({folder for one in places for folder in one}))
-    home = folders[0] if completed and len(folders) == 1 and all(places) and not archives else None
+    home = folders[0] if len(folders) == 1 and all(places) and not archives else None
     return _Found(item, folders, home, lost=lost and _may_owe_unseen(store, item, row))
 
 
@@ -327,16 +322,16 @@ def _filed_sizes(files: Iterable[tuple[str, int]]) -> tuple[set[int], list[int]]
     return videos, [size for size in sets.values() if size >= _LEAST_ARCHIVE]
 
 
-def _named(item: TorrentItem) -> TorrentTraces:
+def _named(*names: str) -> TorrentTraces:
     """Give what the client alone says of a torrent.
 
     Args:
-        item: The torrent.
+        *names: Its name; none for a torrent of which nothing is known.
 
     Returns:
-        Its name.
+        Its traces.
     """
-    return TorrentTraces(item.hash.lower(), (), None, (item.name,), None, False, None)
+    return TorrentTraces("", (), None, names, None, False, None)
 
 
 def _same_place(recorded: Path, folder: Path) -> bool:

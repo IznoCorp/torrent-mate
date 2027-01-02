@@ -43,7 +43,7 @@ HELD_KEY: Final = "client_comparison_held"
 
 #: ``waiting``: no sweep has tried yet; ``client_silent``: the client did not answer; ``client_short``: it holds
 #: too few of the torrents that owe; ``disk_away``: a library disk cannot be read;
-#: ``unsettled``: the video of a torrent taken in archives is found nowhere; ``unread``: else, which
+#: ``unsettled``: the name of a torrent taken in archives fits no folder; ``unread``: else, which
 #: the log names.
 HeldCause = Literal["waiting", "client_silent", "client_short", "disk_away", "unsettled", "unread"]
 
