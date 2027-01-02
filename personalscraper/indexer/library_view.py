@@ -45,7 +45,7 @@ from personalscraper.core.media_types import (
     media_folder_of,
 )
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.sqlite import connect_read_only, rows_at_once
 from personalscraper.core.title_search import best_rank, folded, says_something
 from personalscraper.core.track_titles import SaidLanguage, said_by_title
 from personalscraper.core.visible_text import visible
@@ -651,7 +651,7 @@ def live_episode_pairs(conn: sqlite3.Connection) -> dict[ItemId, set[tuple[int, 
         ``{item_id: pairs}`` for the show rows holding at least one live episode.
     """
     pairs: dict[ItemId, set[tuple[int, int]]] = {}
-    for item_id, season, episode in conn.execute(_LIVE_PAIRS_SQL):
+    for item_id, season, episode in rows_at_once(conn, _LIVE_PAIRS_SQL, width=3):
         pairs.setdefault(item_id, set()).add((int(season), int(episode)))
     return pairs
 

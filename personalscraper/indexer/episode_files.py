@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Any, Final
 
 from personalscraper.core.identity import ItemId
 from personalscraper.core.media_types import (
@@ -25,7 +25,7 @@ from personalscraper.core.media_types import (
     media_folder_of,
 )
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.sqlite import refuse_newer_schema, rows_at_once
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.outbox._disk import _ensure_path_id
@@ -47,7 +47,6 @@ LEFT JOIN episode last ON last.id = r.episode_end_id
 JOIN path p ON p.id = f.path_id
 JOIN disk d ON d.id = p.disk_id
 WHERE f.deleted_at IS NULL
-ORDER BY s.item_id, s.number, e.number, f.filename, f.id
 """
 
 
@@ -181,6 +180,18 @@ def _span_end(name: str, first: int, recorded: int | None) -> int:
     return first if recorded is None else max(first, recorded)
 
 
+def _by_show(row: list[Any]) -> tuple[int, int, int, str, int]:
+    """Where a row of :data:`_FILES_SQL` stands: by show, season, episode then name.
+
+    Args:
+        row: It.
+
+    Returns:
+        Its place.
+    """
+    return row[1], row[10], row[11], row[2], row[0]
+
+
 def episode_files(conn: sqlite3.Connection) -> list[EpisodeFile]:
     """Read the live episode videos of every show.
 
@@ -191,7 +202,7 @@ def episode_files(conn: sqlite3.Connection) -> list[EpisodeFile]:
         The files, by show, season, episode then name. A subtitle, an image or a NFO is none.
     """
     found = []
-    for row in conn.execute(_FILES_SQL):
+    for row in sorted(rows_at_once(conn, _FILES_SQL, width=13), key=_by_show):
         file_id, item, name, size, mtime, directory, disk_id, disk, mount, mounted, season, first, last = row
         if PurePosixPath(name).suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
             continue

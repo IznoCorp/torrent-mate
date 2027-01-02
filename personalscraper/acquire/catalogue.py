@@ -43,7 +43,7 @@ from personalscraper.acquire.store import (
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.sqlite import connect_read_only
+from personalscraper.core.sqlite import connect_read_only, rows_at_once
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -610,11 +610,13 @@ class CatalogueStore:
         Returns:
             Them, by season then number.
         """
-        rows = conn.execute(
-            "SELECT season, episode, air_date, title FROM catalogue_episode "
-            "WHERE provider = ? AND provider_id = ? ORDER BY season, episode",
+        rows = rows_at_once(
+            conn,
+            "SELECT season, episode, air_date, title FROM catalogue_episode WHERE provider = ? AND provider_id = ?",
             key,
-        ).fetchall()
+            width=4,
+        )
+        rows.sort(key=lambda row: (row[0], row[1]))
         return [CatalogueEpisode(int(r[0]), int(r[1]), air_date_of(r[2]), r[3]) for r in rows]
 
     def record_failure(self, provider: str, provider_id: str, attempted_at: float) -> None:

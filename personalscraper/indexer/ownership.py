@@ -28,6 +28,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.ownership import LiveTitles, OwnershipUnknown, reason_of
 from personalscraper.core.path_forms import is_same_or_under
+from personalscraper.core.sqlite import rows_at_once
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
@@ -281,7 +282,7 @@ def owned_episode_pairs(
         if value is None:
             continue
         sql = _OWNED_PAIRS_TMPL.format(provider_clause=_PROVIDER_CLAUSES[provider])
-        for row in conn.execute(sql, _bound(value)).fetchall():
+        for row in rows_at_once(conn, sql, _bound(value), width=2):
             pairs.add((int(row[0]), int(row[1])))
     return pairs
 
