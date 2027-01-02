@@ -940,6 +940,7 @@
       },
       "nothingTaken": "Rien n'a été pris : {{why}}.",
       "nothingMore": "Rien de plus n'a été pris : {{why}}.",
+      "interrupted": "Cette recherche s'est arrêtée avant la fin. La prochaine reprend tout.",
       "nothingJudged": "Rien n'a été pris : chaque release dit ci-dessous pourquoi.",
       "reason": {
         "trial": "en essai, RWK ne prend rien de lui-même",

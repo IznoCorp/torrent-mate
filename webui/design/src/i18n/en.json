@@ -940,6 +940,7 @@
       },
       "nothingTaken": "Nothing was taken: {{why}}.",
       "nothingMore": "Nothing more was taken: {{why}}.",
+      "interrupted": "This search stopped before its end. The next one starts over.",
       "nothingJudged": "Nothing was taken: each release says why below.",
       "reason": {
         "trial": "on trial, RWK takes nothing by itself",

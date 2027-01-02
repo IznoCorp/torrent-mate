@@ -927,12 +927,12 @@ def test_an_overlay_a_killed_save_left_undeclared_holds_nothing_and_the_next_sav
     master = rig.values("config")
     master["overlays"].remove("schedules.json5")
     (rig.config_dir / "config.json5").write_text(json.dumps(master), encoding="utf-8")
-    (rig.config_dir / "schedules.json5").write_text('{"schedules": {"enabled": true}}', encoding="utf-8")
+    (rig.config_dir / "schedules.json5").write_text('{"left": {"by": "a killed save"}}', encoding="utf-8")
 
-    outcome = rig.save.update(writer, "schedules", {"schedules.enabled": False}, "")
+    outcome = rig.save.update(writer, "schedules", {"schedules.enabled": True}, "")
 
     assert outcome.conflict is False
-    assert rig.values("schedules") == {"schedules": {"enabled": False}}
+    assert rig.values("schedules") == {"schedules": {"enabled": True}}
     assert rig.values("config")["overlays"][-1] == "schedules.json5"
 
 
