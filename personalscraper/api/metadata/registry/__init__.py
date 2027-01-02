@@ -8,7 +8,7 @@ pattern across all consumers (DESIGN §1.1, §5.2).
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -35,6 +35,9 @@ from personalscraper.api.metadata._contracts import (
 )
 from personalscraper.api.metadata._contracts import (
     RecommendationProvider as RecommendationProvider,
+)
+from personalscraper.api.metadata.registry._errors import (
+    IssueCode as IssueCode,
 )
 from personalscraper.api.metadata.registry._errors import (
     RegistryConfigError as RegistryConfigError,
@@ -179,13 +182,7 @@ class ConfigIssue:
     rather than substring-matching the human message.
     """
 
-    code: Literal[
-        "missing_credentials",
-        "protocol_mismatch",
-        "unknown_provider",
-        "empty_chain_section",
-        "locked_capability_orphan",
-    ]
+    code: IssueCode
     section: str
     provider: RegistryProviderName | None
     message: str
@@ -266,13 +263,46 @@ def _make_locked(
 # ---------------------------------------------------------------------------
 
 
+def _index_of(providers_config: ProvidersConfig) -> dict[type, tuple[str, ...]]:
+    """Order each capability's providers as configured.
+
+    Args:
+        providers_config: The providers section.
+
+    Returns:
+        Capability → provider names, the lowest priority value first.
+    """
+    return {
+        capability: tuple(
+            name for name, _ in sorted(getattr(providers_config, section, {}).items(), key=lambda kv: kv[1])
+        )
+        for section, capability in CAPABILITY_KEYS.items()
+    }
+
+
+def _close_all(providers: Mapping[str, object]) -> None:
+    """Close each client that can be, one failure stopping none.
+
+    Args:
+        providers: ``name → client``.
+    """
+    for name, provider in list(providers.items()):
+        try:
+            close = getattr(provider, "close", None)
+            if callable(close):
+                close()
+        except Exception as e:
+            log.debug("registry_provider_close_failed", provider=name, exc_type=type(e).__name__)
+
+
 class ProviderRegistry:
     """Registry of metadata providers, capability-keyed and circuit-aware.
 
     Instantiated once at pipeline boot from settings + providers_config.
     Validates config at construction; refuses to construct on any
-    inconsistency. The providers never change after construction; a
-    capability's order is only ever replaced whole (:meth:`reorder`).
+    inconsistency. A client once built is kept until :meth:`close`; which providers
+    serve each capability, and in what order, is only ever replaced whole
+    (:meth:`reorder`, :meth:`reload`).
     """
 
     def __init__(
@@ -308,6 +338,14 @@ class ProviderRegistry:
         from personalscraper.api.metadata.registry._factory import build_providers
         from personalscraper.api.metadata.registry._validation import validate_config
 
+        self._language = language
+        # The shared backends (OMDb), so a façade built later by :meth:`reload` spends the same budget.
+        self._backends: dict[str, object] = {}
+        # Built once, no longer listed by any capability: not served, kept for the calls under way.
+        self._off: frozenset[str] = frozenset()
+        self._source: Callable[[], ProvidersConfig] | None = None
+        self._followed: ProvidersConfig | None = None
+        self._follow_lock = threading.Lock()
         self._event_bus = event_bus
         self._settings = settings
         self._cb_policy = cb_policy
@@ -325,7 +363,7 @@ class ProviderRegistry:
         instantiated: list[object] = []
         try:
             self._providers: dict[str, object] = build_providers(
-                provider_names, settings, cb_policy, event_bus, retry, language=language
+                provider_names, settings, cb_policy, event_bus, retry, language=language, backends=self._backends
             )
             instantiated.extend(self._providers.values())
 
@@ -352,11 +390,7 @@ class ProviderRegistry:
         # order is ever changed in place: :meth:`reorder` binds a new mapping, so a reader holds a whole one.
         self._index: dict[type, tuple[str, ...]] = {}
         self._reorder_lock = threading.Lock()
-        for section_key, capability_class in CAPABILITY_KEYS.items():
-            section = getattr(providers_config, section_key, {})
-            # Sort by priority (lower priority value = higher precedence)
-            ordered = sorted(section.items(), key=lambda kv: kv[1])
-            self._index[capability_class] = tuple(name for name, _ in ordered)
+        self._index = _index_of(providers_config)
 
         # Emit boot-validated event
         self._event_bus_safe_emit(
@@ -391,6 +425,76 @@ class ProviderRegistry:
             if sorted(names) != sorted(current):
                 raise ValueError(f"{capability.__name__}: {list(names)} is no reordering of {list(current)}")
             self._index = {**self._index, capability: tuple(names)}
+
+    # --- The settings saved while the process runs ---
+
+    def follow(self, source: Callable[[], ProvidersConfig]) -> None:
+        """Take the providers section from ``source`` before each use, :meth:`reload`ing when it changes.
+
+        Args:
+            source: Answers the section as it is now: the same object while nothing changed.
+        """
+        self._source = source
+        self._followed = None
+
+    def reload(self, providers_config: ProvidersConfig) -> None:
+        """Replace which providers serve each capability, and in what order, whole.
+
+        A provider newly listed is built; one no longer listed is not served any more, and keeps its client so
+        that the calls under way finish. Nothing moves when the section is refused.
+
+        Args:
+            providers_config: The new providers section.
+
+        Raises:
+            RegistryConfigError: The section is inconsistent, or a provider's credential is missing.
+        """
+        from personalscraper.api.metadata.registry._factory import _BUILDERS, build_providers
+        from personalscraper.api.metadata.registry._validation import validate_config
+
+        index = _index_of(providers_config)
+        listed = {name for names in index.values() for name in names}
+        with self._reorder_lock:
+            backends = dict(self._backends)
+            # An unknown name is left to the validation, which says it.
+            added = build_providers(
+                sorted(name for name in listed if name in _BUILDERS and name not in self._providers),
+                self._settings,
+                self._cb_policy,
+                self._event_bus,
+                self._retry,
+                language=self._language,
+                backends=backends,
+            )
+            providers = {**self._providers, **added}
+            issues = validate_config(
+                providers_config, {name: providers[name] for name in listed if name in providers}, self._settings
+            )
+            if issues:
+                _close_all(added)
+                raise RegistryConfigError(issues)
+            # The clients first: a reader of the new index finds each of its names.
+            self._providers = providers
+            self._backends = backends
+            self._off = frozenset(providers) - listed
+            self._providers_config = providers_config
+            self._index = index
+
+    def _refresh(self) -> None:
+        """Take the followed section, if it changed; a refused one leaves the former providers and is logged."""
+        if self._source is None:
+            return
+        with self._follow_lock:
+            wanted = self._source()
+            if wanted is self._followed:
+                return
+            # Kept before the reload: a refused section is logged once, not at every use.
+            self._followed = wanted
+            try:
+                self.reload(wanted)
+            except Exception as exc:  # noqa: BLE001 — whatever refuses it, the former providers stand
+                issues = sorted({issue.code for issue in exc.issues}) if isinstance(exc, RegistryConfigError) else []
+                log.warning("registry_reload_refused", error=type(exc).__name__, issues=issues)
 
     def _ordered(self, capability: type) -> list[str]:
         """Name a capability's providers in the order they are tried now.
@@ -461,6 +565,7 @@ class ProviderRegistry:
             raise WrongSemanticBug(
                 f"{capability.__name__} is not a chain capability — use the correct registry operation."
             )
+        self._refresh()
         result: list[Any] = []
         for n in self._ordered(capability):
             provider = self._providers[n]
@@ -488,6 +593,7 @@ class ProviderRegistry:
         """
         from personalscraper.api.metadata.registry._factory import _eligible
 
+        self._refresh()
         return [name for name in self._ordered(capability) if not _eligible(self._providers[name])]
 
     def fan_out(self, capability: type[RatingProvider]) -> FanOutResult[RatingProvider]:
@@ -513,6 +619,7 @@ class ProviderRegistry:
             raise WrongSemanticBug(
                 f"{capability.__name__} is not a fan_out capability — use the correct registry operation."
             )
+        self._refresh()
         names = self._index.get(capability, ())
         eligible: list[Any] = []
         attempted: list[AttemptOutcome] = []
@@ -595,7 +702,8 @@ class ProviderRegistry:
             )
 
         # 1. Match's own provider
-        own = self._providers.get(match.provider)
+        self._refresh()
+        own = None if match.provider in self._off else self._providers.get(match.provider)
         if own is not None and isinstance(own, capability) and _eligible(own):
             return _make_locked(
                 provider=own,
@@ -627,7 +735,8 @@ class ProviderRegistry:
         Raises:
             UnknownProviderError: if name is not registered.
         """
-        if provider_name not in self._providers:
+        self._refresh()
+        if provider_name not in self._providers or provider_name in self._off:
             raise UnknownProviderError(provider_name)
         return cast(Named, self._providers[provider_name])
 
@@ -640,7 +749,10 @@ class ProviderRegistry:
     def status(self) -> dict[str, ProviderStatus]:
         """Per-provider circuit state and health score snapshot."""
         result: dict[str, ProviderStatus] = {}
+        self._refresh()
         for name, provider in self._providers.items():
+            if name in self._off:
+                continue
             circuit = getattr(provider, "circuit", None)
             # ``circuit.state`` is a :class:`CircuitState` enum; tests compare
             # `status[name].circuit_state == CircuitState.HALF_OPEN` directly,
@@ -672,21 +784,12 @@ class ProviderRegistry:
         Returns:
             The providers; one answering badly comes after the others (:meth:`_ordered`).
         """
+        self._refresh()
         return [cast(Named, self._providers[n]) for n in self._ordered(capability)]
 
     def close(self) -> None:
         """Release per-provider resources. Safe to call multiple times."""
-        for name, provider in list(self._providers.items()):
-            try:
-                close = getattr(provider, "close", None)
-                if callable(close):
-                    close()
-            except Exception as e:
-                log.debug(
-                    "registry_provider_close_failed",
-                    provider=name,
-                    exc_type=type(e).__name__,
-                )
+        _close_all(self._providers)
 
     def _event_bus_safe_emit(self, event: Event) -> None:
         """Emit event safely; catch and log any bus failure (never propagates).

@@ -552,6 +552,11 @@
       "schedules.jobs.rwk.cron": "La recherche pour le ratio (RWK) : rien n'est demandé tant que RWK est désactivé."
     },
     "invalidReasons": {
+      "missing_credentials": "Rien n'a été enregistré : cette source n'a pas de clé.",
+      "protocol_mismatch": "Rien n'a été enregistré : cette source ne fournit pas ce que cet ordre attend d'elle.",
+      "unknown_provider": "Rien n'a été enregistré : TorrentMate ne connaît pas cette source.",
+      "empty_chain_section": "Rien n'a été enregistré : cet ordre n'aurait plus aucune source.",
+      "locked_capability_orphan": "Rien n'a été enregistré : une source qui répond aux recherches manque dans un ordre qui en a besoin.",
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
       "isolation_unmarked": "Ce réglage n'a pas été enregistré : rien ne dit que ce dossier appartient à cet environnement. Il lui manque le fichier de marque, qui se pose à la main.",
       "isolation_outside_data": "Ce réglage n'a pas été enregistré : ce fichier doit être dans le dossier de données de cet environnement.",

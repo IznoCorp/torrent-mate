@@ -43,6 +43,7 @@ def _build_registry(
         retry_arg: Any = None,
         *,
         language: str = "fr-FR",
+        backends: dict[str, object] | None = None,
     ) -> dict[str, Any]:
         return {name: fakes[name] for name in provider_names if name in fakes}
 

@@ -10,5 +10,12 @@
   "scan_active": "A scan is already running (PID {{pid}}). Wait for it to finish, then retry.",
   "unexpected": "The database could not be opened: {{error}}",
   "query_invalid": "Invalid query: {{error}}",
-  "registry_config": "Provider configuration refused:\n{{error}}"
+  "registry_config": "Provider configuration refused:\n{{error}}",
+  "provider_issue": {
+    "missing_credentials": "Nothing was saved: {{provider}} has no key.",
+    "protocol_mismatch": "Nothing was saved: {{provider}} does not provide what this order asks of it.",
+    "unknown_provider": "Nothing was saved: TorrentMate knows no source named {{provider}}.",
+    "empty_chain_section": "Nothing was saved: {{provider}} would have no source left.",
+    "locked_capability_orphan": "Nothing was saved: {{provider}} answers searches but is missing from an order that needs it."
+  }
 }

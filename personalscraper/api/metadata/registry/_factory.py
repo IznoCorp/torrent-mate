@@ -155,6 +155,7 @@ def build_providers(
     retry: RetryPolicy | None = None,
     *,
     language: str,
+    backends: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Instantiate each named provider once. Returns ``name → instance`` dict.
 
@@ -177,11 +178,12 @@ def build_providers(
             Builders that take no retry knob absorb it via ``**_kwargs``.
         language: The metadata language the TMDB and TVDB clients ask in
             (``scraper.language``); the other builders absorb it via ``**_kwargs``.
+        backends: The shared backends already built, filled with those built here; ``None`` starts empty.
 
     Returns:
         Dict mapping ``{name: instance}`` for each requested provider.
     """
-    _backend_cache: dict[str, object] = {}
+    _backend_cache: dict[str, object] = {} if backends is None else backends
     providers: dict[str, object] = {}
     for name in provider_names:
         builder = _BUILDERS[name]

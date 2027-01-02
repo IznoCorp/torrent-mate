@@ -59,6 +59,8 @@ def test_web_attaches_the_tracker_health(
 
     assert result.exit_code == 0, result.output
     context.tracker_health.attach.assert_called_once_with(context.event_bus)
+    # The same entry point has its registry take the providers' settings saved while it runs.
+    context.provider_registry.follow.assert_called_once()
 
 
 def test_supervise_attaches_the_tracker_health(
@@ -83,3 +85,5 @@ def test_supervise_attaches_the_tracker_health(
 
     assert result.exit_code == 0, result.output
     context.tracker_health.attach.assert_called_once_with(context.event_bus)
+    # The same entry point has its registry take the providers' settings saved while it runs.
+    context.provider_registry.follow.assert_called_once()

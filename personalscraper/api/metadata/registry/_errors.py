@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -15,6 +16,16 @@ if TYPE_CHECKING:
 
 class RegistryError(Exception):
     """Base class for all registry errors."""
+
+
+class IssueCode(StrEnum):
+    """What a providers section is refused for, at a start as at a save."""
+
+    MISSING_CREDENTIALS = "missing_credentials"
+    PROTOCOL_MISMATCH = "protocol_mismatch"
+    UNKNOWN_PROVIDER = "unknown_provider"
+    EMPTY_CHAIN_SECTION = "empty_chain_section"
+    LOCKED_CAPABILITY_ORPHAN = "locked_capability_orphan"
 
 
 class RegistryConfigError(RegistryError):

@@ -18,6 +18,19 @@ const READ_BY_EACH_PASS: ReadonlySet<string> = new Set([
   "rwk.mode", "rwk.trackers.c411.enabled", "rwk.trackers.v3x.enabled", "rwk.trackers.draupnirr.enabled",
 ]);
 
+/** The metadata sources' settings: their order, and whether each runs. */
+const PROVIDER_KEYS = ["providers.", "metadata.priorities."];
+
+/**
+ * Whether a setting saved is in force without a restart.
+ *
+ * @param key The setting's dotted key.
+ * @returns True for what the server reads again.
+ */
+function readAgain(key: string): boolean {
+  return READ_BY_EACH_PASS.has(key) || PROVIDER_KEYS.some((prefix) => key.startsWith(prefix));
+}
+
 // The master and the local override: no overlay, so no save writes them.
 const NOT_SAVED = new Set(["config", "local"]);
 
@@ -162,8 +175,9 @@ export function configurationRoutes(): MockRoute[] {
       // « COUPER AUSSI LES CROSS-SEEDS EN COURS » (round 9 Q5): the running pairs
       // stop in the SAME call the switch is written by, never a second one.
       if (request.query.get("stopRunningCrossSeeds") === "true") stopRunningCrossSeeds(edits);
-      // OWED FOR WHAT A RUNNING PROCESS HOLDS: a search loads its own limits as it starts, as the server says it.
-      if (!Object.keys(edits).every((key) => READ_BY_EACH_PASS.has(key))) held.restartRequired = true;
+      // OWED FOR WHAT A RUNNING PROCESS HOLDS: a search loads its own limits as it starts, and a metadata source's
+      // order is taken while the process runs, as the server says it.
+      if (!Object.keys(edits).every(readAgain)) held.restartRequired = true;
       return { restartRequired: held.restartRequired, conflict: false, crossSeedsKeptSeeding: keptSeeding };
     }),
     // NOTHING RUNS IN THE PROTOTYPE'S QUEUE: the question then says so.

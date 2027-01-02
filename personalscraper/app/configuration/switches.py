@@ -6,6 +6,9 @@ Three settings are switches: the engine's ``cross_seed.enabled``, each tracker's
 :class:`LiveSwitches` gives a process its configuration with them as the files say them now, and
 :func:`without_switches` says what is left of a file without them: what a process still holds from its
 start, which the restart owed is read on.
+
+The metadata providers' settings are read again too: :class:`LiveProviders` gives a running registry the
+providers section as the files say it now.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from personalscraper.app.configuration.catalogue import HOME_FILES
 from personalscraper.app.configuration.files import load_files
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig
+from personalscraper.conf.models.providers import ProvidersConfig
 from personalscraper.conf.models.rwk import RwkConfig
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.logger import get_logger
@@ -35,6 +39,12 @@ _TRACKER_KEY: Final = "tracker"
 _ACQUIRE_KEY: Final = "acquire"
 #: Read whole again: only the page that shows RWK's room reads it.
 _RWK_KEY: Final = "rwk"
+
+#: The metadata providers of each capability and their order, read again by each running registry.
+_PROVIDERS_KEY: Final = "providers"
+#: The metadata section, and its key of the order an episode is fetched in, which each scrape loads for itself.
+_METADATA_KEY: Final = "metadata"
+_PRIORITIES_KEY: Final = "priorities"
 
 #: What only a search or a grab reads, each in a process of its own that loads the files as it starts:
 #: saved, it is in force at the next pass, and no long-running process holds an older one. The search
@@ -142,8 +152,51 @@ class LiveEconomies:
         return {name: provider.economy for name, provider in written.items() if provider.economy is not None}
 
 
+class LiveProviders:
+    """The metadata providers' settings as the files say them now."""
+
+    def __init__(self, config_dir: Path, loaded: ProvidersConfig) -> None:
+        """Start from what the process loaded; the files are read at the first :meth:`read`.
+
+        A registry can be built long after the process started, so the files may already differ.
+
+        Args:
+            config_dir: The configuration directory.
+            loaded: The providers section the process booted with.
+        """
+        self._config_dir = config_dir
+        self._current = loaded
+        self._digest = ""
+        # The web's threadpool reads it from several threads.
+        self._lock = threading.Lock()
+
+    def read(self) -> ProvidersConfig:
+        """Answer the providers section, reading the files again when one changed.
+
+        Returns:
+            The files' section, the same object until a file changes; the last one answered when the files
+            cannot be read or are refused.
+        """
+        with self._lock:
+            digest = _files_digest(self._config_dir)
+            if digest != self._digest:
+                # Kept before the parse: a refused file is logged once, not at every read.
+                self._digest = digest
+                try:
+                    merged: dict[str, Any] = {}
+                    # In the loader's order, so ``local.json5``, read last, wins.
+                    for loaded in load_files(self._config_dir).values():
+                        merged.update(loaded.values)
+                    self._current = ProvidersConfig.model_validate(merged.get(_PROVIDERS_KEY, {}))
+                except Exception as exc:  # noqa: BLE001 — whatever is wrong with a file, the former settings stand
+                    log.warning("configuration_providers_unreadable", error=type(exc).__name__)
+            return self._current
+
+
 def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Return a file's content without its switches, nor what each search and grab reads for itself.
+    """Return a file's content without its switches, nor what is read again without a restart.
+
+    Read again: what each search and grab loads for itself, and the metadata providers' settings.
 
     Args:
         stem: The file's name, without extension.
@@ -152,10 +205,17 @@ def without_switches(stem: str, values: Mapping[str, Any]) -> dict[str, Any] | N
     Returns:
         The content less those; ``None`` for a file none of them lives in.
     """
-    if stem not in _SWITCH_FILES and not {_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY, _RWK_KEY} & values.keys():
+    read_again = {_ENGINE_KEY, _TRACKER_KEY, _ACQUIRE_KEY, _RWK_KEY, _PROVIDERS_KEY, _METADATA_KEY}
+    if stem not in _SWITCH_FILES and not read_again & values.keys():
         return None
     held = dict(values)
     held.pop(_RWK_KEY, None)
+    held.pop(_PROVIDERS_KEY, None)
+    metadata = held.pop(_METADATA_KEY, None)
+    if isinstance(metadata, dict):
+        metadata = {key: value for key, value in metadata.items() if key != _PRIORITIES_KEY}
+    if metadata not in (None, {}):
+        held[_METADATA_KEY] = metadata
     engine = held.pop(_ENGINE_KEY, None)
     if isinstance(engine, dict):
         engine = {key: value for key, value in engine.items() if key != "enabled"}

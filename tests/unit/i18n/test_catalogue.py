@@ -10,6 +10,7 @@ from pathlib import Path
 
 from _repo_paths import DESIGN_SRC
 
+from personalscraper.api.metadata.registry import IssueCode
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library.copies import CopyVerdict, FactWord, KeptWhole
 from personalscraper.app.library.deletion import PlexOutcome
@@ -39,6 +40,7 @@ _FRONTEND_FR = DESIGN_SRC / "i18n" / "fr.json"
 CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_refusals": RefusalCode,
     "cli_failures": IndexerFailure,
+    "cli_failures.provider_issue": IssueCode,
     "cli_core.step": StepCode,
     "cli_library.doctor.whole_videos": Fault,
     "cli_library.issue": ScanIssue,

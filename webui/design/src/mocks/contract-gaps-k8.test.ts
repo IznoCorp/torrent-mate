@@ -329,4 +329,9 @@ describe("the restart says which processes owe it (K8-G11)", () => {
     expect(call("GET", "/config/status").payload).toEqual({
       restartRequired: true, processes: ["supervisor", "web"], files: ["thresholds"], restartAvailable: true });
   });
+
+  it("owes none for a metadata source's order, taken while the processes run", () => {
+    const answered = save("providers", { edits: { "providers.Searchable.tvdb": 2, "providers.Searchable.tmdb": 1 }, digest: digestOf("providers") });
+    expect(answered.payload).toMatchObject({ restartRequired: false, conflict: false });
+  });
 });

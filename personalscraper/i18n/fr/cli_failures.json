@@ -10,5 +10,12 @@
   "scan_active": "Un scan est déjà en cours (processus {{pid}}). Attendez sa fin, puis relancez la commande.",
   "unexpected": "La base n'a pas pu être ouverte : {{error}}",
   "query_invalid": "Requête invalide : {{error}}",
-  "registry_config": "Configuration des fournisseurs refusée :\n{{error}}"
+  "registry_config": "Configuration des fournisseurs refusée :\n{{error}}",
+  "provider_issue": {
+    "missing_credentials": "Rien n'a été enregistré : {{provider}} n'a pas de clé.",
+    "protocol_mismatch": "Rien n'a été enregistré : {{provider}} ne fournit pas ce que cet ordre attend de lui.",
+    "unknown_provider": "Rien n'a été enregistré : TorrentMate ne connaît aucune source nommée {{provider}}.",
+    "empty_chain_section": "Rien n'a été enregistré : {{provider}} n'aurait plus aucune source.",
+    "locked_capability_orphan": "Rien n'a été enregistré : {{provider}} répond aux recherches mais manque dans un ordre qui en a besoin."
+  }
 }
