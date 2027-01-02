@@ -102,6 +102,12 @@ async function cachesOfV0() {
 const DOCUMENT = SHELL[0];
 const BUNDLES = SHELL.slice(1);
 
+// PAST THE BROWSER'S OWN HTTP CACHE, whatever is not named by its content. v0's server dates its pages and says nothing
+// of how long they hold, so a browser keeps one for a tenth of its age, days for a build of a month: the page this
+// worker reloaded was then v0's again, over a server that answers none of its requests.
+const FRESH = { cache: "reload" };
+const afresh = (asset) => new Request(asset, FRESH);
+
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     if ((await cachesOfV0()).length) self.skipWaiting();
@@ -121,7 +127,7 @@ self.addEventListener("install", (event) => {
     // document a phone reaches before signing in, and therefore the only one a
     // worker can install from — the document and the bundles both answer 401.
     await Promise.allSettled(
-      [DOCUMENT, ...BUNDLES, ...EXTRAS].map((asset) => cache.add(asset)),
+      [afresh(DOCUMENT), ...BUNDLES, ...EXTRAS.map(afresh)].map((asset) => cache.add(asset)),
     );
   })());
 });
@@ -143,7 +149,7 @@ async function completeShell() {
   const missing = [];
   for (const asset of [DOCUMENT, ...BUNDLES]) {
     try {
-      await cache.add(asset);
+      await cache.add(asset === DOCUMENT ? afresh(asset) : asset);
     } catch (refused) {
       missing.push(asset);
     }
@@ -212,7 +218,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.mode === "navigate") {
     event.respondWith((async () => {
       try {
-        return await fetch(event.request);
+        return await fetch(event.request, FRESH);
       } catch (unreachable) {
         // `caches.match` WITH A CACHE NAME, never `caches.open`. `open` CREATES
         // the cache when it is absent — so a worker still controlling the page

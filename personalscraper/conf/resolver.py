@@ -11,6 +11,7 @@ Caller responsibilities:
   filtered out by the threshold check automatically.
 """
 
+import unicodedata
 from pathlib import Path
 from typing import Final
 
@@ -109,3 +110,21 @@ def pick_disk_for(
 
     # Return the disk with the most free space (greedy-fill, not round-robin).
     return max(eligible, key=lambda d: free_space_by_id[d.id])
+
+
+def category_held(config: Config, dest: Path, category_id: str) -> str:
+    """The category a medium already in the library is filed in, told by the folder that holds it.
+
+    Args:
+        config: The configuration, which names each category's folder.
+        dest: The medium's library folder.
+        category_id: The category the medium takes today, kept when its folder is the one, or when no category's is.
+
+    Returns:
+        The id of the category whose folder holds *dest*.
+    """
+    held = unicodedata.normalize("NFC", dest.parent.name).casefold()
+    for one in (category_id, *sorted(config.all_category_ids)):
+        if unicodedata.normalize("NFC", config.category(one).folder_name).casefold() == held:
+            return one
+    return category_id

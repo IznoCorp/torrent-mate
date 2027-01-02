@@ -13,7 +13,7 @@ import json
 import shutil
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from personalscraper.acquire.events import DownloadRate
 from personalscraper.acquire.watcher import WatcherInput
@@ -396,6 +396,20 @@ def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str, conf
     return f"{title} {label}" if label.startswith("S") else title
 
 
+class _Waiting(NamedTuple):
+    """A followed download found waiting for room.
+
+    Attributes:
+        title: Its name, as the operator follows it.
+        free_bytes: What was free on the disk; ``None`` when it could not be read.
+        threshold_bytes: What it needs free.
+    """
+
+    title: str
+    free_bytes: int | None
+    threshold_bytes: int
+
+
 def _alert_followed_space_deferrals(
     deferred: dict[str, str],
     *,
@@ -418,8 +432,8 @@ def _alert_followed_space_deferrals(
     here — the alert only reports the figures.
 
     The operator is told by the push relay on *event_bus*: a
-    :class:`~personalscraper.indexer.events.DiskFullWarning` of the staging disk naming the
-    followed download is pushed as ``system.disk_full.followed`` to the accounts that hold
+    :class:`~personalscraper.indexer.events.DiskFullWarning` of the staging disk, ONE for the
+    followed downloads this look found waiting, is pushed as ``system.disk_full.followed`` to the accounts that hold
     ``system.view``. Its threshold is what ingest needs free (the torrent's size plus the
     minimum). The torrent's size and the free space are in the ``watcher_followed_deferred_space``
     log line.
@@ -446,6 +460,7 @@ def _alert_followed_space_deferrals(
     """
     if store is None or ingest_dir is None:
         return
+    found: list[_Waiting] = []
     for info_hash, reason in deferred.items():
         if reason != REASON_INSUFFICIENT_SPACE or info_hash in alerted:
             continue
@@ -483,17 +498,35 @@ def _alert_followed_space_deferrals(
             min_free_gib=min_free_gb,
             needed_gib=round(needed_gib, 1),
         )
+        found.append(_Waiting(_followed_title(store, row, name, config), free_bytes, int(needed_gib * _GIB)))
+    _say_waiting(found, event_bus, config.paths.staging_dir)
+
+
+def _say_waiting(found: list[_Waiting], event_bus: EventBus, disk: Path) -> None:
+    """Put on the bus the downloads found waiting: one warning for those read, one for those that could not be.
+
+    Args:
+        found: The downloads.
+        event_bus: The bus the push relay listens on.
+        disk: The staging disk as the health check names it: under another path the two would be remembered as two.
+    """
+    for read in (False, True):
+        together = [one for one in found if (one.free_bytes is not None) is read]
+        if not together:
+            continue
+        # The one whose floor is the highest gives the figures, so that they agree with each other.
+        figures = max(together, key=lambda one: one.threshold_bytes)
         try:
             event_bus.emit(
                 DiskFullWarning(
-                    disk_path=ingest_dir,
-                    free_bytes=free_bytes,
-                    threshold_bytes=int(needed_gib * _GIB),
-                    item=_followed_title(store, row, name, config),
+                    disk_path=disk,
+                    free_bytes=figures.free_bytes,
+                    threshold_bytes=figures.threshold_bytes,
+                    items=tuple(one.title for one in together),
                 )
             )
         except Exception:  # advisory: a subscriber's fault never breaks the watch
-            log.warning("watcher_followed_space_alert_failed", info_hash=info_hash[:12], exc_info=True)
+            log.warning("watcher_followed_space_alert_failed", waiting=len(together), exc_info=True)
 
 
 def _poll(

@@ -38,7 +38,6 @@ that later rewiring cannot form an import cycle.
 from __future__ import annotations
 
 import math
-import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
@@ -1377,27 +1376,6 @@ def _journal_outcome(
         journal.record(op=spec.journal_op, path=dest, actor="dispatch", detail=f"{closing}{spec.journal_detail(src)}")
 
 
-def _category_held(dispatcher: Dispatcher, dest: Path, category_id: str) -> str:
-    """The category a medium already in the library is filed in, told by the folder that holds it.
-
-    Args:
-        dispatcher: Dispatcher providing the config, which names each category's folder.
-        dest: The medium's library folder.
-        category_id: The category the medium takes today, kept when its folder is the one, or when no category's is.
-
-    Returns:
-        The id of the category whose folder holds *dest*.
-    """
-    held = unicodedata.normalize("NFC", dest.parent.name).casefold()
-    config = dispatcher.config
-    for one in (category_id, *sorted(config.all_category_ids)):
-        if unicodedata.normalize("NFC", config.category(one).folder_name).casefold() == held:
-            if one != category_id:
-                log.info("dispatch.category_held", item=dest.name, held=one, today=category_id)
-            return one
-    return category_id
-
-
 def _specials_unparted(
     dispatcher: Dispatcher, result: DispatchResult, src: Path, dest: Path, spec: DispatchSpec, leave: frozenset[Path]
 ) -> bool:
@@ -1548,7 +1526,9 @@ def _dispatch_item_holding(
     if existing:
         dest = Path(existing.path)
         # A medium held joins its folder, whatever category it would take today: it is recorded where it is.
-        category_id = _category_held(dispatcher, dest, category_id)
+        today, category_id = category_id, resolver.category_held(dispatcher.config, dest, category_id)
+        if category_id != today:
+            log.info("dispatch.category_held", item=dest.name, held=category_id, today=today)
         result.disk = existing.disk
         result.destination = dest
         if _refused_by_sandbox_guard(dispatcher, result, dest):

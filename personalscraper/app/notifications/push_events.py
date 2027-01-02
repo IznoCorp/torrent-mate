@@ -83,7 +83,12 @@ from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
-from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
+from personalscraper.app.notifications.push_memory import (
+    HEALTH_FINDING,
+    UNTIL_REARMED_S,
+    component_entry,
+    waiting_entry,
+)
 from personalscraper.app.notifications.titles import filed_title
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
@@ -119,6 +124,7 @@ __all__ = [
     "PushNotices",
     "PushRelay",
     "PushSwitches",
+    "health_facts",
     "job_failed_entry",
 ]
 
@@ -133,6 +139,8 @@ _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
 _JOB_FAILED: Final = "system.run_failed.job"
+#: What a job's entry holds when its failure was told to the accounts that hear of no outage, and to them alone.
+_TO_THE_UNAWARE: Final = "unaware"
 _JOB_CLIENT_DOWN: Final = "system.run_failed.client_down"
 _DISK_FULL: Final = "system.disk_full"
 _DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
@@ -155,10 +163,12 @@ _STOPPED: Final = "acquisition.arrived.stopped"
 _RING_FROM: Final = clock_time(8, 30)
 _RING_UNTIL: Final = clock_time(22, 0)
 _HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
-#: Where the replaced download's card lies.
-_IN_PROGRESS_LINK: Final = "/acquisition"
+#: Where the card of the release taken instead lies: « En cours », whatever tab the device remembers.
+_IN_PROGRESS_LINK: Final = "/acquisition?tab=now"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
 _BREAKER_VARIANT: Final = re.compile(r"^trailers_|-(?:download|precheck|bootstrap)$")
+#: The same, as what names every breaker a service may have.
+_BREAKERS_OF_A_SERVICE: Final = ("{}", "trailers_{}", "{}-download", "{}-precheck", "{}-bootstrap")
 _FOLLOWS_ENDED_MORE: Final = "acquisition.arrived.follows_ended_more"
 _TO_HANDLE: Final = "acquisition.to_handle"
 _TO_HANDLE_SEVERAL: Final = "acquisition.to_handle.several"
@@ -190,13 +200,30 @@ _BREACHED_VARIANTS: Final[Mapping[BreachCause, str]] = {
 _DISK_BREAKER: Final = "disk:"
 
 #: What words a parameter nothing names, in the recipient's language.
-_UNNAMED: Final = {"title": "push_relay.unnamed_torrent", "service": "push_relay.unnamed_disk"}
+_UNNAMED: Final = {
+    "title": "push_relay.unnamed_torrent",
+    "service": "push_relay.unnamed_disk",
+    "item": "push_relay.unnamed_download",
+}
+
+#: How many downloads that wait for room are named, the others counted.
+_NAMED_WAITING: Final = 3
 
 #: Where a tracker's push lands.
 _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+#: Where what Maintenance lists lands: what the filed media miss, and what Plex still shows.
+_MAINTENANCE_LINK: Final = "/maintenance"
+_LISTED_BY_MAINTENANCE: Final = ("system.service_down.media_owed", "system.service_down.plex_gone")
+#: The rights any one of which opens a page a type's own right does not.
+_PAGE_RIGHTS: Final[Mapping[str, tuple[Right, ...]]] = {
+    "media": (Right.LIBRARY_READ,),
+    "acquisition": (Right.ACQUISITION_REQUEST, Right.ACQUISITION_SEE_OTHERS),
+}
+#: Where a tap leads whose page its reader may not open: the application's own first page.
+_FIRST_PAGE: Final = "/"
 
 #: Where the follows lie, for an account that cannot open a run.
 _FOLLOWS_LINK: Final = "/acquisition?tab=follows"
@@ -448,6 +475,58 @@ def _sheet_of(media_ref: MediaRef, kind: str | None) -> str:
     return f"/media/{provider.value}/{provider_id}" + (f"?kind={kind}" if kind else "")
 
 
+def health_facts(code: str, params: Mapping[str, str | float]) -> list[str]:
+    """The facts a finding of the health check tells, each known alone.
+
+    Args:
+        code: The finding's push code.
+        params: Its parameters.
+
+    Returns:
+        One fact for each service or disk it names, never a count; the code alone when it names none.
+    """
+    for kind in ("service", "disk"):
+        if kind in params:
+            return [f"{kind}:{name}" for name in str(params[kind]).split(", ")]
+    return [code]
+
+
+def _service_of(breaker: str) -> str:
+    """Name the service a breaker speaks of: a provider's downloads and its sign-in have a breaker of their own.
+
+    Args:
+        breaker: The breaker's name.
+
+    Returns:
+        The service's id.
+    """
+    return _BREAKER_VARIANT.sub("", breaker)
+
+
+def _breakers_of(service: str) -> tuple[str, ...]:
+    """Name every breaker a service may have.
+
+    Args:
+        service: Its id.
+
+    Returns:
+        The names, its own first.
+    """
+    return tuple(form.format(service) for form in _BREAKERS_OF_A_SERVICE)
+
+
+def _breaker_entry(breaker: str) -> str:
+    """Name the memory's entry of an open breaker: when the outage it is in was pushed.
+
+    Args:
+        breaker: Its name.
+
+    Returns:
+        The entry's key.
+    """
+    return f"breaker:{breaker}"
+
+
 def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | None]]:
     """Say the follows a detection ended: each by its title, or the first few and how many others.
 
@@ -549,7 +628,8 @@ class PushRelay:
         self._bus: EventBus | None = None
         self._tokens: tuple[SubscriptionToken, ...] = ()
         #: The breakers pushed as down and not closed since.
-        self._down: set[str] = set()
+        #: The breakers open as this process heard them, each with the epoch its outage was pushed.
+        self._down: dict[str, float] = {}
         #: The publications pushed as failed.
         self._failed_publications: set[str] = set()
         #: The arrivals pushed, each a medium in a run.
@@ -842,12 +922,18 @@ class PushRelay:
         Once per failure streak: a job that fails at every cadence is pushed again only after a pass of it
         succeeded (:func:`job_failed_entry` forgotten), or when no device took the push.
 
+        AN OUTAGE ALREADY TOLD IS NOT TOLD AGAIN by each job it fails: only an account that switched
+        ``system.service_down`` off, and so heard nothing of it, is told of the job. The others are told once it fails
+        with no such outage to explain it.
+
         Args:
             job: The job's id, as the schedulers name it (``search``, ``health-check``).
             client_down: The torrent client that did not answer it (``qbittorrent``); empty for any other cause.
         """
         memory, key = self._memory, job_failed_entry(job)
-        if memory is not None and memory.recall(key):
+        explained = bool(client_down) and self._outage_told(client_down)
+        said = None if memory is None else memory.recall(key)
+        if said and (explained or said != _TO_THE_UNAWARE):
             return
 
         def settled(taken: bool) -> None:
@@ -857,11 +943,27 @@ class PushRelay:
                 taken: Whether a device took the push.
             """
             if taken and memory is not None:
-                memory.remember(key, True, UNTIL_REARMED_S)
+                memory.remember(key, _TO_THE_UNAWARE if explained else True, UNTIL_REARMED_S)
+
+        def told_of_outages(heard: bool) -> Collection[str]:
+            """The accounts that hear of outages, or those that do not.
+
+            Args:
+                heard: Which of the two.
+
+            Returns:
+                Their ids.
+            """
+            return [
+                account.id
+                for account in self._accounts.holding(Right.SYSTEM_VIEW)
+                if self._preferences.enabled(account.id, _SERVICE_DOWN) is heard
+            ]
 
         code = _JOB_CLIENT_DOWN if client_down else _JOB_FAILED
         params = {"job": job, **({"service": client_down} if client_down else {})}
-        self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled)
+        only = partial(told_of_outages, not explained) if explained or said else None
+        self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled, only=only)
 
     def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
         """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, by name, one notice an account.
@@ -913,7 +1015,7 @@ class PushRelay:
                 _ARRIVED,
                 _STOPPED if one.release is None else _REPLACED,
                 partial(dict, params),
-                _IN_PROGRESS_LINK,
+                _FOLLOWS_LINK if one.release is None else _IN_PROGRESS_LINK,
                 object_key=one.old_hash,
                 only=partial(self._asked_by, one.media_ref, one.kind),
                 keep=True,
@@ -947,51 +1049,141 @@ class PushRelay:
         )
 
     def on_disk_full(self, event: DiskFullWarning) -> None:
-        """Push ``system.disk_full``, or its variant when the warning names a followed download.
+        """Push ``system.disk_full``, or its variant when the warning names followed downloads.
 
         ``.unreadable`` when the free space could not be read: the disk is not known to be full, so its
         crossing is not remembered. ``.followed`` when it was read under the floor a followed download needs.
         The type, and so the reader's switch, stays ``system.disk_full``.
 
+        WHAT A PERSON ASKED FOR IS NAMED TO WHO READS EVERY REQUEST ALONE (§17): ``system.view`` shows the disks, and
+        its holder is told that a followed download waits, not which. ONE PUSH FOR ALL that were found waiting
+        together, and each download once for its wait, whichever process finds it.
+
         Args:
             event: The full disk.
         """
-        memory = self._memory
         disk = volume_name(event.disk_path)
-        unread = event.free_bytes is None
-        code = _DISK_FULL
-        if unread:
-            code = _DISK_UNREADABLE
-        elif event.item is not None:
-            code = _DISK_FULL_FOLLOWED
-        params: dict[str, str | float | None] = {"disk": disk}
-        if event.item is not None:
-            params["item"] = event.item
+        if not event.items:
+            self._relay(
+                _DISK_FULL,
+                _DISK_FULL,
+                lambda: {"disk": disk},
+                _SYSTEM_LINK,
+                object_key=disk,
+                settled=self._disk_settled(event),
+            )
+            return
+        readers = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
+        others = {account.id for account in self._accounts.holding(Right.SYSTEM_VIEW)} - readers
+        waiting = tuple(dict.fromkeys(event.items))
+        self._relay_waiting(event, disk, readers, waiting, named=True)
+        self._relay_waiting(event, disk, others, waiting, named=False)
+
+    def _relay_waiting(
+        self, event: DiskFullWarning, disk: str, accounts: Collection[str], waiting: Sequence[str], *, named: bool
+    ) -> None:
+        """Push to some accounts the downloads that wait for room, those already told left out.
+
+        Args:
+            event: The full disk.
+            disk: Its name.
+            accounts: Who is told.
+            waiting: The downloads' names.
+            named: Whether these accounts may read them.
+        """
+        memory, unread = self._memory, event.free_bytes is None
+        if memory is not None and not unread:
+            waiting = [name for name in waiting if not memory.recall(waiting_entry(event.disk_path, name, named=named))]
+        if not accounts or not waiting:
+            return
+        more = f" (+{len(waiting) - _NAMED_WAITING})" if len(waiting) > _NAMED_WAITING else ""
+        said = ", ".join(waiting[:_NAMED_WAITING]) + more if named else ""
 
         def settled(taken: bool) -> None:
-            """Remember the crossing once a device took its push.
+            """Remember the downloads told, and never the disk: it may be over its own floor, which one day it crosses.
 
             Args:
                 taken: Whether a device took the push.
             """
             if taken and memory is not None and not unread:
-                memory.remember_full_disk(event.disk_path)
+                for name in waiting:
+                    memory.remember(waiting_entry(event.disk_path, name, named=named), True, _ARRIVAL_KEPT_S)
 
         self._relay(
             _DISK_FULL,
-            code,
-            lambda: params,
+            _DISK_UNREADABLE if unread else _DISK_FULL_FOLLOWED,
+            lambda: {"disk": disk, "item": said or None},
             _SYSTEM_LINK,
-            # Each followed download keeps its own push on screen; the bare warning has one per disk.
-            object_key=disk if event.item is None else f"{disk}:{event.item}",
+            # Other downloads keep their own push on screen; the bare warning has one per disk.
+            object_key=f"{disk}:{said}",
             settled=settled,
+            only=lambda: accounts,
         )
+
+    def _disk_settled(self, event: DiskFullWarning) -> Callable[[bool], None]:
+        """Give what remembers a disk's push once a device took it.
+
+        Args:
+            event: The full disk; one whose free space could not be read is not remembered.
+
+        Returns:
+            It, told whether a device took the push.
+        """
+        memory = self._memory
+
+        def settled(taken: bool) -> None:
+            """Remember the crossing.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if not taken or memory is None or event.free_bytes is None:
+                return
+            memory.remember_full_disk(event.disk_path)
+
+        return settled
+
+    def _outage_told(self, service: str) -> bool:
+        """Say whether a service's outage was pushed and has not ended since.
+
+        Args:
+            service: Its id.
+
+        Returns:
+            Whether the watch or one of its breakers said it.
+        """
+        memory = self._memory
+        return self._told_at(service) is not None or (
+            memory is not None and memory.recall(component_entry(service)) is not None
+        )
+
+    def _told_at(self, service: str) -> float | None:
+        """When the outage a service's breakers are in was pushed.
+
+        Args:
+            service: Its id.
+
+        Returns:
+            The epoch second of the push; ``None`` when none of its breakers is remembered as open, or when it is old
+            enough to be said again: a breaker closes only once it is called, which may never come.
+        """
+        recent = self._clock() - _REPEAT_AFTER_S
+        kept: list[object] = [
+            at for breaker, at in self._down.items() if _service_of(breaker) == service and at > recent
+        ]
+        if self._memory is not None:
+            kept += [self._memory.recall(_breaker_entry(breaker)) for breaker in _breakers_of(service)]
+        # An entry of a former version holds ``True``: told, at a time nothing says.
+        told = [self._clock() if isinstance(at, bool) or not isinstance(at, (int, float)) else at for at in kept if at]
+        return min(told) if told else None
 
     def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
         """Push ``system.service_down``, once for an outage.
 
         A failed probe re-opens a breaker at every cooldown, and every other process that calls the service
-        trips its own breaker: neither pushes the one outage again.
+        trips its own breaker: neither pushes the one outage again. Nor does another breaker of the same service
+        (``tvdb-bootstrap`` beside ``tvdb``), whose push would say the same words: it is remembered as open beside
+        the first, so that the outage ends with the last of them.
 
         Args:
             event: The trip.
@@ -999,10 +1191,16 @@ class PushRelay:
         breaker = event.breaker
         if breaker in self._down:
             return
-        memory, key = self._memory, f"breaker:{breaker}"
-        if memory is not None and (memory.recall(key) is not None or memory.recall(component_entry(breaker))):
+        service, memory, key = _service_of(breaker), self._memory, _breaker_entry(breaker)
+        if self._outage_told(service):
+            told_at = self._told_at(service)
+            if memory is None:
+                self._down[breaker] = self._clock() if told_at is None else told_at
+            elif told_at is not None and memory.recall(key) is None:
+                # Held until the push it repeats may be said again, never longer.
+                memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
             return
-        self._down.add(breaker)
+        self._down[breaker] = self._clock()
 
         def settled(taken: bool) -> None:
             """Remember the push, or let the next trip ask again.
@@ -1011,9 +1209,9 @@ class PushRelay:
                 taken: Whether a device took the push.
             """
             if not taken:
-                self._down.discard(breaker)
+                self._down.pop(breaker, None)
             elif memory is not None:
-                memory.remember(key, True, _REPEAT_AFTER_S)
+                memory.remember(key, self._clock(), _REPEAT_AFTER_S)
 
         def params() -> dict[str, str | None]:
             """Name the service: a disk's breaker by its disk, never by its uuid.
@@ -1023,20 +1221,19 @@ class PushRelay:
             """
             if breaker.startswith(_DISK_BREAKER):
                 return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
-            # A provider's downloads and its sign-in have a breaker of their own: the service is the provider.
-            return {"service": _BREAKER_VARIANT.sub("", breaker)}
+            return {"service": service}
 
-        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=breaker, settled=settled)
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=service, settled=settled)
 
     def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
-        """Let the breaker's next outage be pushed.
+        """Let the service's next outage be pushed, once none of its breakers is open.
 
         Args:
             event: The recovery.
         """
-        self._down.discard(event.breaker)
+        self._down.pop(event.breaker, None)
         if self._memory is not None:
-            self._memory.forget(f"breaker:{event.breaker}")
+            self._memory.forget(_breaker_entry(event.breaker))
 
     def on_service_state_changed(self, event: ServiceStateChanged) -> None:
         """Push a service or a dependency that stopped answering, once for its outage.
@@ -1051,13 +1248,15 @@ class PushRelay:
         component, memory = event.component, self._memory
         key = component_entry(component)
         if event.state is ServiceState.REACHABLE:
+            self._down = {one: at for one, at in self._down.items() if _service_of(one) != component}
             if memory is not None:
                 memory.forget(key)
-                memory.forget(f"breaker:{component}")
+                for breaker in _breakers_of(component):
+                    memory.forget(_breaker_entry(breaker))
             return
         if event.state is not ServiceState.OFFLINE:
             return
-        if memory is not None and (memory.recall(key) or memory.recall(f"breaker:{component}")):
+        if memory is not None and (memory.recall(key) or self._told_at(component) is not None):
             return
 
         def settled(taken: bool) -> None:
@@ -1082,18 +1281,22 @@ class PushRelay:
                 settled=settled,
             )
 
-    def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
+    def push_health_finding(self, code: str, params: Mapping[str, str | float], standing: Collection[str] = ()) -> None:
         """Push what the health check found, under ``system.service_down``'s right and switch.
 
-        A finding already pushed is not pushed again: what is found is the code and the services named,
-        never a count.
+        A fact already pushed is not pushed again for as long as it stands, whatever else came and went meanwhile.
 
         Args:
             code: ``system.service_down`` or one of its variants (the contract's ``PushCode``).
             params: The code's parameters.
+            standing: The facts of the whole pass (:func:`health_facts`), those not pushed included: one that no
+                longer stands is pushed again when it comes back.
         """
-        memory, found = self._memory, [code, str(params.get("service", params.get("disk", "")))]
-        if memory is not None and memory.recall(HEALTH_FINDING) == found:
+        memory, found = self._memory, health_facts(code, params)
+        known = (memory.recall(HEALTH_FINDING) if memory is not None else None) or []
+        told = {one for one in known if one in {*standing, *found}} if isinstance(known, list) else set()
+        if memory is not None and told.issuperset(found):
+            memory.remember(HEALTH_FINDING, sorted(told), UNTIL_REARMED_S)
             return
 
         def settled(taken: bool) -> None:
@@ -1103,14 +1306,14 @@ class PushRelay:
                 taken: Whether a device took the push.
             """
             if taken and memory is not None:
-                memory.remember(HEALTH_FINDING, found, UNTIL_REARMED_S)
+                memory.remember(HEALTH_FINDING, sorted({*told, *found}), UNTIL_REARMED_S)
 
         service = params.get("service")
         self._relay(
             _SERVICE_DOWN,
             code,
             lambda: params,
-            _SYSTEM_LINK,
+            _MAINTENANCE_LINK if code in _LISTED_BY_MAINTENANCE else _SYSTEM_LINK,
             object_key=None if service is None else str(service),
             settled=settled,
         )
@@ -1169,7 +1372,7 @@ class PushRelay:
             code: The push code.
             params_of: The code's parameters, read only when somebody receives it. A ``None`` one is a
                 title or a disk nothing named: each recipient gets the neutral label in its language.
-            link: The page the tap opens.
+            link: The page the tap opens; an account whose rights do not open it is led to its first page.
             object_key: What the push is about, which the device's tag carries beside the code, so a repeat
                 about the same object replaces the push on screen and another object's does not; ``None``
                 for a code with one object only.
@@ -1195,6 +1398,7 @@ class PushRelay:
                 log.info("push_relay.no_recipient", code=code)
                 return
             params = params_of()
+            opens = self._openers_of(link)
             if keep or notification_type.startswith(_KEPT_PREFIX):
                 self._keep(code, params, recipients)
 
@@ -1212,7 +1416,7 @@ class PushRelay:
                         message = PushMessage(
                             code=code,
                             params=worded,
-                            link=link,
+                            link=link if opens is None or account_id in opens else _FIRST_PAGE,
                             # A repeat about the same object replaces the one on screen (the worker re-rings it).
                             tag=tag_of(code, object_key),
                             urgency=urgency_of(code),
@@ -1236,6 +1440,20 @@ class PushRelay:
             log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
             if settled is not None:
                 settled(False)
+
+    def _openers_of(self, link: str) -> Collection[str] | None:
+        """The accounts whose rights open a link's page.
+
+        Args:
+            link: The link.
+
+        Returns:
+            Their ids; ``None`` for a page the type's own right opens.
+        """
+        rights = _PAGE_RIGHTS.get(re.split(r"[/?]", link, maxsplit=2)[1])
+        if rights is None:
+            return None
+        return {account.id for right in rights for account in self._accounts.holding(right)}
 
     def _keep(
         self,

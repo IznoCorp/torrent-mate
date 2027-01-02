@@ -20,9 +20,9 @@ from personalscraper.i18n import Language
 from personalscraper.push.dispatch import DispatchReport
 
 _RIGHTS = {
-    "asker": {Right.ACQUISITION_FOLLOW},
+    "asker": {Right.LIBRARY_READ, Right.ACQUISITION_REQUEST, Right.ACQUISITION_FOLLOW},
     "neighbour": {Right.ACQUISITION_FOLLOW},
-    "keeper": {Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS, Right.SYSTEM_VIEW},
+    "keeper": {Right.LIBRARY_READ, Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS, Right.SYSTEM_VIEW},
     "stranger": {Right.TRACKERS_VIEW, Right.SYSTEM_VIEW},
 }
 _FOLLOWS = tuple(

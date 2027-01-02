@@ -38,14 +38,14 @@ class DiskFullWarning(Event):
             followed-download alert sends it so).
         threshold_bytes: The floor ``free_bytes`` is under (a configured
             ``thresholds.min_free_space_*_gb``, or ``2 × expected_growth_bytes``).
-        item: The followed download that waits for room on the disk, as the
-            operator knows it (``Show S03E04``); ``None`` for every other sender.
+        items: The followed downloads that wait for room on the disk, each as the
+            operator knows it (``Show S03E04``); empty for every other sender.
     """
 
     disk_path: Path
     free_bytes: int | None
     threshold_bytes: int
-    item: str | None = None
+    items: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

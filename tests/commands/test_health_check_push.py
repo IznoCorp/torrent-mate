@@ -15,6 +15,7 @@ import pytest
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.model import Account
+from personalscraper.app.jobs import health_check as health_job
 from personalscraper.app.notifications import wiring
 from personalscraper.app.notifications.push_memory import UNTIL_REARMED_S, component_entry, push_memory_of
 from personalscraper.app.store.store import build_app_store
@@ -482,3 +483,39 @@ def test_another_disk_gone_instead_is_told_without_a_healthy_pass_between(
         ("system.service_down.disk_unmounted", {"disk": "drive_b"}, "/system"),
         ("system.service_down.disk_unmounted", {"disk": "drive_a"}, "/system"),
     ]
+
+
+@pytest.mark.usefixtures("library_disks_mounted")
+def test_a_finding_that_lasts_is_not_told_again_after_another_came_and_went(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Media incomplete for days, an error in the log one night: one push each, and the first is never repeated."""
+    owed = [health_job._Anomaly("2 things owed", "system.service_down.media_owed", owed=2)]
+    monkeypatch.setattr(health_job, "check_media_owed", lambda _config: owed)
+    logs = _log_errors(tmp_path / "logs", 1)
+
+    for read in (tmp_path / "absent", logs, tmp_path / "absent", tmp_path / "absent"):
+        assert _run(test_config, read) == 1
+
+    assert [message.code for message in push.sent] == [
+        "system.service_down.media_owed",
+        "system.service_down.log_errors",
+    ]
+
+
+def test_a_disk_still_away_is_not_told_again_when_another_comes_back(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two disks gone, one of them back: the other was named already; gone again, the first is told again."""
+    config, roots = _mounted(test_config, tmp_path, monkeypatch)
+    both = {str(disk.path.parent) for disk in config.disks[:2]}
+    roots -= both
+    assert _run(config, tmp_path / "absent") == 1
+
+    roots.add(str(config.disks[1].path.parent))
+    assert _run(config, tmp_path / "absent") == 1
+    assert [message.params for message in push.sent] == [{"disk": "drive_a, drive_b"}]
+
+    roots -= both
+    assert _run(config, tmp_path / "absent") == 1
+    assert [message.params for message in push.sent] == [{"disk": "drive_a, drive_b"}] * 2
