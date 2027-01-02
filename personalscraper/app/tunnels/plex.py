@@ -90,7 +90,6 @@ from personalscraper.core.sqlite import connect_read_only, is_mounted
 from personalscraper.episode_names import covered_episodes
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.maintenance.plex_guard import (
     STATE_ALIGNED,
     STATE_NO_IDS,
@@ -104,6 +103,7 @@ from personalscraper.maintenance.plex_guard import (
     provider_guids,
 )
 from personalscraper.nfo_utils import glob_nfo_candidates
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient

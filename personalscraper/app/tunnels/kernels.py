@@ -124,7 +124,6 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.app.tunnels.decisions import DecisionRecords, OperatorChoice
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
-    from personalscraper.models import SortResult
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.decision_port import DecisionPort
@@ -134,6 +133,7 @@ if TYPE_CHECKING:
     from personalscraper.dispatch._types import DispatchResult
     from personalscraper.ingest.ingest import IngestContext
     from personalscraper.ingest.outcome import IngestOutcome
+    from personalscraper.models import SortResult
     from personalscraper.pipeline_steps import DispatchAuthorityKW
     from personalscraper.scraper.scraper import ScrapeResult
     from personalscraper.verify.verifier import VerifyResult
