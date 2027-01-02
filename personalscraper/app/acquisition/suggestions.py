@@ -52,6 +52,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
+from personalscraper.acquire.domain import SuggestionRow
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition._deck_order import in_turn
@@ -65,11 +66,14 @@ from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import FollowedSeries, FollowKind, SuggestionReason, SuggestionRow
+    from personalscraper.acquire.domain import FollowedSeries, FollowKind, SuggestionReason
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.completeness import HeldReader
+    from personalscraper.app.acquisition.new_seasons import NewSeason
     from personalscraper.app.library.one_title import OneTitle, TitleBook
     from personalscraper.core.event_bus import EventBus
     from personalscraper.indexer.library_view import IndexItem
@@ -105,10 +109,13 @@ _IMDB_ID = re.compile(r"tt\d+")
 #: A suggestion id: the title's kind, the provider that recommended it, and its id there.
 _SUGGESTION_ID = re.compile(r"(?P<kind>movie|show):(?P<provider>[^:]+):(?P<provider_id>.+)")
 #: A cursor: the key of the card it continues past, then the server's seal on that key.
-_CURSOR = re.compile(r"([wt]?[0-9]{1,18}|d[0-9]{1,18}-[0-9]{1,18}-[ms])\.([0-9a-f]{32})")
+_CURSOR = re.compile(r"([wtn]?[0-9]{1,18}|d[0-9]{1,18}-[0-9]{1,18}-[ms])\.([0-9a-f]{32})")
 
 #: What a library or a follow already says of a title of the reader's watchlist.
 type Standing = Literal["held", "followed", "requested"]
+
+#: A list read apart from the suggestions: the reader's own Plex watchlist, or the shows with a new season.
+type Apart = Literal["plex", "seasons"]
 
 #: A card to serve: its row, the key its cursor continues past, and what already stands of it.
 type _Served = tuple[SuggestionRow, str, Standing | None]
@@ -232,6 +239,8 @@ class SuggestedMedium:
             ``None`` when it has none.
         standing: For a title of the reader's watchlist, that the library holds it, a follow of the
             reader's own holds it, or its own request for the film is out; ``None`` when none.
+        season: The season a ``new_season`` card proposes; ``None`` for any other.
+        airs_on: When that season starts, or started.
     """
 
     provider: str
@@ -248,6 +257,8 @@ class SuggestedMedium:
     reason_titles: tuple[str, ...] = ()
     ids: MediaRef | None = None
     standing: Standing | None = None
+    season: int | None = None
+    airs_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -268,6 +279,7 @@ class SuggestionPage:
             rejected, not the page's cards (row 939); on the first page only, ``None`` on a later one, whose
             count would take again the rejections the reader made since.
         plex_total: How many titles of the reader's own Plex watchlist there are to read; on the first page only.
+        seasons_total: How many shows with a new season there are to read; on the first page only.
         refresh_cron: The schedule the deck is rebuilt on, told on the first page; ``None`` when nothing rebuilds
             it by itself here, or when this service is not told.
         refresh_told: Whether this page says how the deck is rebuilt.
@@ -280,6 +292,7 @@ class SuggestionPage:
     source: str | None = None
     totals: Mapping[FollowKind, int] | None = None
     plex_total: int | None = None
+    seasons_total: int | None = None
     refresh_cron: str | None = None
     refresh_told: bool = False
 
@@ -444,6 +457,7 @@ class Suggestions:
         refresh_cron: Callable[[], str | None] | None = None,
         held: Callable[[], Collection[object]] | None = None,
         watchlist: Callable[[Actor], Sequence[SuggestionRow]] | None = None,
+        new_seasons: Callable[[], Sequence[NewSeason]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -465,8 +479,10 @@ class Suggestions:
             held: The titles of the library that can bring suggestions; raises ``IndexUnavailable`` when it cannot
                 be read. ``None`` says nothing of it.
             watchlist: Reads the actor's own account's Plex watchlist, as last read; ``None`` offers none.
+            new_seasons: Reads the shows of the library with a season to propose; ``None`` offers none.
         """
         self._watchlist = watchlist
+        self._new_seasons = new_seasons
         self._held = held
         self._refresh_cron = refresh_cron
         self._titles = titles
@@ -487,7 +503,7 @@ class Suggestions:
         *,
         limit: int = DEFAULT_LIMIT,
         kind: FollowKind | None = None,
-        plex: bool = False,
+        apart: Apart | None = None,
     ) -> SuggestionPage:
         """Read one page of the deck: what the reader neither owns, follows nor rejected.
 
@@ -502,7 +518,8 @@ class Suggestions:
             after: The ``after`` of the previous page, ``None`` for the first.
             limit: The most cards the page carries.
             kind: Read films or shows alone; ``None`` reads both. The totals count both all the same.
-            plex: Read the reader's own Plex watchlist, in its order, in place of the deck; ``kind`` is not asked of it.
+            apart: Read one of the lists apart in place of the deck, ``kind`` not asked of it: ``plex``, the reader's
+                own Plex watchlist in its order; ``seasons``, the library's shows with a new season, the latest first.
 
         Returns:
             The page; its ``after`` is ``None`` when the deck has no more to read.
@@ -515,18 +532,27 @@ class Suggestions:
         totals: dict[FollowKind, int] | None = None
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             watched = [] if self._watchlist is None else list(self._watchlist(actor))
-            offered, standing = self._watched(actor, store, ownership, watched) if plex or after is None else ([], [])
+            offered, standing = (
+                self._watched(actor, store, ownership, watched) if apart == "plex" or after is None else ([], [])
+            )
+            returns = self._seasons(actor, store) if apart == "seasons" or after is None else []
             # THE DECK IS READ WHOLE on every page, the reader's rejections asked once for all of it: its two
             # kinds are laid in turn over all of it, and a first page's totals count exactly what paging to the end
             # serves (row 939).
-            left = [] if plex and after is not None else self._left(actor, store, ownership, _whole(store), watched)
+            left = (
+                []
+                if apart is not None and after is not None
+                else self._left(actor, store, ownership, _whole(store), watched)
+            )
             if after is None:
                 totals = {"movie": 0, "show": 0}
                 for row in left:
                     totals[row.kind] += 1
             served: list[_Served]
-            if plex:
+            if apart == "plex":
                 served = _past(offered + standing, cursor)
+            elif apart == "seasons":
+                served = _past([(row, f"n{row.id}", None) for row, _ in returns], cursor)
             else:
                 if kind is not None:
                     left = [row for row in left if row.kind == kind]
@@ -535,24 +561,81 @@ class Suggestions:
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served])
             source = store.suggestions.source()
-            bare = not plex and cursor is None and source is None and self._nothing_to_resemble(store)
+            bare = apart is None and cursor is None and source is None and self._nothing_to_resemble(store)
         book = self._titles.book() if self._titles is not None and any(one[2] for one in served) else None
+        seasons = {_key_of(row): season for row, season in returns}
         items = tuple(
-            _medium_of(row, key, card, titles.get((row.reason, row.seed_key, row.kind)), stands, book)
+            _medium_of(
+                row,
+                key,
+                card,
+                titles.get((row.reason, row.seed_key, row.kind)),
+                stands,
+                book,
+                seasons.get(_key_of(row)),
+            )
             for row, card, stands in served
         )
         # A page short of its limit read the deck to its end: nothing follows it.
         return SuggestionPage(
             items=items,
             after=items[-1].cursor if len(items) == limit else None,
-            no_source=() if plex or after is not None or self._sources_missing is None else self._sources_missing(),
+            no_source=()
+            if apart is not None or after is not None or self._sources_missing is None
+            else self._sources_missing(),
             nothing_to_resemble=bare,
             source=source,
             totals=totals,
             plex_total=None if after is not None else len(offered) + len(standing),
+            seasons_total=None if after is not None else len(returns),
             refresh_cron=None if after is not None or self._refresh_cron is None else self._refresh_cron(),
             refresh_told=after is None and self._refresh_cron is not None,
         )
+
+    def _seasons(self, actor: Actor, store: AcquireStore) -> list[tuple[SuggestionRow, NewSeason]]:
+        """The shows with a new season the reader neither follows nor rejected, the latest first.
+
+        WHAT THE LIBRARY HOLDS IS EVERYBODY'S: the list says nothing of another account's follow. Rejected, a show never
+        comes back in it, whatever season follows.
+
+        Args:
+            actor: The reader.
+            store: The acquire store, open.
+
+        Returns:
+            Each as a card, with its season.
+        """
+        found = [] if self._new_seasons is None else list(self._new_seasons())
+        rows = [
+            (
+                SuggestionRow(
+                    provider=one.provider,
+                    provider_id=one.provider_id,
+                    kind="show",
+                    title=one.title,
+                    year=one.year,
+                    rating=None,
+                    poster=one.poster,
+                    reason="new_season",
+                    seed_key=f"{one.provider}:{one.provider_id}",
+                    refreshed_at=0,
+                    id=place,
+                    external_ids=dict(one.known_as),
+                ),
+                one,
+            )
+            for place, one in enumerate(found, 1)
+        ]
+        rejected = (
+            set(self._rejections.rejected(actor, [key for row, _ in rows for key in _every_key(row)]))
+            if rows
+            else set()
+        )
+        return [
+            (row, one)
+            for row, one in rows
+            if rejected.isdisjoint(_every_key(row)) and not self._follows(actor, store, row)
+        ]
 
     def _watched(
         self,
@@ -766,6 +849,9 @@ class Suggestions:
         if card is None and self._watchlist is not None:
             card = next((row for row in self._watchlist(actor) if _key_of(row) == title), None)
         if card is None:
+            with closing(self._open_store()) as store:
+                card = next((row for row, _ in self._seasons(actor, store) if _key_of(row) == title), None)
+        if card is None:
             raise AppNotFound("No card of the deck bears this id.", code=RefusalCode.SUGGESTION_NOT_FOUND)
         if self._rejections.reject(actor, title, _every_key(card)[1:]):
             self._bus.emit(SuggestionsChanged(account_ids=(actor.account_id,)))
@@ -925,7 +1011,7 @@ def _split_seed(seed_key: str) -> tuple[str, str]:
 
 
 def _past(cards: Sequence[_Served], cursor: str | None) -> list[_Served]:
-    """Return the watchlist's cards past a place: those to take (``w``) before those that stand (``t``).
+    """Return the cards of a list apart past a place: the watchlist's to take (``w``) before those that stand (``t``).
 
     Args:
         cards: The cards, in the order they are read.
@@ -936,7 +1022,7 @@ def _past(cards: Sequence[_Served], cursor: str | None) -> list[_Served]:
     """
     if cursor is None or cursor.startswith("d"):
         return list(cards)
-    group, place = cursor[0], int(cursor.lstrip("wt"))
+    group, place = cursor[0], int(cursor.lstrip("wtn"))
     return [one for one in cards if (one[1][0] == "t", one[0].id or 0) > (group == "t", place)]
 
 
@@ -947,6 +1033,7 @@ def _medium_of(
     seed_title: str | None,
     standing: Standing | None,
     book: TitleBook | None,
+    season: NewSeason | None = None,
 ) -> SuggestedMedium:
     """Map a deck row to a card.
 
@@ -957,6 +1044,7 @@ def _medium_of(
         seed_title: The title of the row's seed, ``None`` when nothing holds it.
         standing: What already stands of the title.
         book: The library's titles, for a title that stands: one title per medium (row 811).
+        season: The season a show with a new one is proposed for.
 
     Returns:
         The card; its cursor continues the deck past the row.
@@ -966,6 +1054,8 @@ def _medium_of(
     if standing is not None and book is not None and ref is not None:
         title = book.of(ref, "movie" if row.kind == "movie" else "show", title)
     return SuggestedMedium(
+        season=None if season is None else season.season,
+        airs_on=None if season is None else season.airs_on,
         standing=standing,
         provider=row.provider,
         provider_id=row.provider_id,

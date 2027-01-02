@@ -33,9 +33,10 @@ copied here.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import date
-from typing import Literal
+from datetime import date, timedelta
+from typing import Final, Literal
 
+from personalscraper.acquire.catalogue import SILENCE_DAYS
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, has_aired, series_has_ended
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
 
@@ -129,6 +130,39 @@ def aired_when_over(
     if season_ahead(undated_seasons, (season for season, _, _ in episodes)):
         return None
     return frozenset((season, episode) for season, episode, _ in episodes)
+
+
+#: How long after its last episode a show with nothing announced is between two seasons (the operator, 2027-01-02).
+REST_AFTER: Final = timedelta(days=SILENCE_DAYS)
+
+
+def aired_when_resting(
+    series_status: str | None,
+    listed: Iterable[tuple[int, int, date | None]],
+    undated_seasons: Iterable[int],
+    today: date,
+) -> frozenset[tuple[int, int]] | None:
+    """The episodes of a show BETWEEN TWO SEASONS: a month of silence, and nothing announced.
+
+    Args:
+        series_status: The provider's raw production status; one it does not name proves nothing.
+        listed: Every episode of its aired catalogue, ``(season, episode, air date)``.
+        undated_seasons: The seasons it lists with an episode of no date, or with none.
+        today: The reference date.
+
+    Returns:
+        Its aired episodes; ``None`` for a show that is not at rest, or is over (:func:`aired_when_over`).
+    """
+    if not (series_status or "").strip() or series_has_ended(series_status):
+        return None
+    dated = {(season, episode): day for season, episode, day in listed if day is not None}
+    if not dated or max(dated.values()) > today - REST_AFTER:
+        return None
+    # AN EPISODE WITH NO DATE IN THE SEASON UNDER WAY IS ANNOUNCED TOO, where an ended show's is one forgotten: the
+    # season is on a break (:func:`~personalscraper.acquire.domain.seasons_on_a_break`), its end is still to come.
+    if max(undated_seasons, default=0) >= max(season for season, _ in dated):
+        return None
+    return frozenset(dated)
 
 
 #: Card-level reading of a single-unit state (a followed film). Every value is

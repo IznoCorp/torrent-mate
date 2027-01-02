@@ -18175,14 +18175,27 @@
       },
       "SuggestionReasonModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionReason``: a code the interface words, and the values its words name.\n\nAttributes:\n    code: Why the title is suggested.\n    titles: The titles the reason names; empty when nothing holds the seed any more.\n    count: How many titles recommend it, ``None``: the deck counts none (a title is stored\n        for the first seed that recommended it).",
+        "description": "The contract's ``SuggestionReason``: a code the interface words, and the values its words name.\n\nAttributes:\n    code: Why the title is suggested.\n    titles: The titles the reason names; empty when nothing holds the seed any more.\n    count: How many titles recommend it, ``None``: the deck counts none (a title is stored\n        for the first seed that recommended it).\n    season: The season a ``new_season`` title is proposed for; ``None`` for any other reason.\n    airs_on: The day that season starts, or started.",
         "properties": {
+          "airsOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Airson"
+          },
           "code": {
             "enum": [
               "similar_to_owned",
               "similar_to_followed",
               "on_plex_watchlist",
-              "popular_now"
+              "popular_now",
+              "new_season"
             ],
             "title": "Code",
             "type": "string"
@@ -18198,6 +18211,17 @@
             ],
             "title": "Count"
           },
+          "season": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season"
+          },
           "titles": {
             "items": {
               "type": "string"
@@ -18209,14 +18233,16 @@
         "required": [
           "code",
           "titles",
-          "count"
+          "count",
+          "season",
+          "airsOn"
         ],
         "title": "SuggestionReasonModel",
         "type": "object"
       },
       "SuggestionTotalsModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionTotals``: what there is to discover, by kind (row 939).\n\nAttributes:\n    movies: The films the reader neither owns, follows nor rejected, over the whole deck.\n    shows: The shows, likewise.\n    plex: The titles of the reader's own Plex watchlist, the list read apart; 0 when they have none.",
+        "description": "The contract's ``SuggestionTotals``: what there is to discover, by kind (row 939).\n\nAttributes:\n    movies: The films the reader neither owns, follows nor rejected, over the whole deck.\n    shows: The shows, likewise.\n    plex: The titles of the reader's own Plex watchlist, the list read apart; 0 when they have none.\n    seasons: The shows of the library with a new season to propose, the other list read apart.",
         "properties": {
           "movies": {
             "title": "Movies",
@@ -18224,6 +18250,10 @@
           },
           "plex": {
             "title": "Plex",
+            "type": "integer"
+          },
+          "seasons": {
+            "title": "Seasons",
             "type": "integer"
           },
           "shows": {
@@ -18234,7 +18264,8 @@
         "required": [
           "movies",
           "shows",
-          "plex"
+          "plex",
+          "seasons"
         ],
         "title": "SuggestionTotalsModel",
         "type": "object"
@@ -25982,7 +26013,7 @@
     },
     "/acquisition/suggestions": {
       "get": {
-        "description": "The titles worth following, minus what the reader owns, follows or rejected.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    cursor: The ``nextCursor`` of the page before; absent, the first page.\n    kind: ``\"movie\"`` or ``\"show\"`` to read that kind alone.\n    of: ``\"plex\"`` to read the actor's own Plex watchlist instead.\n\nReturns:\n    One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.",
+        "description": "The titles worth following, minus what the reader owns, follows or rejected.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    cursor: The ``nextCursor`` of the page before; absent, the first page.\n    kind: ``\"movie\"`` or ``\"show\"`` to read that kind alone.\n    of: ``\"plex\"`` to read the actor's own Plex watchlist instead, ``\"seasons\"`` the shows with a new season.\n\nReturns:\n    One page of the deck and the cursor of the next; no card and no cursor when the deck has no more.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.",
         "operationId": "readSuggestions",
         "parameters": [
           {
@@ -26026,21 +26057,24 @@
             }
           },
           {
-            "description": "read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it",
+            "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02)",
             "in": "query",
             "name": "of",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "const": "plex",
+                  "enum": [
+                    "plex",
+                    "seasons"
+                  ],
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "read the reader's own Plex watchlist in place of the suggestions, in its order: titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `kind` is not asked of it",
+              "description": "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02)",
               "title": "Of"
             }
           }

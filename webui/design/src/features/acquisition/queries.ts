@@ -26,7 +26,7 @@ import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 import { withStops } from "./follow-stop";
-import { discoverKindInForce } from "./discover-kind";
+import { discoverKindInForce, isListApart } from "./discover-kind";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { ACQUISITION_STATUS_KEY, FOLLOWS_KEY, INCOMPLETE_KEY, PIPELINE_KEY, SCHEDULERS_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
@@ -89,7 +89,7 @@ function suggestionPage(cursor: string | null): Promise<Schemas["SuggestionPage"
   // THE SERVER FILTERS: the deck is paged, so a kind is asked for, never picked out of a page.
   // Before the store is installed, what the device remembers speaks.
   const kind = discoverKindInForce(store?.read().state ?? {});
-  if (kind === "plex") parameters.set("of", kind);
+  if (isListApart(kind)) parameters.set("of", kind);
   else if (kind !== "all") parameters.set("kind", kind);
   return read<Schemas["SuggestionPage"]>("/api/v1/acquisition/suggestions", parameters);
 }

@@ -427,6 +427,30 @@ def test_a_follow_with_no_file_yet_is_carried_with_what_it_waits_for(world: Worl
     assert world.verify() == []
 
 
+def test_a_season_split_into_its_episodes_is_carried_with_them(world: World) -> None:
+    """The season row holds what was tried and whether a pack may be asked again; its episodes alone do not."""
+    world.follow(2, "Kitchen", SHOW, added_at=AFTER)
+    world.sql(
+        world.preprod,
+        "acquire",
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, season, episode, status, criteria_json, enqueued_at)"
+        " VALUES (2, ?, 'season', 1, NULL, 'fallback_episodes', '{\"by_episodes\": true}', ?),"
+        " (2, ?, 'episode', 1, 1, 'pending', NULL, ?)",
+        SHOW,
+        AFTER,
+        SHOW,
+        AFTER,
+    )
+    world.index()
+
+    assert world.run().problems == []
+
+    assert world.sql(world.prod, "acquire", "SELECT kind, status, criteria_json FROM wanted ORDER BY kind") == [
+        ("episode", "pending", None),
+        ("season", "fallback_episodes", '{"by_episodes": true}'),
+    ]
+
+
 def test_a_ratio_torrent_of_the_preprod_is_not_carried(world: World) -> None:
     """RWK's torrents stay the preprod's, tags, files and debt; the others leave, and the check finds nothing wrong."""
     _populate(world)

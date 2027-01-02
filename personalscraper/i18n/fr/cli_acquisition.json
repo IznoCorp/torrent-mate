@@ -340,7 +340,7 @@
       "col_action": "Action",
       "summary": "{{enqueued}} mis en file, {{skipped_owned}} ignoré(s) (possédé(s)), {{skipped_dup}} ignoré(s) (doublons), {{skipped_covered}} ignoré(s) (saison en cours), {{resurrected}} ressuscité(s), {{closed_owned}} clos (possédé(s))",
       "cell_film_acquired": "acquis — retiré des suivis",
-      "cell_show_ended": "terminée et complète — retirée des suivis",
+      "cell_show_ended": "complète, rien d'annoncé — retirée des suivis",
       "cell_would_leave": "quitterait les suivis (à blanc)",
       "would_leave": "Quitteraient les suivis, complets dans la médiathèque et dans Plex ({{total}}) : {{names}}",
       "none_would_leave": "Aucun suivi ne se terminerait.",

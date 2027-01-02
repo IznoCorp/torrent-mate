@@ -34,10 +34,10 @@ describe("the move of what is read", () => {
   });
 
   it("is the one of the lines when a poster of two controls goes to the line above, beside the others", () => {
-    const line = new Map([["a poster", 200], ["a mark", 210], ["b", 334], ["c", 334], ["d", 334], ["e", 334]]);
+    const line = new Map([["a poster", 200], ["a mark", 200], ["b", 200], ["c", 200], ["d", 200], ["e", 200]]);
     const sides = new Map([...line.keys()].map((name, at) =>
-      [name, name.startsWith("a") ? [0, 100] as const : [at * 110, at * 110 + 100] as const]));
-    const closed = new Map([["a poster", -57], ["a mark", -47], ["b", 319], ["c", 319], ["d", 319], ["e", 319]]);
+      [name, name.startsWith("a") ? [0, 100, 50] as const : [at * 110, at * 110 + 100, 50] as const]));
+    const closed = new Map([["a poster", -57], ["a mark", -57], ["b", 185], ["c", 185], ["d", 185], ["e", 185]]);
     expect(movedBy(line, closed, sides)).toBe(-15);
   });
 
@@ -121,6 +121,12 @@ describe("what a view owes to the reader", () => {
     expect(owed(read, at(40 - 134), 860)).toBe(-134);
   });
 
+  it("is what the column read moved, when a finger scrolled as it grew beside another", () => {
+    const sides = new Map([["a", [0, 640, 50] as const], ["b", [700, 1000, 300] as const], ["c", [0, 640, 50] as const]]);
+    const grown = new Map([["a", 230 + 500], ["b", 334 + 30], ["c", 498 + 500]]);
+    expect(owed({ ...read, sides }, grown, 870)).toBe(500);
+  });
+
   it("is nothing when the scroll explains it all, or when somebody held the rows already", () => {
     expect(owed(read, at(-40), 940)).toBe(0);
     expect(owed(read, at(0), 766)).toBe(0);
@@ -128,28 +134,41 @@ describe("what a view owes to the reader", () => {
 });
 
 describe("two columns, of which one alone grows", () => {
-  const before = new Map([["narrow 0", 190], ["wide 0", 200], ["wide 1", 260], ["narrow 1", 300], ["wide 2", 320], ["whole", 500]]);
+  const before = new Map([["narrow 0", 190], ["wide 0", 200], ["wide 1", 260], ["narrow 1", 300], ["narrow 2", 310], ["wide 2", 320], ["whole", 500]]);
   const sides = new Map([...before.keys()].map((name) =>
-    [name, name === "whole" ? [0, 1000] as const : name.startsWith("wide") ? [0, 640] as const : [680, 1000] as const]));
+    [name, name === "whole" ? [0, 1000, 50] as const : name.startsWith("wide") ? [0, 640, 50] as const : [680, 1000, 50] as const]));
   const after = (moving: RegExp): Map<string, number> =>
     new Map([...before].map(([name, top]) => [name, moving.test(name) ? top + 74 : top]));
 
-  it("follows the one that holds more of what is read, whatever stands first", () => {
+  it("follows the wider one, whatever stands first", () => {
     expect(movedBy(before, after(/wide|whole/), sides)).toBe(74);
   });
 
-  it("follows the wider one when each bears as many controls", () => {
-    const two = new Map([["narrow 0", 148], ["narrow 1", 223], ["wide 0", 239], ["wide 1", 579]]);
+  it("follows the wider one even when it bears fewer controls", () => {
+    const two = new Map([["narrow 0", 148], ["narrow 1", 223], ["narrow 2", 300], ["wide 0", 239]]);
     const grown = new Map([...two].map(([name, top]) => [name, name.startsWith("wide") ? top + 74 : top]));
     expect(movedBy(two, grown, sides)).toBe(74);
   });
 
-  it("stays where it is when the one that holds less grows", () => {
+  it("stays where it is when the narrower one grows", () => {
     expect(movedBy(before, after(/narrow/), sides)).toBe(0);
   });
 
   it("is not one column whose row left in the middle: those above keep their place, however few", () => {
-    const one = new Map([...before.keys()].map((name) => [name, [0, 1000] as const]));
+    const one = new Map([...before.keys()].map((name) => [name, [0, 1000, 50] as const]));
     expect(movedBy(before, after(/wide|whole|narrow 1/), one)).toBe(0);
+  });
+
+  it("follows the wider one when what is on screen of it starts under the end of the other", () => {
+    const seen = new Map([["narrow 0", 120], ["wide 0", 300]]);
+    expect(movedBy(seen, new Map([["narrow 0", 120], ["wide 0", 800]]), sides)).toBe(500);
+  });
+
+  it("is not one column whose rows, under a narrow control that stayed, bear a button at their right", () => {
+    const rows = new Map([["narrow", 100], ["link 1", 200], ["button 1", 210], ["link 2", 300], ["button 2", 310]]);
+    const across = new Map([...rows.keys()].map((name) =>
+      [name, name.startsWith("link") ? [0, 400, 80] as const : name === "narrow" ? [0, 200, 40] as const : [700, 1000, 40] as const]));
+    const pushed = new Map([...rows].map(([name, top]) => [name, name === "narrow" ? top : top + 60]));
+    expect(movedBy(rows, pushed, across)).toBe(0);
   });
 });

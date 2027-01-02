@@ -39,7 +39,7 @@ vi.mock("../../lib/store-access", async (importOriginal) => ({
 describe("the discover header's panel", () => {
   it("says where the titles come from and how one leaves, not the tapped sentence alone", async () => {
     await i18next.changeLanguage("fr");
-    const page = { suggestions: [card("movie")], nextCursor: null, source: "tmdb", totals: { movies: 1, shows: 0, plex: 0 } };
+    const page = { suggestions: [card("movie")], nextCursor: null, source: "tmdb", totals: { movies: 1, shows: 0, plex: 0, seasons: 0 } };
 
     const drawn = producerFor("discover-header")!("", { held: () => page as never });
 
@@ -80,21 +80,21 @@ describe("how often the deck is rebuilt", () => {
 describe("the discover header", () => {
   it("counts the deck's totals, not the page loaded", async () => {
     await i18next.changeLanguage("fr");
-    const page = { suggestions: [card("movie"), card("movie")], nextCursor: "c", source: "tmdb", totals: { movies: 272, shows: 241, plex: 0 } };
+    const page = { suggestions: [card("movie"), card("movie")], nextCursor: "c", source: "tmdb", totals: { movies: 272, shows: 241, plex: 0, seasons: 0 } };
 
     expect(headerSentence(page, new Set())).toBe(said(241, 272));
   });
 
   it("takes off what this reading rejected, each from its own kind", async () => {
     await i18next.changeLanguage("fr");
-    const page = { suggestions: [card("movie"), card("show"), card("movie")], nextCursor: "c", source: "tmdb", totals: { movies: 10, shows: 5, plex: 0 } };
+    const page = { suggestions: [card("movie"), card("show"), card("movie")], nextCursor: "c", source: "tmdb", totals: { movies: 10, shows: 5, plex: 0, seasons: 0 } };
 
     expect(headerSentence(page, new Set([0, 1]))).toBe(said(4, 9));
   });
 
   it("never says a negative figure when a reading rejected more than the totals count", async () => {
     await i18next.changeLanguage("fr");
-    const page = { suggestions: [card("movie"), card("show")], nextCursor: null, source: "tmdb", totals: { movies: 0, shows: 0, plex: 0 } };
+    const page = { suggestions: [card("movie"), card("show")], nextCursor: null, source: "tmdb", totals: { movies: 0, shows: 0, plex: 0, seasons: 0 } };
 
     expect(headerSentence(page, new Set([0, 1]))).toBe(said(0, 0));
   });

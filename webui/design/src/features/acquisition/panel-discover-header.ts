@@ -10,14 +10,14 @@ import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
-import { discoverKindInForce, type DiscoverKind } from "./discover-kind";
+import { discoverKindInForce, discoverKindWord, isListApart, type DiscoverKind, type ListApart } from "./discover-kind";
 import { rebuiltWords, suggestionsQuery } from "./queries";
 
 // THE KIND A FILM IS SERVED AS; every other kind is a series.
 const FILM: Schemas["Suggestion"]["kind"] = "movie";
 
-// WHY A TITLE OF THE READER'S PLEX LIST IS SHOWN: what tells that list from the suggestions.
-const PLEX_LIST: Schemas["SuggestionReason"]["code"] = "on_plex_watchlist";
+// WHY A TITLE OF A LIST APART IS SHOWN: what tells that list from the suggestions.
+const LIST_OF: Partial<Record<Schemas["SuggestionReason"]["code"], ListApart>> = { on_plex_watchlist: "plex", new_season: "seasons" };
 
 /**
  * What there is to discover, by choice of the filter: the deck's totals less what this reading rejected.
@@ -30,16 +30,18 @@ export function discoverCounts(
   read: Schemas["SuggestionPage"] | undefined, rejected: ReadonlySet<number>,
 ): Record<DiscoverKind, number> | undefined {
   if (!read?.totals) return undefined;
-  // THE PLEX LIST IS READ ALONE, and counts whole: the cards of one reading are all of it, or none.
-  const isPlexRead = read.suggestions.some((one) => one.why?.code === PLEX_LIST);
-  const plex = Math.max(0, read.totals.plex - (isPlexRead ? rejected.size : 0));
-  if (isPlexRead) return { all: read.totals.movies + read.totals.shows, movie: read.totals.movies, show: read.totals.shows, plex };
+  // A LIST APART IS READ ALONE, and counts whole: the cards of one reading are all of it, or none.
+  const code = read.suggestions.find((one) => one.why)?.why.code;
+  const apart = code === undefined ? undefined : LIST_OF[code];
+  const left = (list: ListApart) => Math.max(0, read.totals![list] - (apart === list ? rejected.size : 0));
+  const lists = { plex: left("plex"), seasons: left("seasons") };
+  if (apart) return { all: read.totals.movies + read.totals.shows, movie: read.totals.movies, show: read.totals.shows, ...lists };
   // A CARD THAT ALREADY STANDS (held, followed) IS IN NO TOTAL: rejected, it takes nothing off them.
   const gone = read.suggestions.filter((one, position) => rejected.has(position) && !one.standing);
   const filmsGone = gone.filter((suggestion) => suggestion.kind === FILM).length;
   const movie = Math.max(0, read.totals.movies - filmsGone);
   const show = Math.max(0, read.totals.shows - (gone.length - filmsGone));
-  return { all: movie + show, movie, show, plex };
+  return { all: movie + show, movie, show, ...lists };
 }
 
 /**
@@ -58,7 +60,7 @@ export function headerSentence(
   const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
   const counts = discoverCounts(read, rejected);
   if (counts === undefined) return say("headerTitle");
-  if (kind === "plex") return say("headerPlexList", { count: counts.plex });
+  if (isListApart(kind)) return say(kind === "plex" ? "headerPlexList" : "headerNewSeasons", { count: counts[kind] });
   const films = say("headerFilms", { count: counts.movie });
   const series = say("headerSeries", { count: counts.show });
   if (kind !== "all") return say("headerOnly", { figure: kind === "movie" ? films : series });
@@ -82,10 +84,14 @@ function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
     ? i18next.t("discover.about.from")
     : i18next.t("discover.about.fromSource", { provider: i18next.t(`settings.labels.${source}`, { defaultValue: source }) });
   const rebuilt = rebuiltWords(read);
-  if (discoverKindInForce(state) === "plex") {
+  const kind = discoverKindInForce(state);
+  if (isListApart(kind)) {
     return {
-      title: i18next.t("screens.acquisition.pillPlexList"),
-      blocs: [{ type: "note", text: sentence }, { type: "note", text: i18next.t("discover.about.watchlist") }],
+      title: i18next.t(discoverKindWord(kind)),
+      blocs: [
+        { type: "note", text: sentence },
+        { type: "note", text: i18next.t(kind === "plex" ? "discover.about.watchlist" : "discover.about.seasons") },
+      ],
     };
   }
   return {

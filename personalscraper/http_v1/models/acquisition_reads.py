@@ -11,6 +11,7 @@ say more than the services hold, and the mapping is deliberate:
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
@@ -376,11 +377,15 @@ class SuggestionReasonModel(ContractModel):
         titles: The titles the reason names; empty when nothing holds the seed any more.
         count: How many titles recommend it, ``None``: the deck counts none (a title is stored
             for the first seed that recommended it).
+        season: The season a ``new_season`` title is proposed for; ``None`` for any other reason.
+        airs_on: The day that season starts, or started.
     """
 
-    code: Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now"]
+    code: Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now", "new_season"]
     titles: list[str]
     count: int | None
+    season: int | None
+    airs_on: date | None
 
 
 class SuggestionModel(ContractModel):
@@ -427,7 +432,13 @@ class SuggestionModel(ContractModel):
             year=card.year,
             kind=card.kind,
             rating=card.rating,
-            why=SuggestionReasonModel(code=card.reason, titles=list(card.reason_titles), count=None),
+            why=SuggestionReasonModel(
+                code=card.reason,
+                titles=list(card.reason_titles),
+                count=None,
+                season=card.season,
+                airs_on=card.airs_on,
+            ),
             ids=ids_of(card.ids),
             poster=card.poster,
             poster_high_definition=None,
@@ -497,11 +508,13 @@ class SuggestionTotalsModel(ContractModel):
         movies: The films the reader neither owns, follows nor rejected, over the whole deck.
         shows: The shows, likewise.
         plex: The titles of the reader's own Plex watchlist, the list read apart; 0 when they have none.
+        seasons: The shows of the library with a new season to propose, the other list read apart.
     """
 
     movies: int
     shows: int
     plex: int
+    seasons: int
 
 
 class SuggestionsRefreshModel(ContractModel):
@@ -581,7 +594,10 @@ class SuggestionPageModel(ContractModel):
                 None
                 if page.totals is None
                 else SuggestionTotalsModel(
-                    movies=page.totals.get("movie", 0), shows=page.totals.get("show", 0), plex=page.plex_total or 0
+                    movies=page.totals.get("movie", 0),
+                    shows=page.totals.get("show", 0),
+                    plex=page.plex_total or 0,
+                    seasons=page.seasons_total or 0,
                 )
             ),
             refresh=SuggestionsRefreshModel(cron=page.refresh_cron) if page.refresh_told else None,
