@@ -996,6 +996,7 @@
       },
       "seenBy": "Watched by",
       "seenByNone": "Nobody has watched it yet.",
+      "noDevice": "No player is at this address.",
       "nowOn": "{{code}}, right now",
       "nowFilm": "Right now",
       "lastOn": "{{code}}, on {{date}}",

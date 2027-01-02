@@ -122,14 +122,16 @@ function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor |
 registerProducer("obligation-selector", {
   followsEvents: false, because: CHOICES_STAND,
   produce: obligationPanel,
-  needs: () => [{ queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]) }],
+  needs: () => [
+    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]), right: "trackers.view" },
+  ],
 });
 
 registerProducer("trackers-selector", {
   followsEvents: false, because: CHOICES_STAND,
   produce: selectorPanel,
   needs: () => [
-    { queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]) },
-    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]) },
+    { queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]), right: "trackers.view" },
+    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]), right: "trackers.view" },
   ],
 });

@@ -29,6 +29,7 @@ import type { Envelope } from "../app/outbox-store";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
+import { mayRead, rightsOf, type Right } from "./rights";
 import { endSessionClosing, sessionClosing } from "./session-closing";
 import { gestureOf, holdingOf, operationOf, replacesEarlier, settledBy } from "./write-holding";
 
@@ -125,8 +126,14 @@ export let sharedQueryClient: QueryClient | undefined;
  *
  * @param needs The reads, as query definitions.
  */
-export function askFor(needs: readonly { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> }[]): void {
-  for (const need of needs) void sharedQueryClient?.prefetchQuery(need);
+export function askFor(needs: readonly {
+  queryKey: readonly unknown[]; queryFn: () => Promise<unknown>; right?: Right | readonly Right[];
+}[]): void {
+  // A NEED THE ACCOUNT IS KNOWN NOT TO HOLD is not asked: its panel opens with what the account may read.
+  const account = sharedQueryClient?.getQueryData<components["schemas"]["Account"]>(ACCOUNT_KEY);
+  for (const need of needs) {
+    if (account === undefined || mayRead(need, () => rightsOf(account))) void sharedQueryClient?.prefetchQuery(need);
+  }
 }
 
 /**
