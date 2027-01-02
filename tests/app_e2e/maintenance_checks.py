@@ -83,7 +83,7 @@ CHECKS: Final[dict[str, Check]] = {
     "library-verify": unchanged((), ("Files read: 1",)),
     "library-validate": unchanged(("Titles to fix: 2",), ("Titles fixed: 0", "Titles to fix: 2")),
     "library-recategorize": unchanged(
-        ("Media filed elsewhere than the rules say: 1",), ("Media moved: 0", "Paper Kite")
+        ("Titles filed elsewhere than the rules say: 1",), ("Titles moved: 0", "Paper Kite")
     ),
     "library-repair": Check(
         _column("SELECT count(*) FROM repair_queue WHERE status = 'pending'"),
@@ -149,7 +149,7 @@ CHECKS: Final[dict[str, Check]] = {
         _column("SELECT episode_count FROM season"),
         [9],
         [2],
-        ("Would be fixed: 1", "9 episodes remembered, 2 in the index"),
+        ("Would be fixed: 1", "9 episodes recorded, 2 in the index"),
         ("Fixed: 1",),
     ),
     "library-dedup-titles": Check(

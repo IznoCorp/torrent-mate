@@ -261,7 +261,7 @@ def test_a_take_from_the_switch_to_the_end_of_its_seeding(
         assert engine.client.added == []
         page.locator("[data-rwk-take]").first.click()
         page.wait_for_timeout(_READ_MS)
-        page.locator('[data-part="dialog"]').get_by_role("button", name="Take").click()
+        page.locator('[data-part="dialog"]').get_by_role("button", name="Grab").click()
     else:
         # THE SCHEDULED PASS, asked as the scheduler asks it: nobody taps.
         play.services.runs.ask_acquisition(

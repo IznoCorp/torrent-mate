@@ -51,10 +51,10 @@ def test_a_request_with_unreadable_criteria_is_kept_and_every_screen_still_draws
         assert work(play, [release]) == [0]
 
         view.go("/acquisition?tab=follows")
-        view.until(FILM, "1 awaited · inconclusive.", "Not verified", part=_CARD)
+        view.until(FILM, "1 waiting · inconclusive.", "Not verified", part=_CARD)
         view.keep("follows")
         view.tap(_CARD)
-        view.until("Not verified", "Search now", "1 awaited · inconclusive.", part="#sheetin")
+        view.until("Not verified", "Search now", "1 waiting · inconclusive.", part="#sheetin")
         view.keep("panel")
         view.page.locator("#sheetin").get_by_role("button", name="Search now").click()
         view.until(f"“{FILM}”: search queued")
