@@ -10,7 +10,7 @@ import { emptyNote, sectionHeading } from "../../ui/variants";
 import { PlaybackDetail } from "./detail";
 import { grouped } from "./grouping";
 import { useNow } from "./parts";
-import { latestQuery, playbacksQuery } from "./queries";
+import { LATEST, latestQuery, playbacksQuery } from "./queries";
 import { PlaybackRow, ViewingRow } from "./rows";
 import { headingLine, rows } from "./variants";
 import { useKeptOrder } from "./kept-order";
@@ -34,7 +34,7 @@ function Latest(): ReactElement | null {
         <h2 className={sectionHeading()}>{t("screens.playback.latest")}</h2>
         <button data-playback-tab="history">{t("screens.playback.tabHistory")}</button>
       </div>
-      {grouped(read.data.viewings).map((row) => <ViewingRow key={row.viewings[0].id} row={row} />)}
+      {grouped(read.data.viewings).slice(0, LATEST).map((row) => <ViewingRow key={row.viewings[0].id} row={row} />)}
     </div>
   );
 }

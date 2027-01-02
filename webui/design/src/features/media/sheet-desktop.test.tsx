@@ -10,6 +10,11 @@ import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
 
 const desk = vi.hoisted(() => ({ on: false }));
+// WHO READS ADVANCED INFORMATION: « Informations » is drawn for them.
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
 vi.mock("../../lib/desk", () => ({ useDesk: () => desk.on, isDesktop: () => desk.on }));
 
 const TRAILER = { key: "abc", name: "Official" };

@@ -12,19 +12,23 @@ import { tileMarkup } from "../../ui/tile";
 import type { ChipTone } from "../../ui/variants";
 import { markOf, type FollowedKeys, type Mark } from "./shape";
 import type { ExploreTitle } from "./types";
+import { roleWords } from "../../lib/role-words";
 
-const TONES = { held: "success", followed: "info", partial: "warning", unknown: "neutral" } as const satisfies
-  Record<Exclude<Mark, "missing">, ChipTone>;
+const TONES = { held: "success", followed: "info", partial: "warning" } as const satisfies
+  Record<Exclude<Mark, "missing" | "unknown">, ChipTone>;
 
-/** What is said of where a title stands, empty for one that is only absent. */
+/** What is said of where a title stands, empty for one only absent, and for one nobody could look for: its panel says it. */
 function standing(title: ExploreTitle, mark: Mark): string {
   const word = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.explore.word.${key}`, values);
   if (mark === "partial" && title.heldSeasons !== undefined && title.totalSeasons !== undefined) {
     return word("seasons", { count: title.heldSeasons, total: title.totalSeasons });
   }
-  if (mark !== "missing") return word(mark);
+  if (mark !== "missing" && mark !== "unknown") return word(mark);
   return title.refused ? word("refused") : title.followedByOthers ? word("others") : "";
 }
+
+/** What the person does in it, the provider's own remarks in the reader's language. */
+const rolesOf = (title: ExploreTitle): string => title.roles.map((one) => roleWords(one, i18next.t)).join(", ");
 
 /** The line under a title, as the library writes it: its year or its date to come, and what it is. */
 function line(title: ExploreTitle): string {
@@ -52,7 +56,7 @@ export function titleTileMarkup(icons: EngineDrawing["icons"], title: ExploreTit
     subtitle: line(title),
     // ONE TICK SAYS HELD, whole or in part: how much is the panel's. Any other standing is a word before the role.
     held: isHeld ? said : undefined,
-    detail: [isHeld ? "" : said, role ? title.roles.join(", ") : ""].filter((one) => one !== "").join(" · "),
+    detail: [isHeld ? "" : said, role ? rolesOf(title) : ""].filter((one) => one !== "").join(" · "),
     artwork: posterArtwork(icons, title.poster, title.title, title.kind),
     // THE TAP'S VERB FIRST: the registry answers the first registered key in attribute order.
     attributes: {
@@ -86,7 +90,7 @@ export function titleCardMarkup(icons: EngineDrawing["icons"], title: ExploreTit
     },
     body: { "data-panel": mediumAddress(title.title, title) },
     subtitle: line(title),
-    caption: role && title.roles.length > 0 ? title.roles.join(", ") : undefined,
-    chip: said === "" ? null : { tone: mark === "missing" ? "neutral" : TONES[mark], label: said },
+    caption: role && title.roles.length > 0 ? rolesOf(title) : undefined,
+    chip: said === "" ? null : { tone: mark === "missing" || mark === "unknown" ? "neutral" : TONES[mark], label: said },
   });
 }

@@ -32,7 +32,6 @@ describe("the tile of a listed title", () => {
   });
 
   it("says any other standing in words under it, and nothing of a title only absent", () => {
-    expect(tile({ state: "unknown" })).toMatch(/tile\/detail">not checked</);
     expect(titleTileMarkup(icons, aTitle(), new Set(["movie:tmdb:1"]), false)).toMatch(/tile\/detail">followed</);
     expect(tile({})).not.toMatch(/poster\/held|tile\/detail/);
   });
@@ -41,6 +40,25 @@ describe("the tile of a listed title", () => {
     expect(tile({ kind: "show" })).toContain("2020 · ");
     expect(tile({})).not.toContain("tile/detail");
     expect(tile({ refused: true }, true)).toMatch(/tile\/detail">refused · /);
+  });
+});
+
+describe("the role of a listed title", () => {
+  it("is said in the reader's language, as on a sheet", async () => {
+    await i18next.changeLanguage("fr");
+    const own = aTitle({ roles: ["Self - Host", "Marge (voice)"] });
+    for (const html of [titleTileMarkup(icons, own, none, true), titleCardMarkup(icons, own, none, true)]) {
+      expect(html).toContain("Marge (");
+      expect(html).not.toMatch(/Self|voice/);
+    }
+  });
+});
+
+describe("a title nobody could look for in the library", () => {
+  it("leaves the role its line, and says nothing of what is not known: its panel does", () => {
+    expect(tile({ state: "unknown" }, true)).toMatch(/tile\/detail">Irène</); // french-ok: an invented role
+    expect(tile({ state: "unknown" })).not.toContain("tile/detail");
+    expect(titleCardMarkup(icons, aTitle({ state: "unknown" }), none, true)).not.toContain("not checked");
   });
 });
 

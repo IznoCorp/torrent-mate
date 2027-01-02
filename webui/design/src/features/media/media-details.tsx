@@ -50,6 +50,7 @@ export function MediaDetails({
   acquisitionPanel = null,
   journeys = null,
   followUnread = false,
+  nothingToFollow = false,
   requestUnread = false,
   answeredBy,
 }: {
@@ -89,6 +90,8 @@ export function MediaDetails({
   journeys?: Action | null;
   /** Whether the follows could not be read: « inactif » and « Suivre » would answer for them. */
   followUnread?: boolean;
+  /** Whether the show is over and held whole: its follow is refused, so it is not offered. */
+  nothingToFollow?: boolean;
   /** Whether what is being acquired could not be read: a film is not asked for again over an acquisition nobody saw. */
   requestUnread?: boolean;
   /** The film its request brought in its place, corrected since: the act then searches this one again. */
@@ -161,7 +164,11 @@ export function MediaDetails({
     ) : null}
   </>);
   const replaceId = isFilm === true && !requestUnread && (remove || rights.holds("acquisition.quality.own")) && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
-  const information = (
+  // THE PROVIDERS' NUMBERS AND WHEN THE METADATA WERE READ are advanced information; with no follow to tell of either,
+  // the section has no line and is not drawn.
+  const isDetailed = rights.holds("library.details");
+  const followTold = rights.holdsAny(FOLLOW_READERS);
+  const information = !isDetailed && !followTold ? null : (
       <div key="information">
         <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
           {t("screens.media.information")}
@@ -169,7 +176,7 @@ export function MediaDetails({
         <div className={factsPanel()} data-part="panel">
           {/* AN ACCOUNT WITH NO FOLLOW TO SEE IS TOLD NONE: « inactif » of a followed medium is a verdict
               nobody gave it. */}
-          {!rights.holdsAny(FOLLOW_READERS) ? null : (
+          {!followTold ? null : (
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.follow")}</span>
               {/* THE SCREEN'S OWN READING, passed down (`followedAs`, B-676): this row
@@ -184,13 +191,13 @@ export function MediaDetails({
               </span>
             </div>
           )}
-          {inFlight && Object.keys(prov).length === 0 ? (
+          {isDetailed && inFlight && Object.keys(prov).length === 0 ? (
             <div className={keyValueRow()} data-part="key-value">
               <span><SkeletonLine width="short" /></span>
               <span><SkeletonLine width="half" /></span>
             </div>
           ) : null}
-          {Object.entries(prov).map(([key, value]) => (
+          {(isDetailed ? Object.entries(prov) : []).map(([key, value]) => (
             <div className={keyValueRow()} data-part="key-value" key={key}>
               <span>{key.toUpperCase()}</span>
               <span className={factKey()}>
@@ -208,7 +215,7 @@ export function MediaDetails({
               this screen's whole subject is what a surface may claim about data
               it has not got. */}
           {/* The constant is the mocks' sample's: a server that holds no date gets no row. */}
-          {metadataRefreshedAt || readsTheMocksSample() ? (
+          {isDetailed && (metadataRefreshedAt || readsTheMocksSample()) ? (
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.metadataRefreshed")}</span>
               <span data-part="media/refreshed">
@@ -238,7 +245,7 @@ export function MediaDetails({
             {asked}
             {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
                 miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
-            {isFilm === false && !followed && !followUnread && asked === null && request && Object.keys(prov).length > 0 ? (
+            {isFilm === false && !nothingToFollow && !followed && !followUnread && asked === null && request && Object.keys(prov).length > 0 ? (
             <><button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
               data-follow-ids={JSON.stringify(prov)}>
               <Icon paths={icons.refresh} />
@@ -272,7 +279,7 @@ export function MediaDetails({
                 the quality that go and that the copy stays until the new one is filed (DOIT-8,
                 `replace-film.ts`). By the film's TMDB id, which is what the request sends. While a
                 replacement the account asks runs, the act is the way to its card. */}
-            {replaceId === null ? null : replacing !== null ? (
+            {replaceId === null && !acquiring ? null : replacing !== null ? (
               replacing.panel === null ? null : (
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={replacing.panel}>
                   <Icon paths={icons.right} />

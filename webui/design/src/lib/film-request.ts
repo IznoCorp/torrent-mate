@@ -6,7 +6,7 @@
 // over the running acquisition. Its card is live in the queue, and it is the medium's by the
 // interface's one rule (`same-medium.ts`), the test the season rows use (`askedSeasons`).
 import i18next from "i18next";
-import { awaitsRelease, isBlock, leftByTheTriage, liveCards } from "./arrival-slots";
+import { awaitsRelease, inFlightCards, isBlock, leftByTheTriage, liveCards, stoppedCards } from "./arrival-slots";
 import { dateLabel } from "./clock";
 import { followsIt, type Shared } from "./co-followers";
 import { currentRung } from "./current-rung";
@@ -53,6 +53,26 @@ export function asksReplacement(
   if (follow?.replacing !== true || !followsIt(follow, rights)) return false;
   return rights.holds("library.delete")
     || (follow.ownQuality != null && (held == null || parseInt(follow.ownQuality, 10) > parseInt(held, 10)));
+}
+
+/**
+ * The card of a film the library holds already, while the last rung of what brought it is not passed.
+ *
+ * FILED IS NO LIVE ACQUISITION (`liveCards`), and it is not finished either: Plex still checks the copy and « En cours »
+ * lists it. Its sheet leads to that card as a show's does, rather than offer to replace a copy that has just come. An
+ * earlier rung is a replacement on its way, which another account may still join.
+ *
+ * @param queue The queue as the server answered it.
+ * @param medium The medium, as its sheet says it.
+ * @returns The card, or null where nothing filed is being checked.
+ */
+export function checkedCardOf(queue: AcquisitionQueue | undefined, medium: Medium): QueueCard | null {
+  if (queue === undefined) return null;
+  const checked = [...inFlightCards(queue), ...stoppedCards(queue)].filter((card) => {
+    const ladder = card.ladder ?? [];
+    return card.kind !== "show" && card.season == null && ladder[currentRung(ladder)]?.rung === "verified";
+  });
+  return ofTheSameMedium(medium, checked)[0] ?? null;
 }
 
 /** What a film's sheet says of its request, and whether something of it is really moving. */

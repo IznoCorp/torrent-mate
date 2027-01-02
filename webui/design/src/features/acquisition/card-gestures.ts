@@ -16,6 +16,7 @@
 import { dismissSug, passSug, redrawFeed, throwDeckCard } from "./discover-feed";
 import { installCommitSwipe } from "../../lib/commit-swipe";
 import { installDragClick } from "../../lib/drag-click";
+import { pressAnswered } from "../../lib/press-arbitration";
 
 /** How far a finger travels before either gesture commits to an axis. */
 const AXIS_DEAD_ZONE_PIXELS = 6;
@@ -110,6 +111,8 @@ export function installDiscoverSwipe(frame: HTMLElement): void {
   frame.addEventListener(
     "pointermove",
     (event) => {
+      // HELD UNTIL ITS PANEL OPENED, the finger throws nothing away behind it.
+      if (deckDrag?.axis === null && pressAnswered()) deckDrag = null;
       if (!deckDrag) return;
       const deltaX = event.clientX - deckDrag.x;
       const deltaY = event.clientY - deckDrag.y;

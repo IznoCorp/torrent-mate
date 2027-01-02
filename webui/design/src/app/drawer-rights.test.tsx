@@ -109,7 +109,8 @@ describe("the menu of an account", () => {
   it("holds a member's pages alone, with no heading over nothing and no word of the others", async () => {
     const { entries, headings, html, navigation } = await menu(MEMBER);
     expect(entries).toEqual(["acq", "lib", "discover"]);
-    expect(headings).toEqual(["supervision"]);
+    // ONE GROUP NEEDS NO NAME (the operator's rulings, 2027-01-02): « SUPERVISION » stood over a guest's one line.
+    expect(headings).toEqual([]);
     for (const page of ["trackers", "sys", "maint", "cfg", "accounts"])
       expect(navigation).not.toContain(`>${i18next.t(`navigation.pages.${page}`)}<`);
     expect(html).not.toMatch(/réservé/i); // french-ok: the word the menu no longer says
@@ -117,6 +118,11 @@ describe("the menu of an account", () => {
 
   it("holds the library alone for a reader", async () => {
     expect((await menu(["library.read"])).entries).toEqual(["lib"]);
+  });
+
+  it("says what is deployed to who reads advanced information alone", async () => {
+    expect((await menu([...EVERY, "library.details"])).html).toContain('data-part="shell/served-identity"');
+    expect((await menu(EVERY)).html).not.toContain("shell/served-identity");
   });
 
   it("shows nothing before the rights are read: an entry taken away afterwards would have been seen", async () => {

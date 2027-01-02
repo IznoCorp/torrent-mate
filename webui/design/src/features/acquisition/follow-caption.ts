@@ -58,12 +58,13 @@ export function followCaption(follow: Follow, rights: Rights, nextEpisode: strin
   return joined([
     // ITS OWN PAUSE FIRST, the follow going on for the others: its line read like theirs.
     ownPauseWords(follow, rights) === null ? null : i18next.t("surfaces.card.pausedOwn"),
+    // THEN THE DATE LOOKED FOR (operator's rulings, 2027-01-02): last, a phone cut it. How often it was searched is its
+    // panel's alone.
+    nextEpisode,
     ...followedLine(follow, rights),
-    searchesSaid(follow),
     // THE EXCEPTION A PERSON ASKED FOR IT ALONE: every other follow is French only.
     follow.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : null,
     follow.profileOverride === undefined ? null : i18next.t("surfaces.card.profileOverridden"),
-    nextEpisode,
   ]);
 }
 
