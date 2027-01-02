@@ -41,6 +41,21 @@ REASON_CONTENT_MISSING = "content_missing"
 REASON_INSUFFICIENT_SPACE = "insufficient_space"
 
 
+def required_bytes(content: str | Path | None, size_bytes: int, ingest_dir: Path) -> int:
+    """The room ingest needs on the staging disk for a torrent.
+
+    Args:
+        content: Its content on disk, ``None`` when the client does not say.
+        size_bytes: Its declared size.
+        ingest_dir: Where ingest puts it.
+
+    Returns:
+        ``0`` when ingest would clone it on the same volume, which costs no free space; else its size.
+    """
+    cloned = content is not None and _clones_in_place(Path(content), ingest_dir)
+    return 0 if cloned else size_bytes
+
+
 def classify_deferrals(
     completed: Iterable[TorrentItem],
     *,
@@ -97,9 +112,7 @@ def classify_deferrals(
             if not staged:
                 deferred[torrent.hash] = REASON_CONTENT_MISSING
                 continue
-        # Ingest clones on the same volume: that costs no free space.
-        cloned = content is not None and _clones_in_place(Path(content), ingest_dir)
-        required = 0 if cloned else torrent.size_bytes
+        required = required_bytes(content, torrent.size_bytes, ingest_dir)
         try:
             if not disk_space_ok(ingest_dir, required, min_free_gb):
                 deferred[torrent.hash] = REASON_INSUFFICIENT_SPACE

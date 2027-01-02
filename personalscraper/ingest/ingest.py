@@ -33,6 +33,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
 from personalscraper.config import Settings
+from personalscraper.core import disk_space
 from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
@@ -470,8 +471,7 @@ def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) 
     Returns:
         True if there is enough space.
     """
-    usage = shutil.disk_usage(staging_dir)
-    free_after = usage.free - required_bytes
+    free_after = disk_space.free_for_filing(staging_dir) - required_bytes
     return free_after >= min_free_gb * (1024**3)
 
 
@@ -606,10 +606,13 @@ def copy_verified(source: Path, dest: Path, *, clone: bool, refused: list[Path] 
     with _place_to_copy(dest) as tmp_dest:
         try:
             copy_file = _clone_or_copy if clone and _clones_in_place(source, tmp_dest.parent) else shutil.copy2
-            if source.is_dir():
-                shutil.copytree(source, tmp_dest, copy_function=copy_file)
-            else:
-                copy_file(source, tmp_dest)
+            # A clone takes no room; a real copy promises the room it is about to take.
+            size = 0 if copy_file is _clone_or_copy else _get_dir_size(source)
+            with disk_space.filing_promise(dest.parent, size, landing=(tmp_dest,)):
+                if source.is_dir():
+                    shutil.copytree(source, tmp_dest, copy_function=copy_file)
+                else:
+                    copy_file(source, tmp_dest)
             if not _verify_transfer(source, tmp_dest):
                 mismatch = _tree_mismatch(source, tmp_dest)
                 log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest), path=mismatch)

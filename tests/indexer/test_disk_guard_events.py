@@ -7,8 +7,8 @@ emits when free < required, and the event's envelope round-trip.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -24,13 +24,9 @@ from tests.fixtures.event_decoder import event_from_envelope
 from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
 
-def _statvfs_with_free(free_bytes: int) -> os.statvfs_result:
-    """Build a ``statvfs_result``-shaped object reporting ``free_bytes`` available.
-
-    ``frsize=1`` makes ``frsize * f_bavail == free_bytes`` exactly so the
-    test isolates the free-space arithmetic from any block-size rounding.
-    """
-    return os.statvfs_result((1, 1, 0, 0, free_bytes, 0, 0, 0, 0, 255))
+def _usage_with_free(free_bytes: int) -> SimpleNamespace:
+    """Build a ``disk_usage`` answer reporting ``free_bytes`` available."""
+    return SimpleNamespace(total=free_bytes, used=0, free=free_bytes)
 
 
 def test_check_free_space_emits_warning_when_below_threshold(tmp_path: Path) -> None:
@@ -39,7 +35,7 @@ def test_check_free_space_emits_warning_when_below_threshold(tmp_path: Path) -> 
     collector: CollectingSubscriber[DiskFullWarning] = CollectingSubscriber(bus, DiskFullWarning)
     db_path = tmp_path / "library.db"
 
-    with patch("personalscraper.indexer.db.os.statvfs", return_value=_statvfs_with_free(1_000_000_000)):
+    with patch("shutil.disk_usage", return_value=_usage_with_free(1_000_000_000)):
         with pytest.raises(IndexerDiskFullError):
             check_free_space(db_path, expected_growth_bytes=10_000_000_000, event_bus=bus)
 
@@ -56,7 +52,7 @@ def test_check_free_space_does_not_emit_when_above_threshold(tmp_path: Path) -> 
     collector: CollectingSubscriber[DiskFullWarning] = CollectingSubscriber(bus, DiskFullWarning)
     db_path = tmp_path / "library.db"
 
-    with patch("personalscraper.indexer.db.os.statvfs", return_value=_statvfs_with_free(100_000_000_000)):
+    with patch("shutil.disk_usage", return_value=_usage_with_free(100_000_000_000)):
         check_free_space(db_path, expected_growth_bytes=1_000_000_000, event_bus=bus)
 
     assert collector.received == []
@@ -65,7 +61,7 @@ def test_check_free_space_does_not_emit_when_above_threshold(tmp_path: Path) -> 
 def test_check_free_space_without_bus_does_not_raise(tmp_path: Path) -> None:
     """Calling without ``event_bus`` preserves the legacy raise-only contract."""
     db_path = tmp_path / "library.db"
-    with patch("personalscraper.indexer.db.os.statvfs", return_value=_statvfs_with_free(1)):
+    with patch("shutil.disk_usage", return_value=_usage_with_free(1)):
         with pytest.raises(IndexerDiskFullError):
             check_free_space(db_path, expected_growth_bytes=1_000_000_000, event_bus=EventBus())
 

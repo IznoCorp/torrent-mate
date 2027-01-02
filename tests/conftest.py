@@ -282,6 +282,15 @@ def _tmp_dirs_count_as_mounted(request: pytest.FixtureRequest, monkeypatch: pyte
 
 
 @pytest.fixture(autouse=True)
+def _promises_of_room_stay_in_the_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the room a test's filing promises out of the user's cache, where a real run reads it."""
+    from personalscraper.core import disk_space
+
+    promises = tmp_path.parent / f"{tmp_path.name}-disk-promises"
+    monkeypatch.setattr(disk_space, "promises_dir", lambda: promises)
+
+
+@pytest.fixture(autouse=True)
 def _videos_say_their_length(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Let a few bytes stand for a whole video, unless the test says otherwise.
 

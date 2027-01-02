@@ -17,7 +17,6 @@ and the read answers ``pending`` until the first walk ends.
 from __future__ import annotations
 
 import os
-import shutil
 import socket
 import sqlite3
 import threading
@@ -49,6 +48,7 @@ from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.app.tunnels.staging import QUARANTINE_DIR, LibraryJournal
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.conf.staging import staging_path
+from personalscraper.core import disk_space
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.core.sqlite import connect_read_only, is_mounted
 from personalscraper.dispatch.crash_recovery import (
@@ -773,7 +773,7 @@ def _disk(disk_id: str, path: Path, floor_bytes: int) -> DiskFact:
         The fact; offline when its space cannot be read.
     """
     try:
-        usage = shutil.disk_usage(path)
+        usage = disk_space.usage(path)
     except OSError as exc:
         log.warning("app.system.disk_unreadable", disk=disk_id, error=type(exc).__name__)
         return DiskFact(disk_id, DiskState.OFFLINE, None, None, floor_bytes)

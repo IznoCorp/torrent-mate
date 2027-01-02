@@ -273,7 +273,7 @@ def test_a_clone_on_the_same_volume_needs_only_the_floor(tmp_path: Path, clones:
     usage = MagicMock(free=1024**3 + 10)
 
     with (
-        patch("personalscraper.ingest.ingest.shutil.disk_usage", return_value=usage),
+        patch("shutil.disk_usage", return_value=usage),
         patch("personalscraper.ingest.ingest._clones_in_place", return_value=clones),
     ):
         outcome = ingest_one(_torrent("The Rookie S01", "hash_rookie"), ctx)
