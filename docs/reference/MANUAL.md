@@ -104,7 +104,8 @@ would change and write only with `--apply`. After a long outage of a provider, r
 ## Acquisition
 
 Follow a series, and the system looks for its aired episodes, searches the trackers and adds the best torrent; the finished
-download then enters the pipeline like any other.
+download then enters the pipeline like any other. Most of it is done in the interface ([Acquisition](#acquisition-1)); the
+command line does the same:
 
 ```bash
 personalscraper follow add --tvdb 121361 --title "<title>"
@@ -121,16 +122,83 @@ is left alone by the triage.
 ## The interface
 
 TorrentMate's interface is served by `personalscraper web` behind a sign-in, at the environment's public address. You sign
-in with Plex; the Plex server's owner is the first Admin and gives the others their rights. The interface covers the
-pipeline (runs, pausing, the decisions to settle), the library and its maintenance actions, the acquisition (follows, wanted
-items, suggestions), the trackers, the accounts and their rights, the configuration editor with the secrets page, the
-notifications and the system page. It is a progressive web application: it can
-be installed on a phone or a computer, updates itself when the server's version changes, and sends push notifications once
-you allow them on that device.
+in with Plex, or with the e-mail and password of your account; the Plex server's owner is the first Admin and gives the
+others their rights. It is a progressive web application: it can be installed on a phone or a computer, updates itself when
+the server's version changes, and sends push notifications once you allow them on that device.
 
-What the interface may do for a given account depends on its rights; a write the account lacks the right for is refused with
-a message naming the missing right. Editing the configuration through the interface keeps your comments where it can (see
-[`config-overlay-layout.md`](config-overlay-layout.md#writes-by-the-application)).
+**What your account may not do is not drawn for it.** An act, a page or a menu entry you do not see is one your role does not
+hold; a right withdrawn while you read takes its page away.
+
+**The same gestures everywhere.** A tap on a poster opens the medium's sheet; a tap on the rest of its card opens its panel,
+and so does a long press or a right click on any poster. No card carries a button: the acts are in the panel, the one that
+answers the state first. Each list has one pill to filter and one to sort. An act that must wait for another says « En file »,
+can be taken back while it waits, and says how it ended.
+
+### Acquisition
+
+- **« Suivis »**: what you follow, and where each title stands. « Ajouter » searches a title to follow; a show may be followed
+  whole or asked by the season. Several accounts may follow one title: there is one follow and one copy, it pauses once every
+  follower paused it, and whoever leaves takes only themselves off. A show whose every episode is held leaves the list by
+  itself once it is ended, or a month after its last episode when no other is announced.
+- **« En cours »**: what is being searched, downloaded, identified, copied and checked in Plex, each on its step.
+- **« À traiter »**: what waits for a person, each with its reason: an identity to choose, a year to type, a Plex match to
+  confirm or correct, a search the quality profile refused, a release to pick by hand, a journey stopped. « Pour vous » shows
+  what you can answer, « Tout » the rest. A follow nothing has come of for two years asks there whether to keep it: « Garder »
+  or « Ne plus suivre ».
+
+A panel leads to the releases found, to what this title alone changes in the quality profile, and to its journey, step by step.
+
+### Découvrir
+
+Suggestions, as a list, as posters or as a pile of cards to swipe. They come from what you watched on Plex, from the library
+and from your own follows, never from what another account does. « Suivre » follows the title, « Passer » goes to the next one
+and refuses nothing, « Pas intéressé » takes it away, for you alone. The filter holds « Nouvelles saisons » (a season after the
+last one the library holds, proposed once) and « Ma liste Plex ».
+
+### Médiathèque
+
+What the disks hold, with an index beside each long list: « Médias », « Récents », « Incomplets ». On a desktop the list is a
+table whose columns sort. A medium's sheet says what is held, its quality, its people and its trailer; from there you may
+correct its identity, refresh its metadata, replace its copy or delete it, each confirmed first. A show held and no longer
+followed offers « Relancer le suivi ». The folders with no identity, and the identifiers several folders share, are listed for
+who may settle them.
+
+### Exploring
+
+On a sheet, a person, a studio, a channel and a saga are links. Each opens its titles, those the library holds marked with a
+small tick, with the same pills as every list: « Disponibles », « Non disponibles », the year, the job. « À venir » is a row
+of its own over the list. Only a medium is followed from there, never a person nor a studio.
+
+### Lecture
+
+What plays on Plex now, on which device and how it is sent, and the history of what was watched. Reading who watches what asks
+the right `playback.view`, which the Admin holds and others do not unless it is given to them. The remote control of the
+televisions is off until `playback.remote` is switched on ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)).
+
+### Trackers
+
+- **« Torrents »**: every torrent of the client, with its obligation (kept, met, or broken with its cause) and what it
+  yields. A cross-seed says where it comes from and owes nothing of its own.
+- **« Trackers »**: each account's ratio, volumes, points and room before its thresholds, its switch and its cross-seed.
+- **« RWK »** (Ratio Warm Keeper) downloads free releases and seeds them so that the ratio stays up. It is « Éteint » until
+  somebody turns it on; in « Essai » it searches and says what it would take; in « Automatique » it takes. You choose the
+  trackers, how many a day on each, the disk ceiling, the space to leave free and the folder. Every torrent it takes must be
+  seeded by its tracker's rules like any other.
+
+### Système and Maintenance
+
+« Système » shows the services, the schedulers, the pipeline (with its pause), the runs, the disks, the library index and the
+dependencies; a run opens on its steps, its figures and its failure in words. « Maintenance » holds the library's commands
+by topic: read, index, check and repair, clean, correct, analyse. A command that deletes is run as a trial first, and for
+real within thirty minutes of it. The quarantine and « Épisodes hors catalogue » are there.
+
+### Réglages, Comptes and your profile
+
+« Réglages » edits the configuration, the quality profile, the ranking and the secrets, and says when a restart is owed.
+Editing the configuration through the interface keeps your comments where it can (see
+[`config-overlay-layout.md`](config-overlay-layout.md#writes-by-the-application)). « Comptes » gives each account its role and
+each role its rights. Your profile holds your language, the notifications you receive, and your open
+sessions, each of which you may end. The theme, light, dark or the device's, is in the menu.
 
 The design reference of the interface is the maquette under `webui/design/`; its developer notes are `webui/README.md`.
 
