@@ -15,6 +15,7 @@ from personalscraper.config import Settings
 from personalscraper.core import disk_space
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import _movie, _transfer, _tv, dispatcher
+from personalscraper.dispatch.commit_record import Commit
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
 
@@ -74,6 +75,14 @@ def test_the_room_is_promised_while_copying_and_no_longer_once_filed(
     monkeypatch.setattr(_transfer, "rsync", _rsync)
     for module in (_movie, _tv, dispatcher):
         monkeypatch.setattr(module, "announce_filed", lambda: filed.append(disk_space.promised_by_filings(disk)))
+    place = _tv._place
+
+    def _place(commit: Commit) -> None:
+        # A merge announces before its renames: measured again once the files have left the stage.
+        place(commit)
+        filed.append(disk_space.promised_by_filings(disk))
+
+    monkeypatch.setattr(_tv, "_place", _place)
     index = MediaIndex(config.indexer.db_path, event_bus=EventBus())  # type: ignore[arg-type]
     engine = dispatcher.Dispatcher(
         config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(config.app_db_path)
@@ -87,4 +96,4 @@ def test_the_room_is_promised_while_copying_and_no_longer_once_filed(
 
     assert result.action == action, result.reason
     assert copying == [size]
-    assert filed == [0]
+    assert filed == ([0, 0] if category == CID.TV_SHOWS else [0])
