@@ -198,3 +198,9 @@ def test_a_v1_route_and_the_standalone_process_carry_the_policy(
     assert v1_client(role=None).get("/auth/me").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
     with TestClient(build_standalone_v1_app(test_config, Settings(_env_file=None), event_bus=EventBus())) as standalone:  # type: ignore[call-arg]
         assert standalone.get("/nothing-here").headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
+
+
+def test_an_answer_is_not_kept_by_the_browser(v1_client: Callable[..., TestClient]) -> None:
+    """A read and a refusal are ``no-store``: nothing of an account stays on a phone's disk after it signs out."""
+    assert v1_client().get("/auth/me").headers["cache-control"] == "no-store"
+    assert v1_client(role=None).get("/auth/me").headers["cache-control"] == "no-store"

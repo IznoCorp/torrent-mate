@@ -236,7 +236,12 @@ def _build_config(
     try:
         config = Config.model_validate(merged)
     except pydantic.ValidationError as exc:
-        raise ConfigValidationError(f"Validation error merging config in {config_dir}:\n{exc}") from exc
+        # The reasons alone: pydantic's own text also prints what the configuration holds, and a link to its manual.
+        reasons = "\n".join(
+            "  " + " ".join(filter(None, (".".join(str(part) for part in one["loc"]), one["msg"])))
+            for one in exc.errors()
+        )
+        raise ConfigValidationError(f"Validation error merging config in {config_dir}:\n{reasons}") from exc
     finally:
         paths_model._PROJECT_ROOT.reset(token)
 

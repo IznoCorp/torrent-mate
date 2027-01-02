@@ -264,6 +264,26 @@ def test_the_day_writes_keeps_and_commits(machine: Machine, capsys: pytest.Captu
     assert "0 keys to carry" in capsys.readouterr().out
 
 
+def test_a_file_production_lacks_is_made_declared_and_committed(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A setting whose file only the preprod has (a later release added it) makes that file in production."""
+    master = json.loads((machine.staging / "config.json5").read_text(encoding="utf-8"))
+    master["overlays"].append("playback.json5")
+    (machine.staging / "config.json5").write_text(json.dumps(master), encoding="utf-8")
+    (machine.staging / "playback.json5").write_text("{ playback: { record: false } }\n", encoding="utf-8")
+    assert machine.run("--apply", "--day", _TODAY) == 0, capsys.readouterr().err
+    declared = json5.loads((machine.prod / "config.json5").read_text(encoding="utf-8"))["overlays"]
+    assert declared == ["tracker.json5", "acquire.json5", "playback.json5"]
+    assert json5.loads((machine.prod / "playback.json5").read_text(encoding="utf-8")) == {"playback": {"record": False}}
+    assert _git(machine.prod, "status", "--porcelain") == ""
+    capsys.readouterr()
+    assert machine.run("--verify") == 0, capsys.readouterr().out
+    assert "✓ playback.record: false" in capsys.readouterr().out
+    assert machine.run() == 0
+    assert "0 keys to carry" in capsys.readouterr().out
+
+
 def test_a_key_left_keeps_production_s_value(machine: Machine) -> None:
     """``--leave`` holds for a key and for everything under it; a key that names nothing is refused."""
     assert machine.run("--apply", "--day", _TODAY, "--leave", "tracker") == 0

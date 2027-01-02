@@ -413,9 +413,6 @@ torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
   existed; missing: a measurement on a normal day, and of the preprod.
-- **Everything he reports is noted and corrected, never forgotten** (2026-09-29). The rule is
-  `BUGS.md`'s (« enters here the same day, in their words »); missing: the two testers' reports left
-  « taken » since October closed or entered.
 - **An account's ratio kept up** (torrent-mate#173) — the account's figures are read and
   RWK takes free releases. Missing: his choice whether RWK stops once a tracker stands at its target, and whether
   each tracker gets its own disk ceiling besides the shared one; no reading from the client replaces a missing

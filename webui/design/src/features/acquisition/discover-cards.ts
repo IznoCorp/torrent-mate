@@ -158,7 +158,7 @@ export function deckCard(
   const opener = link.href === undefined ? "button" : "a";
   return `<article class="${deckCardFrame()}" data-part="deck/card" data-deck="${position}" data-depth="${depth}" data-panel="sug:${suggestion.id}">
       <div class="${deckScroll()}" data-part="deck/scroll">
-        <${opener} class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(link)} aria-label="Fiche de ${escape(suggestion.title)}">
+        <${opener} class="p ${deckPoster()}" data-mediasheet="${escape(suggestion.title)}"${attributesMarkup(link)} aria-label="${escape(i18next.t("surfaces.card.sheetOf", { title: suggestion.title, interpolation: { escapeValue: false } }))}">
           ${poster}
         </${opener}>
         <div class="${deckFactsPlace()}" data-part="deck/facts" data-deck-facts="${escape(suggestion.id)}" data-verb-fence></div>

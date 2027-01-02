@@ -15,7 +15,7 @@ import { useAhead, useBothKinds } from "./pages";
 import { AheadRow, ExploreFrame, Head, Meter, Note } from "./parts";
 import { studioQuery, studioTitlesQuery, type Section, type StudioOf } from "./queries";
 import { kept, tallied, viewed } from "./shape";
-import { NothingThere, ReadingPosters, TitleList } from "./title-list";
+import { NothingThere, NothingYet, PageUnread, ReadingPosters, TitleList } from "./title-list";
 import type { Kind, Studio } from "./types";
 import { changed, type ExploreView } from "./view";
 
@@ -92,7 +92,7 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
   if (studio.isError) {
     return (
       <ExploreFrame screenKey="studio" head={null}>
-        <SurfaceError subject={t(`screens.explore.${of}Subject`)} failure={studio.error} onRetry={() => void studio.refetch()} />
+        <PageUnread page={of} subject={t(`screens.explore.${of}Subject`)} failure={studio.error} onRetry={() => void studio.refetch()} />
       </ExploreFrame>
     );
   }
@@ -130,8 +130,10 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
         : drawn.length === 0 && released.isComplete ? <NothingThere nothing={all.length === 0} searched={Boolean(asks.q)} />
           : (
             <>
-              <TitleList titles={drawn} followed={followed} role={false} mode={view.mode}
-                question={`studio:${of}:${id}:${JSON.stringify(asks)}`} />
+              {drawn.length === 0 ? <NothingYet /> : (
+                <TitleList titles={drawn} followed={followed} role={false} mode={view.mode}
+                  question={`studio:${of}:${id}:${JSON.stringify(asks)}`} />
+              )}
               {!whole && !released.isComplete ? (
                 <button type="button" className={`${actionButton({ kind: "cardFoot", size: "footer" })} min-h-[44px]`} data-part="explore/more"
                   disabled={released.isReadingMore} onClick={released.readMore}>
