@@ -585,7 +585,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const waits = own?.closure != null ? undefined : own?.ladder?.find((rung) => rung.reason === "queued"
     || (rung.reason === "tracker_unreachable" && !isBlock(own)));
   const stop = held === null && waits === undefined ? stopOf(own) : undefined;
-  const why = requestWaitsOn(own);
+  // A WAIT ALREADY SAID IS SAID ONCE: the card's own sentence is then the same.
+  const why = waits === undefined ? requestWaitsOn(own) : undefined;
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
   const copy = stages.find((stage) => stage.filing != null)?.filing ?? undefined;

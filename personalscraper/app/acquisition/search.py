@@ -27,6 +27,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
@@ -343,9 +344,13 @@ class ProviderSearch:
             # serve it as whole, and the provider's return would not show until the cache let go.
             if not degraded:
                 self._cache.put(query, kind, ranked)
-        page = [_medium_of(item) for item in ranked[offset : offset + limit]]
+        shown = ranked[offset : offset + limit]
+        page = [
+            _medium_of(one) for item in shown for one in (item, *(replace(item, result=twin) for twin in item.twins))
+        ]
+        flagged = iter(self._flag_facts(actor, page, [item.result for item in ranked]))
         return SearchPage(
-            results=tuple(self._flag_facts(actor, page, [item.result for item in ranked])),
+            results=tuple(_held_under(next(flagged), list(islice(flagged, len(item.twins)))) for item in shown),
             total=len(ranked),
             offset=offset,
             limit=limit,
@@ -810,7 +815,7 @@ def _films_once(tmdb_client: TMDBClient, ranked: list[RankedResult]) -> list[Ran
         ranked: The candidates, best first.
 
     Returns:
-        The candidates, in the same order; a film kept for two carries the IMDb id they share.
+        The candidates, in the same order; a film kept for two carries the IMDb id they share, and its other numbers.
     """
     alike: dict[tuple[str, int], list[int]] = {}
     for at, one in enumerate(ranked):
@@ -829,7 +834,11 @@ def _films_once(tmdb_client: TMDBClient, ranked: list[RankedResult]) -> list[Ran
         if imdb and first.setdefault(imdb, at) != at:
             dropped.add(at)
             kept = ranked[first[imdb]]
-            ranked[first[imdb]] = replace(kept, result=replace(kept.result, external_ids={"imdb": imdb}))
+            ranked[first[imdb]] = replace(
+                kept,
+                result=replace(kept.result, external_ids={"imdb": imdb}),
+                twins=(*kept.twins, ranked[at].result),
+            )
     return [one for at, one in enumerate(ranked) if at not in dropped]
 
 
@@ -975,6 +984,32 @@ def _unavailable(provider: str, exc: BaseException) -> AppUnavailable:
     """
     logger.warning("acquisition_lookup_failed", provider=provider, error=str(exc))
     return provider_refusal(provider, exc)
+
+
+def _held_under(medium: SearchedMedium, twins: list[SearchedMedium]) -> SearchedMedium:
+    """Choose the number a medium its provider lists several times is shown under.
+
+    A follow and a library item each keep the one number they were made with: shown under another, a film already
+    followed or held offered to be followed again.
+
+    Args:
+        medium: The medium under its first number, flagged.
+        twins: The same under its other numbers, flagged.
+
+    Returns:
+        It under the number it is followed by, else held by, else its first; with what any of them holds.
+    """
+    if not twins:
+        return medium
+    known = (medium, *twins)
+    followed, owned = any(one.followed for one in known), any(one.owned for one in known)
+    return replace(
+        max(known, key=lambda one: (one.followed, one.owned)),
+        followed=followed,
+        owned=owned,
+        owned_copy=next((one.owned_copy for one in known if one.owned_copy is not None), None),
+        external_ids=medium.external_ids,
+    )
 
 
 def _medium_of(candidate: RankedResult) -> SearchedMedium:

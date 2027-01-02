@@ -460,6 +460,18 @@ def test_a_film_the_provider_lists_twice_is_shown_once_only_when_an_identifier_p
     assert page.total == len(shown)
 
 
+@pytest.mark.parametrize(("followed", "shown"), [(set(), 41), ({41}, 41), ({42}, 42)])
+def test_a_film_listed_twice_keeps_the_number_it_is_followed_under(followed: set[int], shown: int) -> None:
+    """Shown under its other number, a film already followed offered to be followed again."""
+    lookup = _BatchLookup(followed=followed)
+    tmdb = _WithDetails(_TWICE, {"41": "tt0000041", "42": "tt0000041"})
+
+    page = _service(tmdb, _Tvdb(), follows=lookup).search(_ACTOR, "paper lanterns", kind="movie")
+
+    assert [(one.provider_id, one.followed) for one in page.results] == [(shown, bool(followed))]
+    assert page.total == 1
+
+
 def test_films_of_other_names_or_years_are_never_read_one_by_one() -> None:
     """The proof costs a read a film: only two films of one name and one year are asked for it."""
     tmdb = _WithDetails(

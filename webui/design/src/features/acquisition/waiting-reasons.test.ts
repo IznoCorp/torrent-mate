@@ -79,8 +79,8 @@ const plain = (text: string) => text.replace(/\u00a0/g, " ");
 
 /** What the journey sheet of a card says in its notes. */
 function sheetNotes(one: QueueCard): string {
-  const blocs = producerFor("ladder")!("wanted-1", cacheOf({ blocked: [one] }))?.blocs ?? [];
-  return plain(blocs.flatMap((block) => (block?.type === "note" ? [String(block.text)] : [])).join("\n"));
+  const drawn = producerFor("ladder")!("wanted-1", cacheOf({ blocked: [one] }))?.blocs ?? [];
+  return plain(drawn.flatMap((block) => (block?.type === "note" ? [String(block.text)] : [])).join("\n"));
 }
 
 /** The attributes of the act the follow panel of a stopped card leads with. */
@@ -89,8 +89,8 @@ function doors(one: QueueCard): string[] {
     title: TITLE, kind: "movie", year: 2026, ids: { tmdb: 1 }, poster: null, status: "pending", key: "tmdb:1",
     addedAt: 1_700_000_000, searches: 1, requesters: [ME], requester: ME, allFiltered: true, searchRefusals: one.searchRefusals,
   } as unknown as Follow;
-  const blocs = producerFor("follow")!("tmdb:1", cacheOf({ blocked: [one] }, [follow]))?.blocs ?? [];
-  return blocs.flatMap((block) => (block?.type === "actions" ? (block.actions as Action[]) : []))
+  const drawn = producerFor("follow")!("tmdb:1", cacheOf({ blocked: [one] }, [follow]))?.blocs ?? [];
+  return drawn.flatMap((block) => (block?.type === "actions" ? (block.actions as Action[]) : []))
     .slice(0, 1).flatMap((action) => Object.keys(action.target ?? {}));
 }
 
@@ -140,6 +140,17 @@ describe("the journey sheet of a request that waits says why", () => {
 
   it("says the trackers refuse the identifier", () => {
     expect(sheetNotes(card({ trackerKeyRefused: true }))).toContain("Les trackers refusent l'identifiant"); // french-ok: rendered copy asserted
+  });
+});
+
+describe("a request whose tracker went silent after a search that kept releases", () => {
+  it("says the outage once", () => {
+    const ladder = [
+      { rung: "requested", state: "done", reached: true },
+      { rung: "searched", state: "waiting", reached: false, reason: "tracker_unreachable", resumes: "auto", tracker: "c411" },
+    ];
+    const notes = sheetNotes(card({ ladder, searchRefusals: refused({ year: 2 }).searchRefusals, allFiltered: false })).split("\n");
+    expect(notes.filter((note) => note.includes("ne répond pas"))).toHaveLength(1); // french-ok: rendered copy asserted
   });
 });
 
