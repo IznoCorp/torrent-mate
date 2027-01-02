@@ -10,7 +10,7 @@ at the first push. Every relay shares the environment's :class:`~.push_memory.Pu
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from functools import partial
 from typing import TYPE_CHECKING
@@ -245,7 +245,13 @@ def notices_bus(config: Config, origin: str) -> Iterator[EventBus]:
             publisher.close()
 
 
-def push_health_finding(config: Config, settings: Settings, code: str, params: Mapping[str, str | float]) -> None:
+def push_health_finding(
+    config: Config,
+    settings: Settings,
+    code: str,
+    params: Mapping[str, str | float],
+    standing: Collection[str] = (),
+) -> None:
     """Push what the health check found, and wait for the sends; the check has no event to emit.
 
     Fail-soft: a push that cannot be made is logged, and never changes the check's outcome.
@@ -255,6 +261,7 @@ def push_health_finding(config: Config, settings: Settings, code: str, params: M
         settings: The env-var settings; ``fcm_service_account_file`` names the push's service account.
         code: ``system.service_down`` or one of its variants.
         params: The code's parameters.
+        standing: The facts of the whole pass.
     """
     try:
         store = build_app_store(config)
@@ -262,7 +269,7 @@ def push_health_finding(config: Config, settings: Settings, code: str, params: M
             channel = push_channel_of(store, settings.fcm_service_account_file)
             with notices_bus(config, "worker") as bus:
                 relay = build_push_relay(config, store, channel, bus=bus)
-                relay.push_health_finding(code, params)
+                relay.push_health_finding(code, params, standing)
                 relay.close()
         finally:
             store.close()

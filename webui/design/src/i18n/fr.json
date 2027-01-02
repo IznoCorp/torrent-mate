@@ -7003,7 +7003,7 @@
         },
         "plex_gone": {
           "title": "Médias supprimés dans Plex",
-          "body": "Plex affiche encore des médias supprimés, prévenu depuis plus d'un jour. Voir Maintenance."
+          "body": "Prévenu depuis plus d'un jour, Plex affiche encore des médias supprimés. Voir Maintenance."
         }
       },
       "supervisor_down": {

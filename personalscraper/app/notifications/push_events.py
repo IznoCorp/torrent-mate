@@ -125,6 +125,7 @@ __all__ = [
     "PushNotices",
     "PushRelay",
     "PushSwitches",
+    "health_facts",
     "job_failed_entry",
 ]
 
@@ -471,6 +472,22 @@ def _sheet_of(media_ref: MediaRef, kind: str | None) -> str:
     """
     provider, provider_id = ref_key(media_ref)
     return f"/media/{provider.value}/{provider_id}" + (f"?kind={kind}" if kind else "")
+
+
+def health_facts(code: str, params: Mapping[str, str | float]) -> list[str]:
+    """The facts a finding of the health check tells, each known alone.
+
+    Args:
+        code: The finding's push code.
+        params: Its parameters.
+
+    Returns:
+        One fact for each service or disk it names, never a count; the code alone when it names none.
+    """
+    for kind in ("service", "disk"):
+        if kind in params:
+            return [f"{kind}:{name}" for name in str(params[kind]).split(", ")]
+    return [code]
 
 
 def _service_of(breaker: str) -> str:
@@ -1243,18 +1260,22 @@ class PushRelay:
                 settled=settled,
             )
 
-    def push_health_finding(self, code: str, params: Mapping[str, str | float]) -> None:
+    def push_health_finding(self, code: str, params: Mapping[str, str | float], standing: Collection[str] = ()) -> None:
         """Push what the health check found, under ``system.service_down``'s right and switch.
 
-        A finding already pushed is not pushed again: what is found is the code and the services named,
-        never a count.
+        A fact already pushed is not pushed again for as long as it stands, whatever else came and went meanwhile.
 
         Args:
             code: ``system.service_down`` or one of its variants (the contract's ``PushCode``).
             params: The code's parameters.
+            standing: The facts of the whole pass (:func:`health_facts`), those not pushed included: one that no
+                longer stands is pushed again when it comes back.
         """
-        memory, found = self._memory, [code, str(params.get("service", params.get("disk", "")))]
-        if memory is not None and memory.recall(HEALTH_FINDING) == found:
+        memory, found = self._memory, health_facts(code, params)
+        known = (memory.recall(HEALTH_FINDING) if memory is not None else None) or []
+        told = {one for one in known if one in {*standing, *found}} if isinstance(known, list) else set()
+        if memory is not None and told.issuperset(found):
+            memory.remember(HEALTH_FINDING, sorted(told), UNTIL_REARMED_S)
             return
 
         def settled(taken: bool) -> None:
@@ -1264,7 +1285,7 @@ class PushRelay:
                 taken: Whether a device took the push.
             """
             if taken and memory is not None:
-                memory.remember(HEALTH_FINDING, found, UNTIL_REARMED_S)
+                memory.remember(HEALTH_FINDING, sorted({*told, *found}), UNTIL_REARMED_S)
 
         service = params.get("service")
         self._relay(

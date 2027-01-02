@@ -119,7 +119,7 @@ describe("the worker's push listener", () => {
     }
     expect(worker.shown.map((one) => one.options.body)).toEqual([
       "Disk 2 n'a pas assez de place libre pour A Show S01E01, A Show S01E02.", // french-ok: the rendered sentence
-      "Disk 2 has not enough free space for A Show S01E01, A Show S01E02.",
+      "Disk 2 does not have enough free space for A Show S01E01, A Show S01E02.",
     ]);
   });
 
