@@ -39,3 +39,20 @@ export function resultWords(state: Schemas["MaintenanceCheck"]): string {
   if (state.findings > 0) return say("found", { count: state.findings });
   return say(state.unread > 0 ? "incomplete" : "clean");
 }
+
+/**
+ * A key for each of a check's findings, its own even where two folders hold one medium, or two unidentified ones bear
+ * one title and year: the wire names no folder.
+ *
+ * @param media The findings, in their order.
+ * @returns One key each.
+ */
+export function findingKeys(media: Schemas["MaintenanceCheckReport"]["media"]): string[] {
+  const seen = new Map<string, number>();
+  return media.map((one) => {
+    const base = one.ref === null ? `${one.title}:${one.year}` : `${one.kind}:${one.ref.provider}:${one.ref.providerId}`;
+    const before = seen.get(base) ?? 0;
+    seen.set(base, before + 1);
+    return `${base}#${before}`;
+  });
+}

@@ -5,6 +5,8 @@ The results are kept by ``library-validate``, run here on folders of ``tmp_path`
 
 from __future__ import annotations
 
+import sqlite3
+import time
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
@@ -12,10 +14,25 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.checks import CHECK_NAMES
 from personalscraper.app.supervisor.ids import RunUid
-from personalscraper.app.supervisor.model import MaintenanceJob, RunKind
+from personalscraper.app.supervisor.model import (
+    AcquisitionJob,
+    ActVerb,
+    CrossSeedJob,
+    HandAct,
+    JobKind,
+    MaintenanceJob,
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    ScheduledJob,
+    TunnelAction,
+    TunnelJob,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.db import ensure_library_schema
@@ -186,3 +203,64 @@ def test_the_reads_ask_the_right_to_view_the_system(v1_client: Callable[..., Tes
     for path in ("/maintenance/checks", "/maintenance/checks/poster_present"):
         response = client.get(path)
         assert (response.status_code, response.json()["code"]) == (403, "right.missing")
+
+
+#: One request of every kind that is no run of the verification.
+_OTHER_REQUESTS = {
+    "pipeline": (RunKind.PIPELINE, RunOptions()),
+    "rescrape": (RunKind.RESCRAPE, RunOptions(item_id=1)),
+    "acquisition": (RunKind.ACQUISITION, AcquisitionJob(kind=JobKind.DETECT)),
+    "tunnel": (RunKind.TUNNEL, TunnelJob(TunnelAction.START, "tunnel-1")),
+    "maintenance": (RunKind.MAINTENANCE, MaintenanceJob("library-clean", False)),
+    "scheduled-job": (RunKind.JOB, ScheduledJob("owed-retry")),
+    "cross-seed": (RunKind.CROSS_SEED, CrossSeedJob(info_hash="a" * 40, tracker=None, by_hand=True)),
+    "act": (RunKind.ACT, HandAct(ActVerb.DELETE_LIBRARY, "media:1", "The Amber Tide", {})),
+}
+
+
+@pytest.mark.parametrize("asked", list(_OTHER_REQUESTS))
+def test_the_checks_are_read_while_any_other_request_waits(
+    v1_client: Callable[..., TestClient], shelves: Path, asked: str
+) -> None:
+    """A request that is no maintenance action covers no check, and neither read fails on it."""
+    client = v1_client(rights=_VIEW)
+    kind, options = _OTHER_REQUESTS[asked]
+    request = RunRequest.ask(kind, RunTrigger.SYSTEM, options, AccountId("account-admin"), time.time())
+    client.app.state.services.app_store.runs.insert(request)  # type: ignore[attr-defined]
+
+    listed = client.get("/maintenance/checks")
+    one = client.get("/maintenance/checks/poster_present")
+
+    assert (listed.status_code, one.status_code) == (200, 200)
+    assert {check["running"] for check in listed.json()} == {False}
+    assert one.json()["running"] is False
+
+
+def test_a_trial_of_the_fixes_keeps_what_still_stands(
+    v1_client: Callable[..., TestClient], test_config: Config, shelves: Path
+) -> None:
+    """``--fix`` without ``--apply`` renames nothing: the fault it would fix is still a finding."""
+    misnamed = shelves.parent / "Paper Lighthouse"
+    misnamed.mkdir()
+    write_placeholder_media(misnamed / "Paper Lighthouse.mkv", 200_000_000)
+    (misnamed / "Paper Lighthouse.nfo").write_text("<movie><title>Paper Lighthouse</title><year>2021</year></movie>")
+
+    _validate(test_config, "--fix", "--check", "dir_naming")
+
+    assert misnamed.is_dir()
+    titles = [one["title"] for one in v1_client(rights=_VIEW).get("/maintenance/checks/dir_naming").json()["media"]]
+    assert titles == ["Paper Lighthouse"]
+
+
+def test_a_folder_the_index_spells_in_another_case_is_the_same_medium(
+    v1_client: Callable[..., TestClient], test_config: Config, shelves: Path
+) -> None:
+    """The volume ignores case: the finding keeps its sheet."""
+    assert test_config.indexer.db_path is not None
+    with sqlite3.connect(str(test_config.indexer.db_path)) as conn:
+        conn.execute("UPDATE item_attribute SET value = upper(value) WHERE key = 'dispatch_path'")
+    _validate(test_config, "--check", "poster_present")
+
+    body = v1_client(rights=_VIEW).get("/maintenance/checks/poster_present").json()
+
+    assert body["media"][0]["ref"] == {"provider": "tmdb", "providerId": "7700001"}

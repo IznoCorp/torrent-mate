@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
 import { CHECKS_KEY } from "./checks-queries";
-import { checkWords, resultWords } from "./checks-words";
+import { checkWords, findingKeys, resultWords } from "./checks-words";
 import { maintenanceLiveRules } from "./live";
 
 const state = (facts: Partial<Schemas["MaintenanceCheck"]>): Schemas["MaintenanceCheck"] => ({
@@ -33,5 +33,15 @@ describe("what a check's last run came to", () => {
   it("is read again when a run waits, starts or ends", () => {
     const types = maintenanceLiveRules.filter((rule) => rule.keys.some((key) => key[0] === CHECKS_KEY[0])).flatMap((rule) => rule.types);
     expect(types).toEqual(["RunQueued", "RunAdmitted", "RunSettled"]);
+  });
+});
+
+describe("the rows of a check's findings", () => {
+  it("keys two folders of one medium apart, and two unidentified ones of one title and year", () => {
+    const held = { title: "The Amber Tide", year: 2019, kind: "movie" as const, ref: { provider: "tmdb", providerId: "7700001" } };
+    const loose = { title: "Paper Lighthouse", year: 2021, kind: "movie" as const, ref: null };
+    const keys = findingKeys([held, held, loose, loose]);
+    expect(new Set(keys).size).toBe(4);
+    expect(findingKeys([loose, held]).at(1)).toBe(keys[0]);
   });
 });

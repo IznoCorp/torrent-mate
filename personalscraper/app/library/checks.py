@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -21,7 +20,8 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import open_reader
-from personalscraper.app.supervisor.model import MaintenanceJob
+from personalscraper.app.maintenance.runs import maintenance_job
+from personalscraper.indexer.repos.item_repo import dispatch_path_key
 from personalscraper.io_utils import read_json
 from personalscraper.logger import get_logger
 from personalscraper.verify.checks.base import CheckName
@@ -46,7 +46,12 @@ _RESULTS_DIR: Final = "library_checks"
 
 
 def record_results(
-    data_dir: Path, result: LibraryValidationResult, only: frozenset[str] | None, *, unread: int
+    data_dir: Path,
+    result: LibraryValidationResult,
+    only: frozenset[str] | None,
+    *,
+    unread: int,
+    tried: Mapping[str, Set[str]],
 ) -> None:
     """Keep what each check of a whole-library verification found, over what it found before.
 
@@ -57,6 +62,7 @@ def record_results(
         result: The verification.
         only: The checks it ran; ``None`` for all of them.
         unread: How many disks and folders it could not read.
+        tried: By folder, the faults a trial of the fixes left out of the result: they still stand on the disk.
     """
     folder = data_dir / _RESULTS_DIR
     folder.mkdir(parents=True, exist_ok=True)
@@ -67,7 +73,7 @@ def record_results(
         findings = [
             {"path": item.path, "title": item.title, "year": item.year, "kind": item.media_type}
             for item in result.items
-            if name in item.errors or name in item.warnings
+            if name in item.errors or name in item.warnings or name in tried.get(item.path, ())
         ]
         # Written aside then renamed: a read never meets half a file.
         aside = folder / f"{name}.tmp"
@@ -178,7 +184,7 @@ class LibraryChecks:
         kept = self._kept(name)
         found = [] if kept is None else kept["findings"]
         items = self._items([one["path"] for one in found])
-        findings = [self._finding(one, items.get(_folder_key(one["path"]))) for one in found]
+        findings = [self._finding(one, items.get(dispatch_path_key(one["path"]))) for one in found]
         return CheckReport(
             self._state(name, kept, self._running()),
             tuple(sorted(findings, key=lambda one: (one.title.casefold(), one.year or 0))),
@@ -253,8 +259,8 @@ class LibraryChecks:
             requests = (*self._store.runs.running(), *self._store.runs.queued())
         covered: set[str] = set()
         for request in requests:
-            job = request.asked_job
-            if not isinstance(job, MaintenanceJob) or job.action != _COMMAND:
+            job = maintenance_job(request)
+            if job is None or job.action != _COMMAND:
                 continue
             options = dict(job.options)
             # A run narrowed to a disk or a category keeps no result, so it is no run of a check.
@@ -293,10 +299,10 @@ class LibraryChecks:
         """
         if not paths:
             return {}
-        wanted = {_folder_key(path) for path in paths}
+        wanted = {dispatch_path_key(path) for path in paths}
         with open_reader(self._index) as reader:
             return {
-                _folder_key(folder): item for folder, item in reader.items_by_folder() if _folder_key(folder) in wanted
+                key: item for folder, item in reader.items_by_folder() if (key := dispatch_path_key(folder)) in wanted
             }
 
     def _finding(self, kept: dict[str, Any], item: IndexItem | None) -> CheckFinding:
@@ -314,15 +320,3 @@ class LibraryChecks:
             return CheckFinding(str(kept["title"]), kept["year"], kind, None)
         ref = item.media_ref()
         return CheckFinding(item.title, item.year, item.kind, None if ref is None else ref_key(ref))
-
-
-def _folder_key(path: str) -> str:
-    """A folder's path as two spellings of it compare: the disks and the index may compose accents differently.
-
-    Args:
-        path: The folder.
-
-    Returns:
-        The key.
-    """
-    return unicodedata.normalize("NFC", path)

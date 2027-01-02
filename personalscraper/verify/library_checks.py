@@ -305,6 +305,7 @@ def validate_library(
     unread: list[Unread] | None = None,
     run_uid: str | None = None,
     journal: DestructionPort | None = None,
+    tried: dict[str, set[str]] | None = None,
 ) -> LibraryValidationResult:
     """Validate all library items on storage disks.
 
@@ -330,6 +331,8 @@ def validate_library(
             row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
         journal: The destructive journal, given by the composition root, that an applied fix is recorded in;
             ``None`` only for a report that applies nothing.
+        tried: When given, receives, by folder, the faults a run that fixes without applying leaves out of the
+            result as if fixed: nothing was changed, so they still stand.
 
     Returns:
         LibraryValidationResult with per-item validation status.
@@ -511,6 +514,9 @@ def validate_library(
 
                 if corrections is not None and (correction.removed or correction.renamed):
                     corrections.append(correction)
+
+                if tried is not None and fixed_error_names and not apply:
+                    tried[str(media_dir)] = fixed_error_names
 
                 # Determine final status
                 remaining_errors = [e for e in errors if e not in fixed_error_names]

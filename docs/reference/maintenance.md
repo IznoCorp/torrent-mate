@@ -372,6 +372,7 @@ panel lists the media it found fault with, each opening its sheet (`readMaintena
 - **The result kept.** A verification of the whole library (no `--disk`, no `--category`, not `--from-index`) writes,
   for each check it ran, `library_checks/<check>.json` under the data directory: when, the findings, and how many disks
   and folders could not be read (« nothing found » is never said over one of those). A narrowed run keeps nothing.
+  `--fix` without `--apply` changed nothing, so the faults it would fix are kept as findings.
 - **One check alone** is `runMaintenanceAction` on `library-validate` with `{"dryRun": true, "check": "<name>"}`, the
   right `pipeline.control`: a blank run, so it fixes, renames and deletes nothing. The same body with `dryRun: false`,
   or on another action, answers `request.invalid`. Asked from the interface it leaves `library_validation.json`, the

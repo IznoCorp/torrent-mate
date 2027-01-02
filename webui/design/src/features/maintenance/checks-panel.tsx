@@ -20,7 +20,7 @@ import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, ruleNote } from "../../ui/variants";
 import { runFailureWords, sendCheck } from "./action-verbs";
 import { CHECKS_KEY, checksQuery, useCheckReport } from "./checks-queries";
-import { checkWords, resultWords, say } from "./checks-words";
+import { checkWords, findingKeys, resultWords, say } from "./checks-words";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
@@ -146,6 +146,7 @@ function Findings({ check }: { check: string }): ReactElement {
   const report = useCheckReport(check);
   const [drawn, setDrawn] = useState(DRAWN);
   const media = report.data?.media ?? [];
+  const keys = findingKeys(media);
   return (
     <div data-part="maintenance/check-findings">
       <LaunchedFailure check={check} />
@@ -156,10 +157,7 @@ function Findings({ check }: { check: string }): ReactElement {
       ) : null}
       {media.length === 0 ? null : (
         <ol className={factList()}>
-          {media.slice(0, drawn).map((medium) => (
-            <Finding key={medium.ref === null ? `${medium.title}:${medium.year}` : `${medium.kind}:${medium.ref.provider}:${medium.ref.providerId}`}
-              medium={medium} />
-          ))}
+          {media.slice(0, drawn).map((medium, index) => <Finding key={keys[index]} medium={medium} />)}
         </ol>
       )}
       {media.length > drawn ? (

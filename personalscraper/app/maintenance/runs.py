@@ -44,7 +44,7 @@ class ListedAction:
     unavailable: RefusalCode | None
 
 
-def _maintenance_job(request: RunRequest) -> MaintenanceJob | None:
+def maintenance_job(request: RunRequest) -> MaintenanceJob | None:
     """The maintenance action a request asks, if it asks one.
 
     Args:
@@ -114,7 +114,7 @@ class MaintenanceRuns:
         """
         with self._store.snapshot():
             open_requests = (*self._store.runs.running(), *self._store.runs.queued())
-        taken = {_maintenance_job(request) for request in open_requests}
+        taken = {maintenance_job(request) for request in open_requests}
         forbidden = Right.PIPELINE_CONTROL in actor.ceiling.forbidden
         return tuple(ListedAction(action, _unavailable(action, taken, forbidden)) for action in CATALOGUE.values())
 

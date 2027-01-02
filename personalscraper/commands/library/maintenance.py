@@ -428,6 +428,7 @@ def library_validate(
     deletions: list[str] = []
     corrections: list[Correction] = []
     unread: list[Unread] = []
+    tried: dict[str, set[str]] = {}
     if only is not None:
         from personalscraper.verify.checks.base import CheckStage
         from personalscraper.verify.checks.catalog import list_checks as _list_checks
@@ -524,6 +525,7 @@ def library_validate(
                 # The maintenance runner's run (see library-clean); none when typed by hand.
                 run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
                 journal=build_engine_ports(config).destruction,
+                tried=tried,
             )
         except KeyError as exc:
             raise typer.BadParameter(str(exc)) from exc
@@ -534,7 +536,7 @@ def library_validate(
         write_json(result, output_path)
     # What each check found is kept for the interface, by a verification of the whole library alone.
     if disk is None and category is None and not from_index:
-        record_results(config.paths.data_dir, result, only, unread=len(unread))
+        record_results(config.paths.data_dir, result, only, unread=len(unread), tried=tried)
 
     if for_interface():
         # THE MEDIA THEMSELVES, each with what is wrong with it, never the name of the file written on the server.
