@@ -1854,6 +1854,14 @@ def _build_acquisition_services(
         ranking=RankingPreview(
             standing_of=ratio_standing_of(open_store, tracker_economies(config.tracker.providers)),
             known_trackers=list(config.tracker.providers),
+            enabled_trackers=sorted(
+                (name for name, entry in config.tracker.providers.items() if entry.enabled),
+                key=lambda name: (
+                    config.tracker.priority.index(name)
+                    if name in config.tracker.priority
+                    else len(config.tracker.priority)
+                ),
+            ),
         ),
         search=ProviderSearch(
             clients=lambda: scoped_provider_clients(providers),

@@ -1,7 +1,7 @@
 {
   // Acquisition lobe configuration (RP3).
   // Copy this file to config/acquire.json5 and adjust as needed.
-  // The database must reside on the internal APFS volume (not under /Volumes/).
+  // The database must reside on the system disk, not an external or network one.
   // db_path defaults to paths.data_dir / "acquire.db" when not set.
   acquire: {
     db_path: null,

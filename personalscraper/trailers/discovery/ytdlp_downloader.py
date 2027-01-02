@@ -38,10 +38,10 @@ from personalscraper.logger import get_logger
 
 logger = get_logger(__name__)
 
-# APFS/HFS+ volume roots (macOS) — cookie files must live here for security.
+# The system disk's roots, macOS and Linux — cookie files must live here for security.
 # /private is included because macOS symlinks /tmp → /private/tmp and /var → /private/var;
 # path.resolve() dereferences the symlink, so we must also recognise the canonical prefix.
-_APFS_NATIVE_PREFIXES = ("/Users", "/opt", "/private", "/tmp", "/var")
+_APFS_NATIVE_PREFIXES = ("/Users", "/home", "/root", "/opt", "/private", "/tmp", "/var")
 
 # What yt-dlp says when YouTube refuses the machine. « Sign in to confirm your age » or « Private video.
 # Sign in if… » is about one video, and is not of them.

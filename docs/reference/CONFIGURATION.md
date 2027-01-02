@@ -66,13 +66,12 @@ secret never deactivates anything.
 | `FCM_SERVICE_ACCOUNT_FILE` | push | The path of the Firebase service-account JSON, the push channel's one secret (mode 600, outside every checkout). Empty: no push is sent. |
 | `HEALTHCHECK_URL` | Healthchecks | Gating for `notify.healthchecks`. |
 | `YOUTUBE_API_KEY` | trailers | The YouTube Data API key (100 quota units per search, 10 000 a day). Blank: the trailer search falls back to `yt-dlp`'s own search. |
-| `YOUTUBE_COOKIES_FILE` | trailers | A Netscape-format `cookies.txt` for `yt-dlp` (mode 600, on APFS-native storage). |
+| `YOUTUBE_COOKIES_FILE` | trailers | A Netscape-format `cookies.txt` for `yt-dlp` (mode 600, on the system disk). |
 | `YOUTUBE_COOKIES_FROM_BROWSER` | trailers | Alternative: read the cookies from a browser profile (`firefox`, `chrome`, `chromium`, `edge`, `opera`, `brave`, `safari`). |
 
 `.env.example` lists every key the code reads and is checked against it by `scripts/check_env_keys.py` (the test
-`tests/test_env_example_completeness.py` runs it); it also keeps `LIBRARY_ANALYZER_MAX_WORKERS`, which no code reads any more,
-and a few operator notes (announce URLs and the like) that are documentation only. The interface's secrets page lists the
-keys of that file and writes them, never reading a value back.
+`tests/test_env_example_completeness.py` runs it); it also keeps `LIBRARY_ANALYZER_MAX_WORKERS`, which no code reads any more.
+The interface's secrets page lists the keys of that file and writes them, never reading a value back.
 
 ## The overlays
 
