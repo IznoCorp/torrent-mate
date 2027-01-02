@@ -5,7 +5,8 @@ Usage (the standard library only, so any ``python3`` runs it)::
 
     tm_snapshot_check.py                                    the newest daily snapshot
     tm_snapshot_check.py ARCHIVE                            that one, wherever it is (the weekly mirror's too)
-    tm_snapshot_check.py --covers ~/.torrentmate/data       and every store of that folder is in it, as v1's
+    tm_snapshot_check.py --covers ~/.torrentmate/data       and every store of that folder is in it: production's here,
+                                                            the preprod's with data-staging; once for each folder
     tm_snapshot_check.py --max-age-hours 36                 and it is no older than that
 
 The archive is extracted into a temporary folder, deleted at the end. Then, for each file its manifest lists: size and
@@ -170,8 +171,30 @@ def restore_lines(archive: Path) -> tuple[list[tuple[bool, str]], set[str]]:
         return lines, {entry["path"] for entry in entries}
 
 
+#: Of each environment saved: its folder in the snapshot, how it is called, its three stores.
+_ENVIRONMENTS = {
+    "prod": ("v1", "production", ("library.db", "acquire.db", "app.db")),
+    "staging": ("staging", "the preprod", ("library-staging.db", "acquire-staging.db", "app-staging.db")),
+}
+
+
+def environment_of(data_dir: Path) -> str:
+    """Say which environment a data folder is.
+
+    Args:
+        data_dir: The data folder.
+
+    Returns:
+        What its ``.tm-environment`` names, or its own name when it holds none.
+    """
+    try:
+        return (data_dir / ".tm-environment").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "staging" if data_dir.name.endswith("-staging") else "prod"
+
+
 def cover_lines(held: set[str], data_dir: Path) -> list[tuple[bool, str]]:
-    """Judge that a snapshot holds every store and state file of v1's data folder.
+    """Judge that a snapshot holds every store and state file of an environment's data folder.
 
     Args:
         held: The paths the snapshot holds.
@@ -180,16 +203,22 @@ def cover_lines(held: set[str], data_dir: Path) -> list[tuple[bool, str]]:
     Returns:
         One ``(green, text)`` a file missing, or one green line.
     """
+    environment = environment_of(data_dir)
+    if environment not in _ENVIRONMENTS:
+        return [(False, f"{data_dir} is the folder of « {environment} », which no snapshot holds")]
+    folder, called, stores = _ENVIRONMENTS[environment]
     live = [
         path.name
         for pattern in ("*.db", "*.json")
         for path in sorted(data_dir.glob(pattern))
-        if path.is_file() and not path.name.endswith(_LEFT_OUT)
+        if path.is_file()
+        and not path.name.endswith(_LEFT_OUT)
+        and not (folder == "staging" and ".before-" in path.name)
     ]
-    wanted = sorted({*live, "library.db", "acquire.db", "app.db"})
-    missing = [name for name in wanted if f"v1/{name}" not in held]
-    lines = [(False, f"{data_dir}/{name} is not in the snapshot") for name in missing]
-    return lines or [(True, f"the snapshot holds the {len(wanted)} stores and state files of {data_dir}")]
+    wanted = sorted({*live, *stores})
+    missing = [name for name in wanted if f"{folder}/{name}" not in held]
+    lines = [(False, f"{called}: {data_dir}/{name} is not in the snapshot") for name in missing]
+    return lines or [(True, f"{called}: the snapshot holds the {len(wanted)} stores and state files of {data_dir}")]
 
 
 def client_lines(backups: Path, max_age_hours: float | None) -> list[tuple[bool, str]]:
@@ -227,7 +256,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("archive", type=Path, nargs="?", help="default: the newest daily snapshot")
     parser.add_argument("--backups", type=Path, default=Path.home() / ".torrentmate" / "backups")
-    parser.add_argument("--covers", type=Path, help="v1's data folder: paths.data_dir of config-prod")
+    parser.add_argument(
+        "--covers", type=Path, action="append", default=[], help="a data folder: production's, the preprod's"
+    )
     parser.add_argument("--max-age-hours", type=float)
     args = parser.parse_args(argv)
     archive = args.archive or max((args.backups / "daily").glob("tm-data-*.tar.gz"), default=None)
@@ -240,8 +271,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         lines.append((age <= args.max_age_hours, f"{archive.name} is {age:.0f} h old (at most {args.max_age_hours:g})"))
     restored, held = restore_lines(archive)
     lines += restored
-    if args.covers is not None:
-        lines += cover_lines(held, args.covers)
+    for folder in args.covers:
+        lines += cover_lines(held, folder)
     if args.archive is None:
         lines += client_lines(args.backups, args.max_age_hours)
     print(archive)
