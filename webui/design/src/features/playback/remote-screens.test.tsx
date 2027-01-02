@@ -3,7 +3,7 @@
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import i18next from "../../i18n";
 import type { Remote, Schemas } from "../../lib/contract-schemas";
@@ -81,6 +81,9 @@ beforeEach(async () => {
 
 describe("while the remote is off", () => {
   it("draws nothing of it: no card, no strip, no start button, and « Lecture » is the page without it", () => {
+    // One instant for both drawings: a place on a bar follows the clock.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
     ui.rights = ["playback.view"];
     const without = drawn(createElement(PlayingTab), read(OFF));
     ui.rights = ["playback.view", "playback.command"];
