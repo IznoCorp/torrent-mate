@@ -28,7 +28,6 @@ class Circle(StrEnum):
 class DeviceKind(StrEnum):
     """What a device is, as the interface draws it."""
 
-    APPLE_TV = "appleTv"
     TELEVISION = "television"
     PHONE = "phone"
     TABLET = "tablet"
@@ -38,7 +37,20 @@ class DeviceKind(StrEnum):
 
 
 #: Systems and applications that say a television.
-_TELEVISIONS = ("webos", "tizen", "vidaa", "(tv)", "android tv", "roku", "firetv", "playstation", "xbox", "netcast")
+_TELEVISIONS = (
+    "tvos",
+    "apple tv",
+    "webos",
+    "tizen",
+    "vidaa",
+    "(tv)",
+    "android tv",
+    "roku",
+    "firetv",
+    "playstation",
+    "xbox",
+    "netcast",
+)
 _BROWSERS = ("chrome", "firefox", "safari", "edge", "opera", "plex web")
 _COMPUTERS = ("windows", "macos", "osx", "linux")
 
@@ -56,9 +68,7 @@ def device_kind(platform: str, product: str, name: str) -> DeviceKind:
     """
     system, application, called = platform.lower(), product.lower(), name.lower()
     said = f"{system} {application}"
-    if system == "tvos" or "apple tv" in f"{said} {called}":
-        return DeviceKind.APPLE_TV
-    if any(one in said for one in _TELEVISIONS):
+    if any(one in f"{said} {called}" for one in _TELEVISIONS):
         return DeviceKind.TELEVISION
     if "ipad" in called or system == "ipados":
         return DeviceKind.TABLET

@@ -4,6 +4,6 @@
     record: true, // hear, record and import the viewings; false = no listener
     keep_days: null, // null keeps everything; a number forgets the older viewings
     remote: true, // command the players; false hides everything of the remote
-    remote_devices: null, // Plex identifiers that may be commanded; null = all in production, none elsewhere
+    remote_devices: null, // Plex identifiers that may be commanded; null = every one Plex announces (none in development)
   },
 }

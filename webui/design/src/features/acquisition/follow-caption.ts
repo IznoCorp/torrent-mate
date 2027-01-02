@@ -81,6 +81,19 @@ export function followedNote(follow: Follow, rights: Rights, named = false): str
 }
 
 /**
+ * The reasons its row of « Suivis » says: a refused identifier first, which its count alone calls « sans conclusion ».
+ * Its panel leads with that sentence of its own, and a grab refused for the identifier already says it.
+ *
+ * @param follow The follow.
+ * @param scheduled The scheduler's next fire, as `followReasons` reads it.
+ * @returns The sentences, in the order the row says them.
+ */
+export function rowReasons(follow: Follow, scheduled: string | null | undefined): string[] {
+  const refused = follow.searchKeyRefused === true && follow.grabFailed !== "key_refused";
+  return [...(refused ? [i18next.t("screens.acquisition.searchKeyRefused")] : []), ...followReasons(follow, scheduled)];
+}
+
+/**
  * Why a follow stands where it does: one line of its row, and whole in its panel.
  *
  * @param follow The follow.

@@ -19,7 +19,7 @@ import { still } from "./remote-variants";
 import { RemoteStrip, STRIP_HEIGHT } from "./remote-strip";
 import { RemoteView } from "./remote-view";
 
-const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false }));
+const ui = vi.hoisted(() => ({ remoteOn: true, rights: [] as string[], beside: false }));
 
 vi.mock("../../lib/beside", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/beside")>()),
@@ -30,7 +30,7 @@ vi.mock("../../lib/store-access", () => ({
 }));
 vi.mock("../../lib/account", () => ({
   useRights: () => ({
-    known: true, holds: (right: string) => ui.rights.includes(right),
+    known: true, remoteOn: ui.remoteOn, holds: (right: string) => ui.rights.includes(right),
     holdsAny: (rights: string[]) => rights.some((right) => ui.rights.includes(right)),
   }),
 }));
@@ -40,7 +40,7 @@ const EPISODE: Schemas["MediumPlayed"] = {
   medium: { provider: "tvdb", providerId: "990101" },
 };
 const LIVING: Schemas["RemoteDevice"] = {
-  device: { id: 1, name: "Apple TV du salon", kind: "appleTv" }, state: "ready", seenAt: 0, playing: EPISODE,
+  device: { id: 1, name: "Télé du salon", kind: "television" }, state: "ready", seenAt: 0, playing: EPISODE,
 };
 const ALL: Schemas["RemoteVerb"][] = ["play", "pause", "stop", "seek", "next", "previous", "jump", "audio", "subtitles", "volume"];
 const remote = (patch: Partial<Remote> = {}): Remote => ({
@@ -73,6 +73,7 @@ const read = (devices: Devices, one: Remote = remote()): [readonly unknown[], un
 const SHEET = createElement(PlayOnTelevision, { provider: "tvdb", providerId: "990101", kind: "show", title: "Les Veilleurs de brume" });
 
 beforeEach(async () => {
+  ui.remoteOn = true;
   await i18next.changeLanguage("fr");
   resetRemoteSession();
   ui.rights = ["playback.view", "playback.command"];
@@ -84,6 +85,7 @@ describe("while the remote is off", () => {
     // One instant for both drawings: a place on a bar follows the clock.
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => void vi.useRealTimers());
+    ui.remoteOn = false;
     ui.rights = ["playback.view"];
     const without = drawn(createElement(PlayingTab), read(OFF));
     ui.rights = ["playback.view", "playback.command"];
@@ -110,7 +112,7 @@ describe("while a television is ready", () => {
     expect(drawn(createElement(RemoteStrip), read(ON))).toContain('data-part="remote/strip"');
     const sheet = drawn(SHEET, read(ON));
     expect(sheet).toContain('data-part="remote/start"');
-    expect(sheet).toContain("Apple TV du salon");
+    expect(sheet).toContain("Télé du salon");
   });
 
   it("offers a show after what plays only once its next episode is known", () => {
@@ -139,16 +141,19 @@ describe("while a television is ready", () => {
     expect(drawn(createElement(RemoteView, { device: LIVING, layout: "screen" }), read(ON))).not.toContain("Théo");
   });
 
-  it("draws no start button where the television's application is too old, and says it in words", () => {
-    const old: Schemas["RemoteDevice"] = {
-      device: LIVING.device, state: "outdated", seenAt: 0, version: "2026.24.1", requiredVersion: "2027.0",
-    };
-    const devices: Devices = { devices: [old], everReady: false };
-    // Nothing was ever ready here: the sheet offers nothing.
-    expect(drawn(SHEET, read(devices))).toBe("");
-    const html = drawn(createElement(RemoteView, { device: old, layout: "screen" }), read(devices));
-    for (const said of ["2026.24.1", "2027.0", "elle apparaîtra d&#x27;elle-même"]) expect(html).toContain(said);
-    expect(html).not.toContain('data-part="remote/transport"');
+  // « pourquoi je vois Apple TV dans la liste alors que l'app ne la voit pas », the operator, 2027-01-02: what Plex does
+  // not announce is nowhere, and no word tells why.
+  it("says that no player was found and where they are looked for, and names none", () => {
+    const none: Devices = { devices: [], everReady: false };
+    ui.rights = ["playback.command"];
+    expect(drawn(SHEET, read(none))).toBe("");
+    const page = drawn(createElement(PlaybackPage), read(none));
+    for (const part of ["remote/none", "remote/network"]) expect(page).toContain(`data-part="${part}"`);
+    expect(page).not.toContain('data-part="remote/card"');
+  });
+
+  it("says under the remote itself where the players are looked for", () => {
+    expect(drawn(createElement(RemoteView, { device: LIVING, layout: "screen" }), read(ON))).toContain('data-part="remote/network"');
   });
 });
 

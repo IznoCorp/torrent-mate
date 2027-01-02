@@ -32,7 +32,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, isRequestFailure, read } from "../../lib/query-client";
-import { asksSomebody, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, setAsideCards, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
+import { asksSomebody, failedStepOf, goesOnAlone, isBlock, ladderIdOf, heldUp, leftByTheTriage, plexCheckOwed, seasonCode, setAsideCards, standsFor, tabHolding, todoCards, triageWait } from "../../lib/arrival-slots";
 import { removalMedium, removalTarget } from "../../lib/staged-removal";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, heldRead, journeyAddress, liveFirst, readableCards, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -42,7 +42,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { downloadChip, downloadSentences, downloadShare } from "../../lib/download-standing";
 import { filingCardLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
-import { causeSentence, plexCheckSaid } from "./card-markup";
+import { cardStanding, causeSentence, plexCheckSaid, stopSaid } from "./card-markup";
 import { requesterName } from "../../lib/co-followers";
 import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksAnother, asksAudio, asksYear, abandonedInPlace, mayKeep, mayLeaveBroken, mayLookAgain, reasonInWords, videoBroken } from "../../lib/reasons";
@@ -124,6 +124,9 @@ function timeWords(stage: Stage, lived: boolean, closed = false): string {
   // A RUNG THE JOURNEY WILL NOT REACH — it closed, or ended, before it — is not applicable, never
   // « à venir » nor a bare mark (row 866 (c)).
   if (stage.state === "skipped") return lived ? i18next.t("surfaces.ladder.notApplicable") : NO_TIME;
+  // A STOP IS SAID: « — » beside it read as a stage nothing was known of.
+  if (stage.state === "blocked") return i18next.t(asksSomebody(stage) || goesOnAlone(stage)
+    ? "surfaces.ladder.waitingUntimed" : "surfaces.ladder.stoppedUntimed");
   const words = WITHOUT_TIME[stage.state];
   return words ? i18next.t(words) : NO_TIME;
 }
@@ -141,9 +144,36 @@ function stageLine(stage: Stage, name: string, lived = true, closed = false) {
   return {
     c: name,
     v: timeWords(stage, lived, closed),
-    pip: asksSomebody(stage) ? TRACE_PIP : STAGE_PIP[stage.state] ?? "neutral",
+    pip: asksSomebody(stage) || goesOnAlone(stage) ? TRACE_PIP : STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
+}
+
+/**
+ * What stops a journey, in its card's own sentence.
+ *
+ * @param own The sheet's card, if any.
+ * @returns The sentence; undefined for a journey nothing stops, a closed one, and a failed step, whose whole reason
+ *     stands above the acts.
+ */
+function stopOf(own: QueueCard | undefined): string | undefined {
+  if (own === undefined || own.closure != null || failedStepOf(own) !== undefined || isStop(own.failedReason)) return undefined;
+  const rung = own.ladder?.find((one) => one.state === "blocked" && one.reason !== undefined);
+  return rung === undefined ? undefined : stopSaid(own, rung);
+}
+
+/**
+ * What a request with no journey yet waits on, in its card's own sentence: what its search refused, why its grab or
+ * the picked release was not taken, the identifier the trackers refuse. The ladder alone said « cherché » and no more.
+ *
+ * @param own The sheet's card, if any.
+ * @returns The sentence, or undefined for a card that names no such thing.
+ */
+function requestWaitsOn(own: QueueCard | undefined): string | undefined {
+  if (own === undefined || own.journeyId != null || own.closure != null) return undefined;
+  const named = own.grabFailed != null || own.pickHeld != null || own.trackerKeyRefused === true
+    || own.allFiltered === true || own.searchRefusals !== undefined;
+  return named ? cardStanding(own).sentence : undefined;
 }
 
 /**
@@ -554,6 +584,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // WHAT ITS CARD SAYS SHORT is said whole here: the trackers by their names, the maintenance that runs before it.
   const waits = own?.closure != null ? undefined : own?.ladder?.find((rung) => rung.reason === "queued"
     || (rung.reason === "tracker_unreachable" && !isBlock(own)));
+  const stop = held === null && waits === undefined ? stopOf(own) : undefined;
+  // A WAIT ALREADY SAID IS SAID ONCE: the card's own sentence is then the same.
+  const why = waits === undefined ? requestWaitsOn(own) : undefined;
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   const wholeSeason = wholeSeasonSaid(own);
   const copy = stages.find((stage) => stage.filing != null)?.filing ?? undefined;
@@ -597,8 +630,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.releaseCost === undefined || !heldRights().holds("library.details") ? [] : [{
         type: "note" as const, text: takenInWords(own.releaseCost),
       }]),
-      // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL, from the ask to the filing: the copy in place stays until then.
-      ...(own?.replacing === true ? [{ type: "note" as const, text: translate("panels.journey.replacing") }] : []),
+      // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL: until the filing the copy in place stays, and from then on it is gone.
+      ...(own?.replacing === true ? [{
+        type: "note" as const, text: translate(filedDone(stages) ? "panels.journey.replaced" : "panels.journey.replacing"),
+      }] : []),
       ...(own?.subtitlesAccepted === true
         ? [{ type: "note" as const, text: translate("panels.follow.subtitlesAccepted") }] : []),
       // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
@@ -611,6 +646,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
       ...(waits === undefined ? [] : [{ type: "note" as const, text: causeSentence(waits) }]),
+      // A REQUEST THAT WAITS SAYS WHY, in its card's own sentence.
+      ...(why === undefined ? [] : [{ type: "note" as const, text: why }]),
+      // A JOURNEY STOPPED SAYS WHY, in its card's own sentence: a failed step says its whole one above the acts.
+      ...(stop === undefined ? [] : [{ type: "note" as const, text: stop }]),
       // FILED, AND PLEX IS ASKED: nothing is wrong, and it says so, since when and until when (operator, 2026-12-30:
       // « on peut pas savoir est-ce qu'il y a vraiment un problème »). A check that found something says that instead. // french-ok: operator verbatim
       ...(own === undefined || own.closure != null || own.plexMatch != null || own.failedStep != null || isBlock(own) || !plexCheckOwed(own) ? []
@@ -682,8 +721,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         : { type: "note", text: copy === undefined ? translate("panels.journey.provenanceNote") : filingCardLine(copy) },
       // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, once, above the acts that answer it (row 949): its card says the
       // step and a short cause, the whole sentence with its way out is here — the same words the run page says.
-      own?.failedStep == null && !isStop(own?.failedReason) ? null
-        : { type: "note", text: failureInWords(own?.failedStep ?? "", own?.failedReason) },
+      own === undefined || (failedStepOf(own) === undefined && !isStop(own.failedReason)) ? null
+        : { type: "note", text: failureInWords(failedStepOf(own) ?? "", own?.failedReason) },
       // A FILM NO SOURCE DATES IS DATED HERE, above the act that sends the year, for whoever may send it.
       yearAsked ? { type: "filmYear", journeyId: carriedId(own?.journeyId), ...(typedYear === undefined ? {} : { typed: typedYear }) } : null,
       {

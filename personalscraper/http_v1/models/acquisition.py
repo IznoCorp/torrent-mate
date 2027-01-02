@@ -113,6 +113,8 @@ _AUDIO_TIERS: Final = frozenset(get_args(AudioTierName))
 
 #: The contract's ``HeldPick``: why the release a person picked was not taken, while its row is held for that pick.
 HeldPick = Literal["gone", "failed", "over_size", "not_freeleech", "not_better", "off_profile"]
+#: The contract's ``SearchUnread``: what stopped a search that concluded nothing.
+SearchUnread = Literal["silent", "partly", "not_asked", "failed"]
 #: The contract's ``GrabFailure``: why a request still waits after a grab.
 GrabFailure = Literal[
     "fetch_failed",
@@ -382,6 +384,7 @@ class FollowModel(ContractModel):
             hold (an outage, a broken key, an API error); left out otherwise.
         search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;
             left out otherwise.
+        search_unread: What stopped the latest search that concluded nothing; left out otherwise.
         ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
@@ -429,6 +432,7 @@ class FollowModel(ContractModel):
     all_filtered: bool | None = None
     search_inconclusive: bool | None = None
     search_key_refused: bool | None = None
+    search_unread: SearchUnread | None = None
     ask_counts: AskCountsModel | None = None
     owned: int | None = None
     aired: int | None = None
@@ -490,6 +494,8 @@ class FollowModel(ContractModel):
         inconclusive: dict[str, Any] = {"search_inconclusive": True} if view.search_inconclusive else {}
         if view.search_key_refused:
             inconclusive["search_key_refused"] = True
+        if view.search_unread is not None:
+            inconclusive["search_unread"] = view.search_unread
         # Left out, not null, where no row waits on a search: the same reading.
         asks: dict[str, Any] = (
             {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}

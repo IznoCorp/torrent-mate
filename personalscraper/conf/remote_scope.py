@@ -1,9 +1,9 @@
 """Which Plex players this environment may command.
 
-Development and preprod share the real Plex server: a trial there would act on a real television of the home. So a
-sandbox commands only the devices ``playback.remote_devices`` lists (none by default); production commands every
-device unless the list is written. :class:`~personalscraper.api.plex_remote.PlexRemote` is built with
-:func:`may_command` and asks it before each request.
+Every player Plex announces, in production as on the preprod, unless ``playback.remote_devices`` narrows them.
+Development shares the real Plex server and is where automated trials run: it commands the listed devices alone, none
+by default, so that a trial never acts on a real television. :class:`~personalscraper.api.plex_remote.PlexRemote` is
+built with :func:`may_command` and asks it before each request.
 """
 
 from __future__ import annotations
@@ -32,5 +32,5 @@ def may_command(config: Config, machine_id: str) -> bool:
         return False
     listed = config.playback.remote_devices
     if listed is None:
-        return current_environment() is Environment.PROD
+        return current_environment() is not Environment.DEV
     return machine_id in listed
