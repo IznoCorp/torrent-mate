@@ -3,7 +3,8 @@
 This is v1's web process in every environment. It mounts
 :func:`~personalscraper.http_v1.app.create_v1_app` at :data:`~personalscraper.http_v1.app.V1_PREFIX`
 (its routes are prefix-less) and, when it is given one, the published interface on every other
-path (:mod:`~personalscraper.http_v1.interface`); no v0 route. Building it brings an
+path (:mod:`~personalscraper.http_v1.interface`), and the MCP endpoint at ``/mcp``
+(:mod:`~personalscraper.http_v1.mcp`); no v0 route. Building it brings an
 existing index to the code's schema, and refuses one newer than the code. Answers over 1 KB are
 compressed here, whatever the reverse proxy does. Starlette runs no mounted application's
 lifespan, so the parent's enters :func:`~personalscraper.http_v1.app.v1_lifespan`.
@@ -23,8 +24,10 @@ from typing import TYPE_CHECKING, Final
 
 from fastapi import FastAPI
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from personalscraper import __version__
 from personalscraper.app.composition import build_app_services, ensure_index_schema
 from personalscraper.conf.environment import current_environment
 from personalscraper.conf.models.config import Config
@@ -32,6 +35,8 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import V1_PREFIX, create_v1_app, v1_lifespan
 from personalscraper.http_v1.interface import add_interface
+from personalscraper.http_v1.mcp import MCP_PATH
+from personalscraper.http_v1.mcp.endpoint import McpEndpoint
 from personalscraper.http_v1.security_headers import SecurityHeaders
 
 if TYPE_CHECKING:
@@ -94,6 +99,10 @@ def build_standalone_v1_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount(V1_PREFIX, v1_app)
+    # Before the interface, whose route takes every other path. A class instance: Starlette hands it
+    # every method.
+    endpoint = McpEndpoint(v1_app, services.assistant_accesses, enabled=config.mcp.enabled, version=__version__)
+    app.router.routes.append(Route(MCP_PATH, endpoint=endpoint))
     if interface is not None:
         add_interface(app, interface, services.sessions, current_environment().value, services.build_info.commit)
     app.add_middleware(GZipMiddleware, minimum_size=_COMPRESS_FROM_BYTES)

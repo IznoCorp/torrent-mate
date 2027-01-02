@@ -14,6 +14,8 @@ const SESSION = new Set([
   "updateNotificationPreference", "registerPushDevice", "unregisterPushDevice", "dismissClosure",
   // An act the account asked itself, taken back while it waits.
   "cancelQueuedAct",
+  // An access the account gives its own assistant, and takes back.
+  "createAssistantAccess", "revokeAssistantAccess",
 ]);
 
 describe("every operation names the right it asks for", () => {

@@ -4,7 +4,7 @@
 // The map is domain knowledge and lives with the domain (invariant 10,
 // D-L10-1). `app/live-updates.ts` names this feature and nothing more.
 import type { LiveRule } from "../../lib/live-rule";
-import { ACCOUNTS_KEY, ACCOUNT_KEY, NOTICES_KEY, PREFERENCES_KEY, SESSIONS_KEY } from "../../lib/query-keys";
+import { ACCOUNTS_KEY, ACCOUNT_KEY, NOTICES_KEY, PREFERENCES_KEY, SESSIONS_KEY, ACCESSES_KEY } from "../../lib/query-keys";
 
 /** What a server event refreshes on the account. */
 export const accountLiveRules: readonly LiveRule[] = [
@@ -18,7 +18,7 @@ export const accountLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["OwnAccountMoved"],
-    keys: [ACCOUNT_KEY, PREFERENCES_KEY, SESSIONS_KEY, NOTICES_KEY],
+    keys: [ACCOUNT_KEY, PREFERENCES_KEY, SESSIONS_KEY, NOTICES_KEY, ACCESSES_KEY],
     because:
       "a device signed in or was signed out, something was told, or the account chose its language or what it is "
       + "notified of on another device: an open Profil said neither, a sign-in the person "

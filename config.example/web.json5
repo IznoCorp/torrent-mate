@@ -1,6 +1,10 @@
 {
   // TorrentMate web UI server configuration.
   // See docs/features/tm-shell/DESIGN.md §4.3.
+  // The MCP server assistants connect to (docs/reference/mcp-server.md).
+  mcp: {
+    enabled: true, // /mcp answers only to an access key an account created; false = the address answers 404
+  },
   web: {
     enabled: true,
     host: "127.0.0.1",

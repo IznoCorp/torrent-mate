@@ -500,6 +500,218 @@
         }
       }
     },
+    "/auth/assistant-accesses": {
+      "get": {
+        "operationId": "readAssistantAccesses",
+        "x-rights": null,
+        "summary": "The assistant accesses of the account, and of every account for an Admin",
+        "description": "The accesses not revoked, the newest first, an expired one said `expired`; never a key. An Admin reads every account's, each carrying `account` when it is not its own. `enabled` false means this installation serves no assistant (`mcp.enabled`): `path` answers 404. A session act: no right. Never open to an assistant.",
+        "tags": [
+          "authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "the accesses, and where assistants connect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "whether assistants are served"
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "the path assistants connect to, on the interface's own origin"
+                    },
+                    "accesses": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AssistantAccess"
+                      }
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "path",
+                    "accesses"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAssistantAccess",
+        "x-rights": null,
+        "summary": "Give the account a new assistant access",
+        "description": "Answers the access key ONCE: the server keeps only its hash, and this write takes no `Idempotency-Key` so no answer holding a key is ever stored. The key is accepted as `Authorization: Bearer` on the MCP endpoint only, acts as this account with its rights read at each call, and ends with its expiry, its revocation, or whatever ends the account's sessions together. Refused 409 `access.limit` past 20 accesses still valid. A session act: no right; refused on a read-only instance. Never open to an assistant.",
+        "tags": [
+          "authentication"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "what the access is for"
+                  },
+                  "reach": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "full"
+                    ],
+                    "description": "`read` when left out"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "description": "7, 30, 90 (when left out) or 365"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "the key, this once, and the access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "access": {
+                      "$ref": "#/components/schemas/AssistantAccess"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "access"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/auth/assistant-accesses/{accessId}": {
+      "delete": {
+        "operationId": "revokeAssistantAccess",
+        "x-rights": null,
+        "summary": "Revoke an assistant access, at once",
+        "description": "The access's next call is refused 401. The account's own, or any for an Admin; any other number is refused 404 `access.unknown`, the same answer for all. A session act: no right; refused on a read-only instance. Never open to an assistant.",
+        "tags": [
+          "authentication"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "accessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "the access"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/notifications/preferences": {
       "get": {
         "operationId": "readNotificationPreferences",
@@ -2487,6 +2699,7 @@
         "operationId": "createFollow",
         "x-rights": "acquisition.request",
         "summary": "Follow a title",
+        "description": "Follows a film or a show, which is then searched and downloaded. The account joins the follow when one exists. Take `provider` and `providerId` from `searchProviders`: a title alone is no identity.",
         "tags": [
           "acquisition"
         ],
@@ -2574,6 +2787,7 @@
         "operationId": "updateFollow",
         "x-rights": "acquisition.follow",
         "summary": "Pause or resume a follow",
+        "description": "`status` `disabled` pauses the follow; `pending` resumes a film, `up_to_date` a show. `followedId` is one of `readFollows`.",
         "tags": [
           "acquisition"
         ],
@@ -3323,6 +3537,7 @@
           "acquisition.pilot.any"
         ],
         "summary": "Claim now what the last search found for one follow",
+        "description": "Queues a download for one follow. `releaseId` is a `Release.id` of `readReleases`; without it, what the last search marked takeable is taken.",
         "tags": [
           "acquisition"
         ],
@@ -4235,6 +4450,7 @@
           "acquisition.pilot.any"
         ],
         "summary": "Put one journey back in the queue",
+        "description": "Puts one journey of `readAcquisitionQueue` back in the queue, from the step it stopped on.",
         "tags": [
           "acquisition"
         ],
@@ -4990,6 +5206,7 @@
         "operationId": "continueStagedMedia",
         "x-rights": "pipeline.control",
         "summary": "Send a staged item back through the pipeline",
+        "description": "Resumes a staged medium. `outcome` `left` leaves the folder as it is and dismisses the decision waiting on it; `resolved` agrees with a candidate. To pick a candidate use `resolveDecision`.",
         "tags": [
           "staging"
         ],
@@ -5237,6 +5454,7 @@
         "operationId": "runPipeline",
         "x-rights": "pipeline.control",
         "summary": "Start a run, or queue one visibly",
+        "description": "Queues a run of the pipeline, or joins the equal one already waiting: the answer is `queued` or `running`, never a finished run. `readPipeline` says how it goes.",
         "tags": [
           "pipeline"
         ],
@@ -5720,6 +5938,7 @@
         "operationId": "dismissDecision",
         "x-rights": "pipeline.control",
         "summary": "Leave the folder as it is",
+        "description": "Dismisses a pending decision of `readDecisions`: the folder stays as it is and nothing is scraped again.",
         "tags": [
           "decisions"
         ],
@@ -5783,6 +6002,7 @@
         "operationId": "searchForDecision",
         "x-rights": "pipeline.control",
         "summary": "Search the providers by hand for one decision",
+        "description": "Searches the providers with `query` for the candidates of one pending decision. Nothing is applied.",
         "tags": [
           "decisions"
         ],
@@ -6178,6 +6398,7 @@
         "operationId": "runMaintenanceAction",
         "x-rights": "pipeline.control",
         "summary": "Run one maintenance action",
+        "description": "Queues one action of `readMaintenanceActions`. Without `dryRun` the run is the preview where the action has one, which changes nothing; a real run is asked by `dryRun` false.",
         "tags": [
           "maintenance"
         ],
@@ -6706,7 +6927,7 @@
           }
         },
         "x-unseeded": "whether a restart is owed and whether the file moved under the edit. Derived from the request.",
-        "description": "Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`: the validator's rule each key breaks, `limits`: the bound of a rule that has one, empty for the others), `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`); 503 `download.client_unavailable` (`stopRunningCrossSeeds` over a write turning a switch off, and no download client answering: nothing is written)."
+        "description": "Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`: the validator's rule each key breaks, `limits`: the bound of a rule that has one, empty for the others), `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`); 503 `download.client_unavailable` (`stopRunningCrossSeeds` over a write turning a switch off, and no download client answering: nothing is written). An assistant (MCP) writes only the keys of its permitted list: any other refuses the whole save."
       }
     },
     "/config/restart-web": {
@@ -7053,6 +7274,7 @@
         "operationId": "setWatcher",
         "x-rights": "pipeline.control",
         "summary": "Turn the automatic trigger on or off, and say which it now is",
+        "description": "Turns on or off the trigger that starts a run when a download completes.",
         "tags": [
           "pipeline"
         ],
@@ -9184,6 +9406,7 @@
         "operationId": "reassignRequester",
         "x-rights": "acquisition.reassign",
         "summary": "Move one requester of an acquisition to another account",
+        "description": "Moves a follow or a queued card from the account `from` to the account `to`.",
         "tags": [
           "acquisition"
         ],
@@ -9464,6 +9687,7 @@
         "operationId": "setAcquisitionPause",
         "x-rights": "acquisition.pause.own",
         "summary": "Set the caller's pause on one acquisition",
+        "description": "Sets or lifts the caller's own pause on a follow: it stops only once every follower has paused it.",
         "tags": [
           "acquisition"
         ],
@@ -9671,6 +9895,7 @@
         "operationId": "updateAccount",
         "x-rights": "accounts.manage",
         "summary": "Assign an account its one role",
+        "description": "Puts an account on its one role. `accountId` and the role ids are those of `readAccounts`.",
         "tags": [
           "authentication"
         ],
@@ -9886,6 +10111,7 @@
         "operationId": "updateRole",
         "x-rights": "accounts.manage",
         "summary": "Rename a role or set its rights",
+        "description": "Renames a role or replaces its rights. A system role is not renamed, and the Admin role holds no list of rights.",
         "tags": [
           "authentication"
         ],
@@ -11379,7 +11605,7 @@
         "operationId": "correctFolderIdentity",
         "x-rights": "pipeline.control",
         "summary": "Say what a filed medium is",
-        "description": "The decision of each folder is opened and settled in one go, and its scrape asked: nothing waits for the person after it. The scrape reads the new medium whole from its provider, renames the folder, moves the files shown out of it to a place of the same disk (« Maintenance », `readQuarantine`, given back by `returnQuarantined`), then writes the new sheet and images. A failure on the way puts them back, or is finished by the relaunch. While a run, a filing or a deletion holds the library or a folder, the choice is taken all the same, and its scrape waits its turn. REFUSED BEFORE ANYTHING MOVES: 409 `decision.started` while a journey works on it, `library.folders_changed` when the files are not those shown (`seen`), `library.folder_unreadable`, `library.id_elsewhere` when another folder holds the medium chosen (`params.folder`, `params.title`), `decision.medium_gone`; 503 `library.disk_away` (`params.disk`). A name another folder bears is known once the provider is read: the scrape is refused `library_folder_taken`, the folder as it was.",
+        "description": "The decision of each folder is opened and settled in one go, and its scrape asked: nothing waits for the person after it. The scrape reads the new medium whole from its provider, renames the folder, moves the files shown out of it to a place of the same disk (« Maintenance », `readQuarantine`, given back by `returnQuarantined`), then writes the new sheet and images. A failure on the way puts them back, or is finished by the relaunch. While a run, a filing or a deletion holds the library or a folder, the choice is taken all the same, and its scrape waits its turn. REFUSED BEFORE ANYTHING MOVES: 409 `decision.started` while a journey works on it, `library.folders_changed` when the files are not those shown (`seen`), `library.folder_unreadable`, `library.id_elsewhere` when another folder holds the medium chosen (`params.folder`, `params.title`), `decision.medium_gone`; 503 `library.disk_away` (`params.disk`). A name another folder bears is known once the provider is read: the scrape is refused `library_folder_taken`, the folder as it was. An assistant (MCP) names exactly one of `ref`, `folder` and `decisionId`.",
         "tags": [
           "library"
         ],
@@ -21841,6 +22067,10 @@
           "plex.pin_expired",
           "session.unknown",
           "session.current",
+          "access.unknown",
+          "access.limit",
+          "access.read_only",
+          "access.closed",
           "device.unknown",
           "device.token_dead",
           "password.current_wrong",
@@ -26424,6 +26654,68 @@
         "required": [
           "id",
           "name"
+        ]
+      },
+      "AssistantAccess": {
+        "type": "object",
+        "description": "One access an account gave to an assistant; never its key.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the one `revokeAssistantAccess` takes"
+          },
+          "name": {
+            "type": "string",
+            "description": "what the account named it"
+          },
+          "reach": {
+            "type": "string",
+            "enum": [
+              "read",
+              "full"
+            ],
+            "description": "`read`: reads only; `full`: all its account may do"
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "epoch seconds"
+          },
+          "expiresAt": {
+            "type": "number",
+            "description": "when it stops being accepted, epoch seconds"
+          },
+          "lastUsedAt": {
+            "type": "number",
+            "description": "its last use, epoch seconds; left out while never used"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "past its expiry"
+          },
+          "account": {
+            "type": "object",
+            "description": "the account it acts as, when that is not the reader's own (an Admin reads every account's)",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reach",
+          "createdAt",
+          "expiresAt",
+          "expired"
         ]
       }
     },

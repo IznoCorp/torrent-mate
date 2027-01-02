@@ -175,6 +175,10 @@ figure and a special character). The other accounts are made in the interface, Â
 The scheduled jobs (the search for what you follow, the nightly scans) stay off until `schedules.enabled` is true in
 `config/schedules.json5`.
 
+Assistants connect to `/mcp` on the same address ([`mcp-server.md`](mcp-server.md)). A reverse proxy that sends
+the whole host to `web` needs nothing; one that routes by path must send `/mcp` to it too, pass the
+`Authorization` header and keep `Host`, and its access log must not record that header.
+
 ## Run it
 
 - **In development**, run a command directly (`personalscraper run`, `personalscraper library-scan`, â€¦); the commands are in

@@ -221,7 +221,9 @@ It changes nothing of who sees what in « Lecture », of the remote or of the no
 shared profile brings arrive with the next refresh of the suggestions.
 
 Your profile holds your language, the notifications you receive, and your open
-sessions, each of which you may end. The theme, light, dark or the device's, is in the menu.
+sessions, each of which you may end. « Accès pour un assistant » there creates a key with which an assistant
+(an MCP client) does what your account does, read only unless you say otherwise; you see your accesses and revoke
+one at once, and an Admin every account's ([`mcp-server.md`](mcp-server.md)). The theme, light, dark or the device's, is in the menu.
 
 The design reference of the interface is the maquette under `webui/design/`; its developer notes are `webui/README.md`.
 

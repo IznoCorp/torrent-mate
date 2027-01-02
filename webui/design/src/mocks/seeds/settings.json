@@ -1389,6 +1389,12 @@
       },
       {
         "file": "web",
+        "key": "mcp.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "web",
         "key": "web.enabled",
         "type": "boolean",
         "raw": true

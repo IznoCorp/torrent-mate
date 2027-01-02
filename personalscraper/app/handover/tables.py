@@ -75,6 +75,7 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "component_state": (LEFT, _ENVIRONMENT),
     "configuration_boot": (LEFT, _ENVIRONMENT),
     "destructive_op": (LEFT, "the preprod's journal of its own deletions"),
+    "assistant_access": (LEFT, _ENVIRONMENT),
     "ended_session": (LEFT, _ENVIRONMENT),
     "episode_correction": (LEFT, "the preprod's undo of a correction; the files leave as corrected"),
     "filed_release": (LEFT, "which choice is newest among the preprod's journeys; production's are all later"),

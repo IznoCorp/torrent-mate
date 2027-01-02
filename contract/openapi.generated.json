@@ -41,6 +41,26 @@
         "title": "AcceptedOffCatalogue",
         "type": "object"
       },
+      "AccessAccountModel": {
+        "additionalProperties": false,
+        "description": "The account another account's access acts as, as an Admin reads it.\n\nAttributes:\n    id: The account's key.\n    name: Its name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AccessAccountModel",
+        "type": "object"
+      },
       "AccountDeleted": {
         "additionalProperties": false,
         "description": "``deleteAccount``'s acknowledgement.\n\nAttributes:\n    ok: Always true: the account is gone.",
@@ -558,6 +578,114 @@
           "providerId"
         ],
         "title": "AskReplacementBody",
+        "type": "object"
+      },
+      "AssistantAccessModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``AssistantAccess``: one access, never its key.\n\nAttributes:\n    id: Its key, the one ``revokeAssistantAccess`` takes.\n    name: The name it was given.\n    reach: ``read`` reads only; ``full`` does all its account may do.\n    created_at: Creation (epoch seconds).\n    expires_at: When it stops being accepted (epoch seconds).\n    last_used_at: Its last use; ``None`` while never used.\n    expired: Whether it is past its expiry.\n    account: The account it acts as, when that is not the reader's own.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccessAccountModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "number"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "title": "Expiresat",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastusedat"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reach": {
+            "enum": [
+              "read",
+              "full"
+            ],
+            "title": "Reach",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reach",
+          "createdAt",
+          "expiresAt",
+          "expired"
+        ],
+        "title": "AssistantAccessModel",
+        "type": "object"
+      },
+      "AssistantAccessRevoked": {
+        "additionalProperties": false,
+        "description": "``revokeAssistantAccess``'s answer.\n\nAttributes:\n    ok: Always true.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "AssistantAccessRevoked",
+        "type": "object"
+      },
+      "AssistantAccessesModel": {
+        "additionalProperties": false,
+        "description": "``readAssistantAccesses``'s answer.\n\nAttributes:\n    enabled: Whether this installation serves assistants at all.\n    path: The address's path assistants connect to, on the interface's own origin.\n    accesses: The accesses, the newest first.",
+        "properties": {
+          "accesses": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantAccessModel"
+            },
+            "title": "Accesses",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "path",
+          "accesses"
+        ],
+        "title": "AssistantAccessesModel",
         "type": "object"
       },
       "AudioTrackModel": {
@@ -1655,6 +1783,25 @@
           "rights"
         ],
         "title": "CreateRoleBody",
+        "type": "object"
+      },
+      "CreatedAssistantAccessModel": {
+        "additionalProperties": false,
+        "description": "``createAssistantAccess``'s answer.\n\nAttributes:\n    key: The access key, answered this once: the server keeps only its hash.\n    access: The access.",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AssistantAccessModel"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "access"
+        ],
+        "title": "CreatedAssistantAccessModel",
         "type": "object"
       },
       "CrossSeedCutModel": {
@@ -8150,6 +8297,37 @@
         "title": "MissingSourceModel",
         "type": "object"
       },
+      "NewAssistantAccessBody": {
+        "additionalProperties": false,
+        "description": "``createAssistantAccess``'s body.\n\nAttributes:\n    name: What the access is for.\n    reach: What it may do; reading only when left out.\n    days: Its lifetime in days: 7, 30, 90 or 365.",
+        "properties": {
+          "days": {
+            "default": 90,
+            "title": "Days",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "reach": {
+            "default": "read",
+            "enum": [
+              "read",
+              "full"
+            ],
+            "title": "Reach",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NewAssistantAccessBody",
+        "type": "object"
+      },
       "NotTaken": {
         "additionalProperties": false,
         "description": "Why some of what a detection opened was searched and is not taken (the contract's ``NotTaken``).\n\nAttributes:\n    count: How many media this holds back.\n    refusals: What their searches found and refused, summed; left out when that is not the cause.\n    grab_failed: Why their grab took nothing; left out when none was tried.\n    inconclusive: Their search concluded nothing, the trackers did not answer; left out otherwise.",
@@ -12734,6 +12912,10 @@
           "right.unknown",
           "session.unknown",
           "session.current",
+          "access.unknown",
+          "access.limit",
+          "access.read_only",
+          "access.closed",
           "device.unknown",
           "device.token_dead",
           "password.required",
@@ -25619,6 +25801,297 @@
           }
         },
         "summary": "Cancel Queued Act"
+      }
+    },
+    "/auth/assistant-accesses": {
+      "get": {
+        "description": "The account's accesses, and every account's for an Admin.\n\nArgs:\n    request: The incoming request, for the configuration.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The accesses, and where assistants connect.",
+        "operationId": "readAssistantAccesses",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantAccessesModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Assistant Accesses"
+      },
+      "post": {
+        "description": "Give the signed-in account a new access; its key is answered this once.\n\nArgs:\n    body: The name, the reach and the lifetime.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The key and the access.",
+        "operationId": "createAssistantAccess",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAssistantAccessBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedAssistantAccessModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Create Assistant Access"
+      }
+    },
+    "/auth/assistant-accesses/{accessId}": {
+      "delete": {
+        "description": "Revoke an access at once: the account's own, or any for an Admin.\n\nArgs:\n    access_id: The access.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``{\"ok\": true}``.",
+        "operationId": "revokeAssistantAccess",
+        "parameters": [
+          {
+            "description": "the access",
+            "in": "path",
+            "name": "accessId",
+            "required": true,
+            "schema": {
+              "description": "the access",
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Accessid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantAccessRevoked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Revoke Assistant Access"
       }
     },
     "/auth/language": {

@@ -351,6 +351,7 @@ The job ids, their default cadence per environment and which of them are heavy a
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `mcp.enabled` | bool | true | The MCP server at `/mcp` ([`mcp-server.md`](mcp-server.md)): on, it answers only to the key of an access an account created; off, the address answers 404. Read at boot. |
 | `web.enabled` | bool | true | The kill-switch of the web server: off, `personalscraper web` exits at once. |
 | `web.host` | string | `127.0.0.1` | The bind address; the reverse proxy reaches it there. |
 | `web.port` | int | 8710 | The TCP port. Each environment has its own ([`operations.md`](operations.md#the-three-environments)). |

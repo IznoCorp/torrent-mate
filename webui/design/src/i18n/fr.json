@@ -171,6 +171,7 @@
       "scraper.language": "Langue visée par l'identification",
       "scraper.fallback_language": "Langue de repli de l'identification",
       "scraper.prefer_local_title": "Préférer le titre local lors de l'identification",
+      "mcp.enabled": "Assistants acceptés (serveur MCP)",
       "web.enabled": "Serveur web activé",
       "cron": "Horaire",
       "schedules.enabled": "Passages programmés par l'application",
@@ -510,6 +511,7 @@
       "thresholds.min_free_space_disk_gb": "En dessous, plus rien n'est rangé sur un disque de stockage.",
       "thresholds.circuit_breaker_threshold": "Après ce nombre d'erreurs d'affilée, un fournisseur n'est plus interrogé.",
       "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
+      "mcp.enabled": "Quand il est activé, /mcp répond aux assistants qui présentent la clé d’un accès créé dans Profil. Désactivé, l’adresse n’existe pas. Le changer demande un redémarrage.",
       "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
       "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
       "playback.remote": "Commander les télés où Plex est ouvert.",
@@ -3511,6 +3513,49 @@
         "mismatch": "Les deux nouveaux mots de passe ne sont pas les mêmes.",
         "missing": "Les trois champs sont obligatoires.",
         "refused": "Le changement a été refusé : rien n'a été changé."
+      },
+      "assistant": {
+        "heading": "Accès pour un assistant",
+        "intro": "Un assistant (client MCP) agit avec votre compte au moyen d’une clé : jamais plus que ce que le compte peut faire.",
+        "loading": "Lecture de vos accès…",
+        "loadFailed": "Les accès n’ont pas pu être lus.",
+        "retry": "Réessayer",
+        "off": "Cette installation n’accepte aucun assistant.",
+        "none": "Aucun accès.",
+        "of": "Compte : {{name}}",
+        "reach": {
+          "read": "Lecture seule",
+          "full": "Tout ce que le compte peut faire"
+        },
+        "until": "Expire le {{moment}}",
+        "expired": "Expiré le {{moment}}",
+        "neverUsed": "Jamais utilisé",
+        "lastUsed": "Dernière utilisation : {{moment}}",
+        "revoke": "Révoquer",
+        "revoked": "Accès révoqué.",
+        "revokeRefused": "L’accès n’a pas pu être révoqué.",
+        "confirm": {
+          "heading": "Révoquer cet accès ?",
+          "named": "Accès : ",
+          "body": "L’assistant qui l’utilise est refusé dès son prochain appel.",
+          "confirm": "Révoquer",
+          "cancel": "Annuler"
+        },
+        "address": "Adresse du serveur",
+        "copy": "Copier",
+        "copied": "Copié",
+        "howTo": "Dans le client MCP, ajoutez un serveur HTTP à cette adresse, avec l’en-tête « Authorization : Bearer » suivi de la clé.",
+        "name": "Nom de l’accès",
+        "reachLabel": "Ce qu’il peut faire",
+        "lifetime": "Durée",
+        "days_one": "{{count}} jour",
+        "days_other": "{{count}} jours",
+        "unnamed": "Donnez un nom à l’accès.",
+        "create": "Créer un accès",
+        "creating": "Création…",
+        "refused": "L’accès n’a pas pu être créé.",
+        "once": "Copiez cette clé maintenant : elle ne sera plus affichée.",
+        "done": "La clé est copiée"
       }
     },
     "notFound": {
@@ -7053,6 +7098,12 @@
     "quarantine": {
       "not_returnable": "Cet élément ne dit pas de quel dossier de la médiathèque il vient : il ne peut pas y être rendu.",
       "folder_gone": "Le dossier d'où viennent ces fichiers n'est plus à sa place : rien n'a été rendu, ils sont toujours gardés."
+    },
+    "access": {
+      "unknown": "Cet accès n’existe plus ou n’est pas le vôtre.",
+      "limit": "Le compte a déjà autant d’accès qu’il peut en avoir : révoquez-en un.",
+      "read_only": "Cet accès est en lecture seule.",
+      "closed": "Cette opération n’est pas ouverte à un assistant."
     }
   },
   "push": {

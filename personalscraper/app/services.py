@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from personalscraper.app.accounts import (
     events as _accounts_events,  # noqa: F401 — registers E8 (AccountRightsChanged) and PlexSessionOpened
 )
+from personalscraper.app.accounts.assistant_access import AssistantAccessService
 from personalscraper.app.accounts.credentials import CredentialService
 from personalscraper.app.accounts.notices import NoticeService
 from personalscraper.app.accounts.own_sessions import OwnSessionService
@@ -244,6 +245,7 @@ class AppServices:
         credentials: The sign-in doors' shared end, the passwords and the owner's machine acts.
         plex_sign_in: The Plex door.
         own_sessions: The signed-in account's own sessions, listed and revoked.
+        assistant_accesses: The named accesses the accounts give their assistants.
         notices: The signed-in account's in-app notices.
         runs: The in-process enqueue of a run or an item rescrape.
         sign_in_notifier: The Plex sign-in notifier, whose pending pushes ``close`` drains.
@@ -282,6 +284,7 @@ class AppServices:
     credentials: CredentialService
     plex_sign_in: PlexSignInService
     own_sessions: OwnSessionService
+    assistant_accesses: AssistantAccessService
     notices: NoticeService
     runs: RunService
     idempotency: IdempotencyService

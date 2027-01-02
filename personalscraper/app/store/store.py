@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.app.accounts.access_repository import AccessRepository
 from personalscraper.app.accounts.account_repository import AccountRepository
 from personalscraper.app.accounts.notice_repository import NoticeRepository, PreferenceRepository
 from personalscraper.app.accounts.pin_repository import PlexPinRepository
@@ -87,6 +88,7 @@ class AppStore:
         self._roles: RoleRepository | None = None
         self._accounts: AccountRepository | None = None
         self._sessions: SessionRepository | None = None
+        self._assistant_accesses: AccessRepository | None = None
         self._pins: PlexPinRepository | None = None
         self._settings: SettingRepository | None = None
         self._playback: PlaybackRepository | None = None
@@ -282,6 +284,18 @@ class AppStore:
         if self._sessions is None:
             self._sessions = SessionRepository(conn, lock=self._conn_lock)
         return self._sessions
+
+    @property
+    def assistant_accesses(self) -> AccessRepository:
+        """The assistants' accesses (opens, and migrates, the store on first access).
+
+        Returns:
+            The access repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._assistant_accesses is None:
+            self._assistant_accesses = AccessRepository(conn, lock=self._conn_lock)
+        return self._assistant_accesses
 
     @property
     def pins(self) -> PlexPinRepository:

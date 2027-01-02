@@ -38,6 +38,12 @@ export const accountBody = cva("account-body", {
 /** The line that says an account's access: as tall for its words as for the chip of a cut one, so no row moves. */
 export const accessLine = cva("access-line flex items-center min-h-[26px]");
 
+/** A key or an address to copy: whole, on as many lines as it takes, selectable. */
+export const accessSecret = cva(
+  "access-secret block w-full min-w-0 break-all select-all rounded-3 border border-border bg-background "
+    + "py-4 px-5 text-3 text-foreground",
+);
+
 /**
  * A row of the account page whose control is a button: a session's « Mettre fin », « Installer
  * l'app », « Activer sur cet appareil ». `actionButton` is full width, so the ROW gives its button

@@ -230,6 +230,11 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   resetAccountPassword: {
     method: "POST", template: "/accounts/{accountId}/password", holding: "never", door: true,
   },
+  createAssistantAccess: { method: "POST", template: "/auth/assistant-accesses", holding: "never", door: true },
+  revokeAssistantAccess: {
+    method: "DELETE", template: "/auth/assistant-accesses/{accessId}", holding: "never",
+    gesture: "screens.accountPage.assistant.revoke",
+  },
   previewRanking: {
     method: "POST", template: "/acquisition/ranking/preview", holding: "never", door: true,
   },

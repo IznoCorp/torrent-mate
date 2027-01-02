@@ -97,6 +97,7 @@ HOME_FILES: Final[Mapping[str, str]] = {
     "watch": "watch_seed",
     "rwk": "watch_seed",
     "web": "web",
+    "mcp": "web",
     "pipeline": "pipeline",
     "playback": "playback",
     "schedules": "schedules",

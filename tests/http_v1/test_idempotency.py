@@ -393,7 +393,8 @@ class TestCoverage:
         assert writes, "no mutating route found"
         assert any(_is_public(route) for route in writes), "no public door found"
         unguarded = [route.operation_id for route in writes if not _is_public(route) and not _guarded(route)]
-        assert unguarded == []
+        # Its answer holds an access key shown once: storing it for a replay would keep the key in ``app.db``.
+        assert unguarded == ["createAssistantAccess"]
 
     def test_no_read_and_no_public_door_carries_the_guard(self, make_v1_app: Callable[..., FastAPI]) -> None:
         """A read changes nothing to deduplicate; a door signs no account in to scope a key to."""

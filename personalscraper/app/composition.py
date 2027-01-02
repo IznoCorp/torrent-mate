@@ -20,6 +20,7 @@ from personalscraper.api.plex import PlexClient
 from personalscraper.api.plex_account import PlexAccountClient, PlexAccountError
 from personalscraper.api.transport import CircuitPolicy, RetryPolicy
 from personalscraper.api.youtube import VideosGone
+from personalscraper.app.accounts.assistant_access import AssistantAccessService
 from personalscraper.app.accounts.credentials import CredentialService
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.notices import NoticeService
@@ -792,6 +793,7 @@ def build_app_services(
         credentials=credentials,
         plex_sign_in=_build_plex_sign_in(config, settings, app_store, credentials, event_bus, server),
         own_sessions=OwnSessionService(app_store, sessions),
+        assistant_accesses=AssistantAccessService(app_store, sessions),
         notices=NoticeService(app_store, bus=event_bus),
         runs=runs,
         idempotency=IdempotencyService(
