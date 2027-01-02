@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from personalscraper.acquire.detect import DetectAction, DetectOutcome
 from personalscraper.acquire.events import SeedObligationSatisfied, TrackerDisabled
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult, tag_of
 from personalscraper.app.accounts.actor import RoleKind
@@ -47,14 +48,14 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import Language
 from personalscraper.push.dispatch import DispatchReport, PushDispatcher
 
-_PARIS = ZoneInfo("Europe/Paris")
+_HOUSEHOLD = ZoneInfo("Europe/Paris")
 _KEEPER = "account-keeper"
 _OTHER = "account-other"
 
 
 def _at(day: int, hour: int, minute: int = 0, *, month: int = 1) -> float:
     """An instant of 2027, Paris time."""
-    return datetime(2027, month, day, hour, minute, tzinfo=_PARIS).timestamp()
+    return datetime(2027, month, day, hour, minute, tzinfo=_HOUSEHOLD).timestamp()
 
 
 class _Clock:
@@ -207,7 +208,7 @@ def night(store: AppStore, tmp_path: Path) -> _Night:
         (_at(31, 8, 30, month=10), False),
     ],
 )
-def test_the_night_is_paris_s_winter_and_summer(instant: float, quiet: bool) -> None:
+def test_the_night_keeps_the_household_s_hours_winter_and_summer(instant: float, quiet: bool) -> None:
     """From 22:00 to 8:30, Paris."""
     assert is_quiet(instant) is quiet
 
@@ -517,6 +518,33 @@ def test_the_relay_s_gathered_and_listed_pushes_wait_thing_by_thing(night: _Nigh
 
     counts = {token: message.params["count"] for token, message in night.sender.sent}
     assert counts == {"phone": 3, "laptop": 3, "tablet": 5}
+
+
+def test_obligations_gathered_in_one_pass_and_follows_ended_together_wait_one_by_one(night: _Night) -> None:
+    """A push that counts several is held as its things: each keeps its own words, and the morning counts them."""
+    relay = PushRelay(
+        AppStoreAccounts(night.store),
+        AppStoreSwitches(night.store),
+        night.channel,
+        memory=night.memory,
+        title_of=lambda info_hash, _path: f"Title {info_hash[:1]}",
+        clock=night.clock,
+    )
+    for info_hash in ("a" * 40, "b" * 40):
+        relay.on_obligation_satisfied(
+            SeedObligationSatisfied(info_hash=info_hash, source_tracker="t1", satisfied_by="ratio")
+        )
+    relay.push_follows_ended(
+        "run-one",
+        [
+            DetectAction("show", title, None, None, None, None, DetectOutcome.SHOW_ENDED)
+            for title in ("Lantern Street", "Paper Moon Valley")
+        ],
+    )
+    relay.close()
+
+    held = [thing["code"] for thing in night.memory.recall_under(f"held:{_OTHER}:").values()]
+    assert sorted(held) == ["acquisition.arrived.follows_ended"] * 2 + ["obligation.met.ratio"] * 2
 
 
 def test_a_system_alert_s_notice_is_not_delayed(night: _Night) -> None:

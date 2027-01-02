@@ -1306,7 +1306,7 @@ class PushRelay:
                 ended[0][1] if len(ended) == 1 else of_several,
                 object_key=run_uid,
                 only=partial(frozenset, (account_id,)),
-                parts=[_Part(*_follows_said([title]), sheet, f"{run_uid}:{sheet}") for title, sheet in ended]
+                parts=[_Part(*_follows_said([title]), sheet, f"{run_uid}:{title}") for title, sheet in ended]
                 if len(ended) > 1
                 else (),
             )
