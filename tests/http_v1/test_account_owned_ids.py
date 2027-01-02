@@ -262,8 +262,10 @@ NOT_OWNED: dict[str, tuple[str, str]] = {
     "readMediumViewings": ("kind provider providerId", _INSTANCE),
     "readRemote": ("deviceId", _INSTANCE),
     "commandRemote": ("deviceId expects item value verb", _INSTANCE),
-    "playOnDevice": ("deviceId episode kind medium order replaces scope season", _INSTANCE),
-    "changeRemoteQueue": ("act after deviceId episode expectsVersion item medium season", _INSTANCE),
+    "readRemoteResume": ("deviceId kind provider providerId", _INSTANCE),
+    "readEpisodeStill": ("episode provider providerId season", _INSTANCE),
+    "playOnDevice": ("deviceId episode kind medium order positionMs replaces scope season", _INSTANCE),
+    "changeRemoteQueue": ("act after deviceId episode expectsVersion item items medium on season", _INSTANCE),
     "stopPlayback": ("message playId", _INSTANCE),
 }
 

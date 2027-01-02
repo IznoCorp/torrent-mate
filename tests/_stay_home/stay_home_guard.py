@@ -25,8 +25,8 @@ __all__ = ["LEDGER", "OUTSIDE", "OutsideConnection", "install", "open_ledger", "
 LEDGER = "TM_TESTS_STAY_HOME"
 #: The variable set while a test that reaches a real service runs, for its children too.
 OUTSIDE = "TM_TESTS_OUTSIDE"
-#: The ledger this process opened. Kept apart from the environment: a test that replaces ``os.environ`` whole, or a
-#: thread of its own that outlives it, leaves the variable absent for an instant.
+#: The ledger this process opened. Kept apart from the environment: the last test of a worker is torn down with the
+#: session's fixtures, one of which puts back the environment of before, and the variable is gone when it is read.
 _opened: Path | None = None
 _REFUSED = "refused"
 _SERVED = "served"

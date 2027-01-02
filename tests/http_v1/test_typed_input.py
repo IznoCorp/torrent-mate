@@ -78,7 +78,7 @@ class TestOneLineTexts:
         _refused(client.get(f"/acquisition/search?query={typed}"), "query.query")
         _refused(client.get(f"/library/items?query={typed}"), "query.query")
 
-    def test_a_setting_holds_no_nul(self, v1_client: Callable[..., TestClient]) -> None:
+    def test_a_setting_holds_no_zero_byte(self, v1_client: Callable[..., TestClient]) -> None:
         """A NUL written into a settings file would reach a path or a process environment."""
         answer = v1_client(role="admin").put(
             "/config/files/torrent", json={"digest": "", "edits": {"torrent.active": ["a\x00b"]}}
