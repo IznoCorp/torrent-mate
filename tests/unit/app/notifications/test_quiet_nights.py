@@ -5,6 +5,7 @@ The clock is the test's, never the machine's. Every title, account and tracker b
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -52,6 +53,25 @@ from personalscraper.push.dispatch import DispatchReport, PushDispatcher
 _HOUSEHOLD = ZoneInfo("Europe/Paris")
 _KEEPER = "account-keeper"
 _OTHER = "account-other"
+
+
+@pytest.fixture(autouse=True)
+def _machine_in_the_test_zone(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The night is the machine's: these instants are written in Paris time."""
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_the_night_is_the_one_of_the_machine_s_time_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An installation in another time zone sleeps at its own hours, not at Paris's."""
+    monkeypatch.setenv("TZ", "America/Montreal")
+    time.tzset()
+
+    assert is_quiet(datetime(2027, 1, 4, 23, tzinfo=ZoneInfo("America/Montreal")).timestamp())
+    assert not is_quiet(datetime(2027, 1, 4, 18, tzinfo=ZoneInfo("America/Montreal")).timestamp())
 
 
 def _at(day: int, hour: int, minute: int = 0, *, month: int = 1) -> float:

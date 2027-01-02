@@ -20,6 +20,7 @@ from personalscraper.trailers.discovery.ytdlp_downloader import (
     DownloadResult,
     DownloadStatus,
     YtdlpDownloader,
+    _is_apfs_native,
     is_machine_refusal,
     missing_solver,
 )
@@ -89,6 +90,14 @@ class TestCookieConfig:
         ):
             with pytest.raises(CookieError, match="NTFS"):
                 CookieConfig.from_env()
+
+    @pytest.mark.parametrize("path", ["/home/anyone/cookies.txt", "/root/cookies.txt"])
+    def test_a_linux_home_is_a_safe_place(self, path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A cookie file in a home folder is accepted on Linux as on macOS."""
+        # As read on Linux: macOS resolves /home elsewhere.
+        monkeypatch.setattr(Path, "resolve", lambda self, strict=False: self)
+
+        assert _is_apfs_native(Path(path))
 
     def test_loose_permissions_logged(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

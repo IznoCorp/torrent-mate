@@ -192,6 +192,31 @@ _SAMPLES: tuple[TrackerResult, ...] = (
 )
 
 
+def _stand_for(enabled: Sequence[str]) -> tuple[TrackerResult, ...]:
+    """Give each sample a tracker this installation has: no tracker is supposed present.
+
+    Args:
+        enabled: The enabled trackers, the preferred first.
+
+    Returns:
+        The samples. One whose tracker is enabled keeps it; another takes an enabled one, or a
+        placeholder when none is.
+    """
+    own = sorted({sample.provider for sample in _SAMPLES}, reverse=True)  # draupnirr, then c411
+    spare = [name for name in enabled if name not in own] + [name for name in enabled if name in own]
+    if not spare:
+        spare = ["tracker-1", "tracker-2"]
+    stand = {name: name if name in enabled else spare[i % len(spare)] for i, name in enumerate(own)}
+    return tuple(
+        replace(
+            sample,
+            provider=stand[sample.provider],
+            title=sample.title.removesuffix(sample.provider) + stand[sample.provider],
+        )
+        for sample in _SAMPLES
+    )
+
+
 @dataclass(frozen=True)
 class PreviewedRelease:
     """One sample, scored under the candidate ranking.
@@ -233,16 +258,25 @@ class PreviewedRelease:
 class RankingPreview:
     """``previewRanking``: the fixed samples scored under a candidate ranking, standing included."""
 
-    def __init__(self, *, standing_of: Callable[[str], str | None], known_trackers: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        *,
+        standing_of: Callable[[str], str | None],
+        known_trackers: Sequence[str] = (),
+        enabled_trackers: Sequence[str] | None = None,
+    ) -> None:
         """Hold the standing resolver and the trackers a criterion may name.
 
         Args:
             standing_of: Tracker name → its ratio standing
                 (:meth:`personalscraper.acquire.standing.RatioStanding.of`), or ``None``.
             known_trackers: The configured trackers, the values a tracker-keyed criterion is offered.
+            enabled_trackers: The trackers the samples stand for, the preferred first; ``None`` keeps
+                the samples' own.
         """
         self._standing_of = standing_of
         self._known_trackers = tuple(sorted(known_trackers))
+        self._samples = _SAMPLES if enabled_trackers is None else _stand_for(enabled_trackers)
 
     @property
     def known_trackers(self) -> tuple[str, ...]:
@@ -273,8 +307,8 @@ class RankingPreview:
             AppUnauthenticated: ``auth.required`` — no actor.
             AppForbidden: ``right.missing`` or ``instance.forbidden_write`` — the actor may not.
         """
-        standings = {provider: self._standing_of(provider) for provider in sorted({s.provider for s in _SAMPLES})}
-        samples = [replace(s, tracker_ratio_state=standings[s.provider]) for s in _SAMPLES]
+        standings = {name: self._standing_of(name) for name in sorted({s.provider for s in self._samples})}
+        samples = [replace(s, tracker_ratio_state=standings[s.provider]) for s in self._samples]
         scored = rank(samples, ranking.model_copy(update={"min_seeders": 0}))
         rows = [
             PreviewedRelease(

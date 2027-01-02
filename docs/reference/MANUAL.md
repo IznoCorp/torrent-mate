@@ -124,8 +124,8 @@ is left alone by the triage.
 TorrentMate's interface is served by `personalscraper web` behind a sign-in, at the environment's public address. You sign
 in with Plex, or with the e-mail and password of your account; the Plex server's owner is the first Admin and gives the
 others their rights. It is a progressive web application: it can be installed on a phone or a computer, updates itself when
-the server's version changes, and sends push notifications once you allow them on that device. From 22:00 to 8:30 (Paris)
-none rings, save three emergencies (the engine stopped, a broken sharing obligation, a sign-in to your account); what waited
+the server's version changes, and sends push notifications once you allow them on that device. From 22:00 to 8:30, by the
+server's clock, none rings, save three emergencies (the engine stopped, a broken sharing obligation, a sign-in to your account); what waited
 arrives grouped at 8:30.
 
 **What your account may not do is not drawn for it.** An act, a page or a menu entry you do not see is one your role does not

@@ -11,7 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
-from zoneinfo import ZoneInfo
 
 import pytest
 import redis
@@ -303,7 +302,7 @@ def test_the_morning_reads_what_still_stands_from_the_environment_s_own_stores(
     store = build_app_store(test_config)
     store.push.upsert(account_id="account-admin", token="phone", platform="android", user_agent=None, now=1.0)
     memory = push_memory_of(test_config)
-    night = datetime(2027, 1, 4, 23, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+    night = datetime(2027, 1, 4, 23).astimezone().timestamp()
     channel = wiring.push_channel_of(store, "/k/sa.json", memory)
     with monkeypatch.context() as at_night:
         at_night.setattr("personalscraper.app.notifications.quiet_nights.wall_clock", lambda: night)
