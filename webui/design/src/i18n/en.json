@@ -2873,7 +2873,7 @@
       "grabFailed": {
         "fetch_failed": "A release was found, but its torrent file could not be downloaded. Tried again at the next pass.",
         "client_refused": "A release was found, but the torrent client did not take it. Tried again at the next pass.",
-        "key_refused": "A release was found, but the tracker refused the identifier: to be fixed in the settings.",
+        "key_refused": "A release was found, but the tracker refused the identifier: to be fixed in Trackers.",
         "already_in_client": "The release found is already in the torrent client for another use: it was not taken again.",
         "unverifiable": "The torrent file of the release found could not be verified: it was not taken.",
         "no_seeders": "A release was found, but nobody shares it any more.",
@@ -2889,6 +2889,12 @@
         "gone": "The release you picked is no longer offered by the trackers: it was not taken. Pick another.",
         "failed": "The release you picked could not be taken. Pick another, or search again.",
         "off_profile": "The release you picked is no longer accepted by this title's profile: it was not taken. Pick another, or change its profile."
+      },
+      "searchUnread": {
+        "silent": "No tracker answered the last search",
+        "partly": "Some trackers did not answer the last search, and the others had nothing",
+        "not_asked": "The last search asked no tracker: they are set aside for a while after failures",
+        "failed": "The last search stopped on an error"
       },
       "searchInconclusive": "The last search concluded nothing.",
       "searchKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",

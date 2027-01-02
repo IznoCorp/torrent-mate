@@ -3252,6 +3252,9 @@ class CardReads:
                 resumes=BlockReason.TRACKER_UNREACHABLE.resumes,
                 details={_TRACKER: _TRACKERS_JOINED.join(one.tracker for one in holding)},
             )
+        elif not grabbed and acquisition.last_search_outcome == KEY_REFUSED_OUTCOME:
+            # EVERY TRACKER REFUSED ITS IDENTIFIER: nothing was searched, and the row waits to be.
+            searched = Stage(LadderRung.SEARCHED, StageState.WAITING, at=acquisition.last_search_at)
         elif grabbed or was_searched(acquisition.last_search_at, acquisition.last_search_outcome):
             searched = Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at)
         else:

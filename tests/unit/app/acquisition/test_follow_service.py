@@ -852,6 +852,43 @@ class TestInconclusiveSearch:
         assert view.search_inconclusive is False
 
 
+class TestSearchUnread:
+    """A follow's ``search_unread``: what stopped a search that concluded nothing, so the card says it."""
+
+    @pytest.mark.parametrize(
+        ("outcome", "unread"),
+        [
+            ("trackers_unavailable", "silent"),
+            ("trackers_degraded", "partly"),
+            ("circuit_open", "not_asked"),
+            ("search_api_error", "failed"),
+            ("no_seeders", None),
+            ("tracker_auth", None),
+            ("no_candidates", None),
+        ],
+    )
+    def test_each_inconclusive_outcome_names_what_stopped_it(
+        self, world: FollowWorld, outcome: str, unread: str | None
+    ) -> None:
+        """A dead swarm is said by its refusals, a refused key by its own flag."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome=outcome)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_unread == unread
+
+    def test_a_release_gone_after_its_grab_is_no_inconclusive_search(self, world: FollowWorld) -> None:
+        """Its search FOUND a release: a row queued again after its download left is not « inconclusive »."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="available")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_inconclusive is False
+        assert view.ask_counts is not None and view.ask_counts.inconclusive == 0
+
+
 class TestAskCounts:
     """A follow's ``ask_counts``: its waiting wanted rows counted per outcome, a fact about the asks (row 633)."""
 

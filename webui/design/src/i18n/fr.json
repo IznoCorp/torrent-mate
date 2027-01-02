@@ -2873,7 +2873,7 @@
       "grabFailed": {
         "fetch_failed": "Une release a été trouvée, mais son fichier torrent n'a pas pu être téléchargé. Nouvel essai à la prochaine passe.",
         "client_refused": "Une release a été trouvée, mais le client torrent ne l'a pas prise. Nouvel essai à la prochaine passe.",
-        "key_refused": "Une release a été trouvée, mais le tracker a refusé l'identifiant : à corriger dans les réglages.",
+        "key_refused": "Une release a été trouvée, mais le tracker a refusé l'identifiant : à corriger dans Trackers.",
         "already_in_client": "La release trouvée est déjà dans le client torrent pour un autre usage : elle n'a pas été reprise.",
         "unverifiable": "Le fichier torrent de la release trouvée n'a pas pu être vérifié : elle n'a pas été prise.",
         "no_seeders": "Une release a été trouvée, mais plus personne ne la partage.",
@@ -2889,6 +2889,12 @@
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
         "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche.",
         "off_profile": "La release que vous avez choisie n'est plus acceptée par le profil de ce titre : elle n'a pas été prise. Choisissez-en une autre, ou changez son profil."
+      },
+      "searchUnread": {
+        "silent": "La dernière recherche n'a eu de réponse d'aucun tracker",
+        "partly": "Une partie des trackers n'a pas répondu à la dernière recherche, et les autres n'avaient rien",
+        "not_asked": "La dernière recherche n'a interrogé aucun tracker : ils sont mis de côté après des échecs",
+        "failed": "La dernière recherche s'est arrêtée sur une erreur"
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
