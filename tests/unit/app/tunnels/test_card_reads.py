@@ -2612,9 +2612,7 @@ def test_a_pending_row_every_tracker_refused_the_key_of_says_so_on_its_card(
     assert {card.wanted_id: card.tracker_key_refused for card in queue.blocked} == {1: True, 2: False}
 
 
-def test_a_search_every_tracker_refused_is_not_read_as_made(
-    reads: CardReads, acquisitions: FakeAcquisitions
-) -> None:
+def test_a_search_every_tracker_refused_is_not_read_as_made(reads: CardReads, acquisitions: FakeAcquisitions) -> None:
     """Nothing was searched: « cherché » waits, and the card never says a release is being chosen."""
     acquisitions.add(
         _acquisition(1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="tracker_auth")

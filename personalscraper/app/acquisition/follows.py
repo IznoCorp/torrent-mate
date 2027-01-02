@@ -3090,9 +3090,7 @@ class FollowService:
         return AskCounts(
             found_nothing=len(nothing),
             all_filtered=len(filtered),
-            inconclusive=sum(
-                item.last_search_outcome not in CONCLUDED_OUTCOMES | KEPT_OUTCOMES for item in searched
-            ),
+            inconclusive=sum(item.last_search_outcome not in CONCLUDED_OUTCOMES | KEPT_OUTCOMES for item in searched),
             not_searched=len(never),
             found_others=sum(
                 item.last_search_outcome in _MET_OTHERS
