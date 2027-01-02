@@ -6,6 +6,7 @@
 // and the Trackers page share one answer; an account that may not read the downloads is told nothing.
 import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
+import { listedEntries } from "../../lib/client-answer";
 import { unreadOf, type Unread } from "../../lib/unread";
 import { useRights } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -36,17 +37,33 @@ export function freeleechOfFilm(
   return own?.freeleech ?? null;
 }
 
+/** What the downloads say of a film's release, and why they are unread. */
+type Release = { stated: boolean | "unread" | null; unread: Unread | null };
+
+/**
+ * What the sheet says of its release, where one was taken.
+ *
+ * @param release What the downloads say.
+ * @param taken Whether the film is held, or on its way.
+ * @returns What was stated; « unread » while nobody knows; null where no release was taken, or nothing says.
+ */
+export function saidOfRelease({ stated, unread }: Release, taken: boolean): Release["stated"] {
+  // A FILM NEITHER HELD NOR ON ITS WAY has no release to say it of, whoever is silent.
+  if (!taken) return stated === "unread" ? null : stated;
+  return unread === null ? stated : "unread";
+}
+
 /**
  * What the tracker stated of the release taken for the film a sheet is about.
  *
  * @param ids The film's provider identity.
  * @param isFilm Whether the sheet is a film's; a series reads nothing.
- * @returns What it stated: true, false, or null when nothing says (no entry, a series, an account without the read);
+ * @returns What it stated: true, false, « unread » while the client does not answer, or null when nothing says (no entry, a series, an account without the read);
  *     and why the downloads are unread when they could not be read, null being then no answer.
  */
 export function useReleaseFreeleech(
   ids: Record<string, unknown> | undefined, isFilm: boolean,
-): { stated: boolean | null; unread: Unread | null } {
+): Release {
   const allowed = useRights().holds("trackers.view");
   const downloads = useQuery({
     queryKey: DOWNLOADS_KEY,
@@ -54,5 +71,8 @@ export function useReleaseFreeleech(
     enabled: isFilm && allowed,
   });
   if (!isFilm || !allowed) return { stated: null, unread: null };
-  return { stated: freeleechOfFilm(downloads.data?.downloads, ids), unread: unreadOf(downloads) };
+  const entries = listedEntries(downloads.data);
+  // THE CLIENT SILENT, nobody knows: « nothing says » would take the line away. Its own screens say the outage.
+  const silent = downloads.data !== undefined && entries === undefined && !downloads.data.clientOff;
+  return { stated: silent ? "unread" : freeleechOfFilm(entries, ids), unread: unreadOf(downloads) };
 }

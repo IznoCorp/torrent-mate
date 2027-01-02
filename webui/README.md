@@ -50,6 +50,15 @@ real files. `npm run typecheck` and `npm test` (vitest) are the fast checks.
 - **The panel is one component, opened through `window.__panel`.** A producer never builds markup:
   it hands `window.__panel.open(descriptor)` a typed descriptor of ordered blocks of declared kinds,
   and an undeclared block is refused.
+- **What an outage refused is asked again by itself** (`lib/read-recovery.ts`): a read that failed with
+  no answer, a 5xx, a 408 or a 429, and an answer that says a service was silent
+  (`lib/silent-answers.ts`, one line per address). First after about ten seconds, then less and less
+  often up to about a minute and a half, at once when the network or the page comes back, never while
+  the page is hidden, never for a read nobody looks at (no screen, nor the open panel: it is marked stale for
+  the next one), and never after a refusal (401, 403, 404, 409, 422). A read, and a write that may
+  wait, are given up on after sixty seconds with no answer: the write then waits in the outbox. An empty
+  list from a download client that did not answer is no list: read it through `listedEntries`
+  (`lib/client-answer.ts`).
 - **Screens are real routes** — the media sheet, the quality profile, `/add` (its `q` and `mode`
   are router-owned search params), the resolution and releases screens, a run — reached through
   `window.__screens`, cold by their address or from inside the app.

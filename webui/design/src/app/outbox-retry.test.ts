@@ -50,6 +50,54 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("a network that swallows a request, answering nothing and refusing nothing", () => {
+  const REMOVED = "/api/v1/library/items";
+
+  beforeEach(() => {
+    // THE FAKE CLOCK DOES NOT MOVE the platform's own deadline: it is the same one, on that clock.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((delay) => {
+      const late = new AbortController();
+      setTimeout(() => late.abort(new DOMException("late", "TimeoutError")), delay);
+      return late.signal;
+    });
+    vi.stubGlobal("fetch", (_: string, options: RequestInit = {}) => {
+      asked.push(new Headers(options.headers).get("idempotency-key"));
+      return new Promise((answered, lost) => {
+        if (passes) answered(new Response("{}", { status: 200 }));
+        options.signal?.addEventListener("abort", () => lost(options.signal?.reason));
+      });
+    });
+  });
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("keeps the act past the deadline, and sends it once more under the same key", async () => {
+    const page = await load();
+    const sent = page.send("POST", FOLLOWED, {});
+    await vi.advanceTimersByTimeAsync(page.ANSWER_DEADLINE_MS);
+    expect(await sent).toBe(page.HELD);
+    passes = true;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(new Set(asked).size).toBe(1);
+    expect([disk.size, page.outboxDepth()]).toEqual([0, 0]);
+  });
+
+  it("says a read unanswered past the deadline", async () => {
+    const page = await load();
+    const refused = vi.fn();
+    void page.read("/api/v1/trackers").catch(refused);
+    await vi.advanceTimersByTimeAsync(page.ANSWER_DEADLINE_MS);
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up on no deletion, which may last and is never kept", async () => {
+    const page = await load();
+    const ended = vi.fn();
+    void page.send("DELETE", REMOVED, {}).finally(ended).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(page.ANSWER_DEADLINE_MS * 2);
+    expect(ended).not.toHaveBeenCalled();
+  });
+});
+
 describe("an act kept with no event of the network", () => {
   it("leaves by itself, once, and is said where nobody else says it", async () => {
     const page = await load();

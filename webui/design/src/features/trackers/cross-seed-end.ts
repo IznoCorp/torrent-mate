@@ -4,6 +4,7 @@
 // server names no run: the pairs asked about say themselves that they wait, then what they came to.
 import i18next from "i18next";
 import { askedOutcomes, keepAsked, neverRead, sayAsked, takeAsked, type AskedCrossSeed } from "../../lib/asked-outcomes";
+import { listedEntries } from "../../lib/client-answer";
 import type { Schemas } from "../../lib/contract-schemas";
 import { looks } from "../../lib/ended-run";
 import { read, sharedQueryClient } from "../../lib/query-client";
@@ -60,7 +61,10 @@ async function follow(key: string, { infoHash, trackers, title }: AskedCrossSeed
     // SAID ALREADY, by another tab or by a second following of the same ask.
     if (askedOutcomes()[key] === undefined) return;
     try {
-      const { downloads } = await read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]);
+      const answer = await read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]);
+      // A SILENT CLIENT'S EMPTY LIST is no torrent gone: it is asked again, like a read with no answer.
+      if (listedEntries(answer) === undefined && !answer.clientOff) continue;
+      const { downloads } = answer;
       const origin = downloads.find((entry) => entry.infoHash === infoHash);
       const pairs = origin?.crossSeed?.pairs.filter((pair) => trackers.includes(pair.tracker)) ?? [];
       // THE TORRENT LEFT THE CLIENT: nothing is left to say of its cross-seed.
