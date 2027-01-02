@@ -13,11 +13,32 @@
 // not draw asks the server for nothing.
 //
 // IT NAMES NO FEATURE. The table does; this file only walks it.
-import type { ReactElement } from "react";
+//
+// THE PAGE FIRST, THE BADGES AFTER IT. They were asked as the frame mounted,
+// before the page's own reads and together with them: a page waited behind
+// twenty figures nobody was looking at yet.
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactElement } from "react";
 
+import { afterThePage } from "./after-the-page";
 import { NAVIGATION, opensFor, type NavigationRow } from "./navigation";
 import { useRights } from "../lib/account";
 import { useServerStateVersion } from "../lib/query-client";
+
+/**
+ * Whether the page opened had its own reads answered (`after-the-page.ts`), once and for the document's lifetime.
+ *
+ * @param known Whether the account is: the page asks nothing before.
+ * @returns False until then.
+ */
+function usePageServed(known: boolean): boolean {
+  const client = useQueryClient();
+  const [served, setServed] = useState(false);
+  useEffect(
+    () => (known && !served ? afterThePage(client, () => setServed(true)) : undefined), [client, known, served],
+  );
+  return served;
+}
 
 /**
  * Observes one row's declared reads, and draws nothing.
@@ -46,12 +67,13 @@ export function BadgeReads(): ReactElement {
   // server refuses, and a count on a marked row would be a number it cannot
   // explain (F29).
   const rights = useRights();
+  const served = usePageServed(rights.known);
   const drawn = NAVIGATION.filter(
     (row) => row.useBadgeReads && (row.inBar || row.group !== undefined) && opensFor(row, rights),
   );
   return (
     <>
-      {drawn.map((row) => (
+      {served && drawn.map((row) => (
         <RowReads key={row.id} row={row} />
       ))}
     </>
