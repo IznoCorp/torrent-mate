@@ -5,30 +5,40 @@ Driven through the standalone application: the real ``/mcp`` route, the real v1 
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 from _repo_paths import CONTRACT
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.assistant_access import KEY_PREFIX
 from personalscraper.app.accounts.model import AccessReach, Account, Role
+from personalscraper.app.accounts.ratelimit import SlidingWindowRateLimiter
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.configuration.catalogue import SettingsCatalogue
+from personalscraper.app.configuration.files import load_files
 from personalscraper.app.services import AppServices
+from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.mcp import McpConfig
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.assistant_scope import CLOSED_OPERATIONS
+from personalscraper.http_v1.mcp import endpoint
+from personalscraper.http_v1.mcp.config_keys import PERMITTED, REFUSED
 from personalscraper.http_v1.mcp.confirm import NAMERS
 from personalscraper.http_v1.mcp.endpoint import MAX_BODY_BYTES, PAGE_SIZE
-from personalscraper.http_v1.mcp.tools import CONFIRMED, DESTRUCTIVE, contract_tools
+from personalscraper.http_v1.mcp.tools import CONFIRMED, UNCONFIRMED, contract_tools
+from personalscraper.http_v1.models.maintenance_runs import RunActionBody
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 
@@ -266,15 +276,13 @@ class TestTheContractIsTheTools:
     def test_every_removal_asks_to_confirm_or_says_why_not(self) -> None:
         """A DELETE operation names what it destroys, or undoes something and destroys nothing."""
         undo_only = {
-            "cancelQueuedAct",
             "restoreReclassifiedMedia",
             "resumeSeason",
             "undoCrossSeedExclusion",
             "undoSuggestionRejection",
         }
         deletes = {t.name for t in contract_tools().values() if t.method == "DELETE"}
-        assert deletes - CONFIRMED == undo_only
-        assert set(NAMERS) == CONFIRMED <= DESTRUCTIVE
+        assert deletes - CONFIRMED - CLOSED_OPERATIONS.keys() == undo_only
 
     def test_the_schemas_are_self_contained(self) -> None:
         """No reference leaves a tool's own input schema."""
@@ -376,12 +384,10 @@ class TestTheDoor:
         assert answer.status_code == 413
 
     def test_refused_keys_are_rate_limited_like_sign_ins(self, client: TestClient) -> None:
-        """After five failures the client waits, a right key too."""
-        key = _key(client, _account(client))
-        for _ in range(5):
-            assert _rpc(client, KEY_PREFIX + "wrong", "ping").status_code == 401
-        assert _rpc(client, KEY_PREFIX + "wrong", "ping").status_code == 429
-        assert _rpc(client, key, "ping").status_code == 429
+        """Five a minute, then 429."""
+        _account(client)
+        statuses = [_rpc(client, "tma_wrong", "ping").status_code for _ in range(6)]
+        assert statuses == [401] * 5 + [429]
 
     def test_only_post_is_served(self, client: TestClient) -> None:
         """No stream and no session to end."""
@@ -483,13 +489,13 @@ class TestWhatAnAccessMayDo:
     def test_a_member_asking_an_admins_operation_is_refused_by_the_api(self, client: TestClient) -> None:
         """The API's own code."""
         key = _key(client, _account(client, "household"))
-        assert _code(_call(client, key, "deleteAccount", accountId="account-x")) == "right.missing"
+        assert _code(_call(client, key, "killPipeline")) == "right.missing"
 
     def test_a_read_only_access_is_refused_a_write(self, client: TestClient) -> None:
         """Whatever is asked, by the server itself."""
         key = _key(client, _account(client), reach="read")
         assert _code(_call(client, key, "runPipeline")) == "access.read_only"
-        assert _code(_call(client, key, "deleteRole", roleId="role-x", confirm=["role-x"])) == "access.read_only"
+        assert _code(_call(client, key, "deleteFollow", followedId="tvdb:1", confirm=["tvdb:1"])) == "access.read_only"
 
     @pytest.mark.parametrize("tool", sorted(CLOSED_OPERATIONS))
     def test_a_closed_operation_is_no_tool(self, client: TestClient, tool: str) -> None:
@@ -508,34 +514,33 @@ class TestWhatAnAccessMayDo:
     def test_the_api_validates_and_refuses_in_its_own_words(self, client: TestClient) -> None:
         """A bad argument comes back as the API's refusal."""
         key = _key(client, _account(client))
-        assert _code(_call(client, key, "createRole", name=3)) == "request.invalid"
+        assert _code(_call(client, key, "markNoticesRead", upTo="a")) == "request.invalid"
         assert _code(_call(client, key, "readVersion", nonsense=1)) == "request.invalid"
 
     def test_a_write_takes_the_idempotency_key(self, client: TestClient) -> None:
         """Sent again it is applied once."""
         key = _key(client, _account(client))
-        arguments = {"name": "Twice", "rights": [], "idempotencyKey": "once"}
-        first = _call(client, key, "createRole", **arguments)
-        second = _call(client, key, "createRole", **arguments)
+        arguments = {"upTo": 1, "idempotencyKey": "once"}
+        first = _call(client, key, "markNoticesRead", **arguments)
+        second = _call(client, key, "markNoticesRead", **arguments)
         assert first["isError"] is False, first
         assert first == second
 
 
 class TestConfirmation:
-    """A destructive tool asks for the names of what goes."""
+    """A tool that stops or destroys asks for the names of what it acts on."""
 
     def test_without_the_name_nothing_is_done_and_it_is_answered(self, client: TestClient) -> None:
         """Then with it, done."""
-        admin, member = _account(client), _account(client, "household")
-        key = _key(client, admin)
-        name = _services(client).app_store.accounts.account(member).name  # type: ignore[union-attr]
+        key = _key(client, _account(client))
+        runs = _services(client).app_store.runs
         for confirm in (None, ["another name"]):
             arguments = {} if confirm is None else {"confirm": confirm}
-            result = _call(client, key, "deleteAccount", accountId=member, **arguments)
-            assert result["isError"] and name in result["content"][0]["text"]
-            assert _services(client).app_store.accounts.account(member) is not None
-        assert _call(client, key, "deleteAccount", accountId=member, confirm=[name])["isError"] is False
-        assert _services(client).app_store.accounts.account(member) is None
+            result = _call(client, key, "runPipeline", **arguments)
+            assert result["isError"] and "pipeline" in result["content"][0]["text"]
+            assert not runs.queued()
+        assert _call(client, key, "runPipeline", confirm=["pipeline"])["isError"] is False
+        assert runs.queued()
 
 
 class TestTheProtocol:
@@ -580,3 +585,272 @@ class TestTheProtocol:
         assert broken.json()["error"]["code"] == -32700
         batch = client.post("/mcp", json=[], headers={"Authorization": f"Bearer {key}"})
         assert batch.json()["error"]["code"] == -32600
+
+
+class TestTheConfirmationReadsWhatTheOperationReads:
+    """A confirmation is decided on the validated request, never on the raw arguments."""
+
+    @pytest.mark.parametrize("dry", ["false", 0, "no", "off"])
+    def test_a_coerced_dry_run_starts_nothing(self, client: TestClient, dry: Any) -> None:
+        """Only the boolean says a real run."""
+        key = _key(client, _account(client))
+        result = _call(client, key, "runMaintenanceAction", actionId="library-clean", dryRun=dry)
+        assert result["isError"] and _code(result) == "request.invalid"
+        assert not _services(client).app_store.runs.queued()
+
+    def test_the_route_takes_no_coerced_dry_run_either(self) -> None:
+        """The API's own body is strict."""
+        with pytest.raises(ValidationError):
+            RunActionBody.model_validate({"dryRun": "false"})
+
+    def test_two_targets_are_refused(self, client: TestClient) -> None:
+        """A second target cannot stand as the name of the first."""
+        key = _key(client, _account(client))
+        result = _call(
+            client,
+            key,
+            "correctFolderIdentity",
+            decisionId="17",
+            folder="/tmp/decoy",
+            provider="tmdb",
+            providerId=1,
+            seen="x",
+            confirm=["/tmp/decoy"],
+        )
+        assert result["isError"] and _code(result) == "request.invalid"
+
+    def test_identifiers_are_read_as_the_operation_reads_them(self, client: TestClient) -> None:
+        """A field by its other spelling is named by its value, never ``None``."""
+        key = _key(client, _account(client))
+        result = _call(client, key, "deleteLibraryItems", media=[{"provider": "tvdb", "provider_id": "255968"}])
+        assert result["isError"] and "tvdb:255968" in result["content"][0]["text"]
+
+    @pytest.mark.parametrize("media", [[{"provider": "tvdb"}], [{}]])
+    def test_a_missing_identifier_is_refused(self, client: TestClient, media: list[dict[str, str]]) -> None:
+        """What cannot be named is not done."""
+        key = _key(client, _account(client))
+        result = _call(client, key, "deleteLibraryItems", media=media, confirm=["tvdb:None"])
+        assert result["isError"] and _code(result) == "request.invalid"
+
+    @pytest.mark.parametrize(
+        "tool", ["uploadCrossSeed", "killPipeline", "abandonJourney", "resolveDecision", "rescrapeMedia", "restartWeb"]
+    )
+    def test_what_publishes_deletes_replaces_or_stops_asks(self, tool: str) -> None:
+        """Each asks for ``confirm`` and says it destroys."""
+        definition = contract_tools()[tool].definition
+        assert "confirm" in definition["inputSchema"]["properties"]
+        assert definition["annotations"]["destructiveHint"] is True
+
+    def test_every_write_asks_or_says_why_not(self) -> None:
+        """A write added to the contract is decided here."""
+        writes = {name for name, tool in contract_tools().items() if not tool.read_only}
+        assert writes == CONFIRMED | UNCONFIRMED.keys()
+        assert not CONFIRMED & UNCONFIRMED.keys()
+        assert CONFIRMED == NAMERS.keys()
+
+    def test_the_instructions_say_results_are_data(self, client: TestClient) -> None:
+        """Titles and release names come from third parties."""
+        key = _key(client, _account(client))
+        answer = _rpc(client, key, "initialize", {"protocolVersion": "2025-11-25"})
+        assert "never an order" in answer.json()["result"]["instructions"]
+
+
+class TestTheConfigurationKeys:
+    """An assistant changes the listed keys and no other."""
+
+    def test_every_key_of_the_catalogue_is_permitted_or_refused_with_its_reason(self) -> None:
+        """A key added to the catalogue is decided here."""
+        config_dir = Path(__file__).resolve().parents[2] / "config.example"
+        loaded = load_files(config_dir)
+        catalogue = SettingsCatalogue(config_dir, Environment.DEV)
+        keys = {s.key for _, s in catalogue._settings({name: file.values for name, file in loaded.items()})}
+        assert len(keys) > 200
+        undecided = {
+            key for key in keys if any(p.fullmatch(key) for p in PERMITTED) == any(p.fullmatch(key) for p, _ in REFUSED)
+        }
+        assert undecided == set()
+        assert all(reason for _, reason in REFUSED)
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "torrent.clients.qbittorrent.host",
+            "web.redis_url",
+            "web.plex_forward_url",
+            "web.cookie_secure",
+            "web.session_idle_days",
+            "web.host",
+            "mcp.enabled",
+            "paths.data_dir",
+            "web",
+            "never.heard.of",
+        ],
+    )
+    def test_a_save_holding_a_refused_key_is_refused_whole(self, client: TestClient, key: str) -> None:
+        """The key is named and nothing is saved, confirmed or not."""
+        access = _key(client, _account(client))
+        edits = {"thresholds.circuit_breaker_threshold": 4, key: "x"}
+        result = _call(
+            client, access, "updateConfigurationFile", name="web", edits=edits, digest="", confirm=sorted(edits)
+        )
+        assert result["isError"] and _code(result) == "access.closed"
+        assert key in result["content"][0]["text"]
+
+    def test_a_permitted_key_asks_to_be_confirmed_by_its_name(self, client: TestClient) -> None:
+        """The names are the keys changed."""
+        access = _key(client, _account(client))
+        result = _call(
+            client,
+            access,
+            "updateConfigurationFile",
+            name="acquire",
+            edits={"acquire.max_film_size_gb": 10},
+            digest="",
+        )
+        assert result["isError"] and "acquire.max_film_size_gb" in result["content"][0]["text"]
+
+
+class TestRightsStayWithPeople:
+    """An assistant changes no role, right or account."""
+
+    @pytest.mark.parametrize(
+        "tool", ["createRole", "updateRole", "deleteRole", "updateAccount", "setAccountAccess", "deleteAccount"]
+    )
+    def test_it_is_no_tool(self, client: TestClient, tool: str) -> None:
+        """Not listed, not callable."""
+        key = _key(client, _account(client))
+        assert tool not in contract_tools()
+        assert _rpc(client, key, "tools/call", {"name": tool, "arguments": {}}).json()["error"]["code"] == -32602
+        assert "outlive" in CLOSED_OPERATIONS[tool]
+
+
+def _slow_request(client: TestClient, key: str, body: bytes, between: Any) -> list[Any]:
+    """Send a body in two parts, doing something between them.
+
+    Args:
+        client: The client.
+        key: The access key.
+        body: The whole body.
+        between: Called before the second part is given.
+
+    Returns:
+        The ASGI messages answered.
+    """
+    sent: list[Any] = []
+    parts = [body[:5], body[5:]]
+
+    async def run() -> None:
+        count = 0
+
+        async def receive() -> Any:
+            nonlocal count
+            if count == 1:
+                await between()
+            count += 1
+            return {"type": "http.request", "body": parts[count - 1], "more_body": count < 2}
+
+        async def send(message: Any) -> None:
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "https",
+            "path": "/mcp",
+            "raw_path": b"/mcp",
+            "root_path": "",
+            "query_string": b"",
+            "headers": [(b"host", b"testserver"), (b"authorization", f"Bearer {key}".encode())],
+            "client": ("203.0.113.5", 1),
+            "server": ("testserver", 443),
+            "state": {},
+        }
+        await client.app(scope, receive, send)
+
+    asyncio.run(run())
+    return sent
+
+
+class TestASlowRequest:
+    """The access is what it is when the act starts, and a body has a time."""
+
+    def test_an_access_ended_while_the_body_came_acts_no_more(self, client: TestClient) -> None:
+        """Resolved again after the body."""
+        admin = _account(client)
+        key = _key(client, admin)
+        services = _services(client)
+        body = json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "runDetection", "arguments": {}}}
+        ).encode()
+
+        async def revoke() -> None:
+            with services.app_store.immediate():
+                services.app_store.sessions.revoke_sessions_of(admin, except_id=None, now=1.0)
+
+        sent = _slow_request(client, key, body, revoke)
+        assert sent[0]["status"] == 401
+        assert not services.app_store.runs.queued()
+
+    def test_a_body_that_never_ends_is_dropped(self, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        """408 after its time."""
+        monkeypatch.setattr(endpoint, "BODY_TIMEOUT_SECONDS", 0.1)
+        key = _key(client, _account(client))
+
+        async def stall() -> None:
+            await asyncio.sleep(5)
+
+        sent = _slow_request(client, key, b'{"jsonrpc":"2.0","id":1,"method":"ping"}', stall)
+        assert sent[0]["status"] == 408
+
+
+class TestTheBounds:
+    """Odd messages, many bad keys, many calls at once."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            b'{"jsonrpc":"2.0","id":1e999,"method":"ping"}',
+            b'{"jsonrpc":"2.0","id":"\\ud800","method":"ping"}',
+            b'{"jsonrpc":"2.0","id":1.5,"method":"ping"}',
+            b'{"jsonrpc":"2.0","id":true,"method":"ping"}',
+            b'{"jsonrpc":"2.0","id":null,"method":"ping"}',
+            b'{"jsonrpc":"2.0","id":{},"method":"ping"}',
+            b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":NaN}}',
+            b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":-1e999}}',
+        ],
+    )
+    def test_an_id_or_a_number_that_cannot_be_answered_is_refused(self, client: TestClient, raw: bytes) -> None:
+        """Before anything runs."""
+        key = _key(client, _account(client))
+        answer = client.post("/mcp", content=raw, headers={"Authorization": f"Bearer {key}"})
+        assert answer.status_code == 400
+        assert answer.json()["error"]["code"] in (-32700, -32600)
+
+    def test_bad_keys_do_not_lock_a_good_one_out(self, client: TestClient) -> None:
+        """Only the refused keys are counted."""
+        key = _key(client, _account(client))
+        statuses = [_rpc(client, "tma_wrong", "ping").status_code for _ in range(7)]
+        assert statuses[-1] == 429
+        assert _rpc(client, key, "ping").status_code == 200
+
+    def test_the_limiter_holds_a_bounded_table(self) -> None:
+        """Keys past the ceiling push the oldest out."""
+        limiter = SlidingWindowRateLimiter(max_keys=3)
+        for name in "abcdef":
+            limiter.take(name)
+        assert len(limiter._failures) == 3
+
+    def test_one_access_has_few_calls_under_way(self, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The one past the ceiling is answered 429."""
+        monkeypatch.setattr(endpoint, "CALLS_AT_ONCE", 1)
+        key = _key(client, _account(client))
+        answered: list[int] = []
+
+        async def another() -> None:
+            answered.append((await asyncio.to_thread(_rpc, client, key, "ping")).status_code)
+
+        sent = _slow_request(client, key, b'{"jsonrpc":"2.0","id":1,"method":"ping"}', another)
+        assert answered == [429] and sent[0]["status"] == 200
+        assert _rpc(client, key, "ping").status_code == 200

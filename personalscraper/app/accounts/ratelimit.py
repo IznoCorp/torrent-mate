@@ -25,6 +25,9 @@ WINDOW_SECONDS = 60.0
 
 # Hosts treated as the local reverse proxy (Caddy) so its X-Forwarded-For is
 # trusted for per-real-client keying.
+#: How many clients one limiter holds at once.
+MAX_KEYS = 10_000
+
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
@@ -67,6 +70,7 @@ class SlidingWindowRateLimiter:
         max_attempts: int = MAX_FAILED_ATTEMPTS,
         window_seconds: float = WINDOW_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        max_keys: int = MAX_KEYS,
     ) -> None:
         """Initialise an empty limiter.
 
@@ -75,10 +79,12 @@ class SlidingWindowRateLimiter:
                 :meth:`take` starts returning ``None``.
             window_seconds: Length of the rolling window in seconds.
             clock: Monotonic time source (injected for deterministic testing).
+            max_keys: Keys held at once; a new one past it drops the expired, then the oldest.
         """
         self._max_attempts = max_attempts
         self._window_seconds = window_seconds
         self._clock = clock
+        self._max_keys = max_keys
         self._failures: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
@@ -102,6 +108,19 @@ class SlidingWindowRateLimiter:
             self._failures.pop(key, None)
         return kept
 
+    def _make_room_locked(self, now: float) -> None:
+        """Drop the expired keys, then the longest held, until one more fits.
+
+        The caller MUST hold ``self._lock``.
+
+        Args:
+            now: The current time from :attr:`_clock`.
+        """
+        for key in list(self._failures):
+            self._prune_locked(key, now)
+        while len(self._failures) >= self._max_keys:
+            del self._failures[next(iter(self._failures))]
+
     def take(self, key: str) -> float | None:
         """Take one place of *key*'s budget before an attempt whose outcome is not known yet.
 
@@ -120,6 +139,8 @@ class SlidingWindowRateLimiter:
             kept = self._prune_locked(key, now)
             if len(kept) >= self._max_attempts:
                 return None
+            if not kept and len(self._failures) >= self._max_keys:
+                self._make_room_locked(now)
             kept.append(now)
             self._failures[key] = kept
             return now

@@ -22,6 +22,7 @@ _SIGNS_IN = "Signs a browser in or out: an assistant holds its access key and no
 _PASSWORD = "Chooses a password: a credential that would outlive the access."
 _SESSIONS = "About the signed-in browsers of the account, which an assistant has no session among."
 _ACCESSES = "An access never creates, lists or revokes accesses."
+_RIGHTS = "Changes a role, a right or an account: a right given would outlive the access."
 _DEVICE = "Binds the calling device to the account's push notifications: an assistant is no such device."
 
 #: Every contract operation that is no tool, each with its reason. A test holds that every
@@ -35,6 +36,12 @@ CLOSED_OPERATIONS: Final[Mapping[str, str]] = MappingProxyType(
         "changeOwnPassword": _PASSWORD,
         "resetAccountPassword": _PASSWORD,
         "createAccount": _PASSWORD,
+        "createRole": _RIGHTS,
+        "updateRole": _RIGHTS,
+        "deleteRole": _RIGHTS,
+        "updateAccount": _RIGHTS,
+        "setAccountAccess": _RIGHTS,
+        "deleteAccount": _RIGHTS,
         "setAccountSharedProfile": "Links Plex profiles to an account.",
         "readOwnSessions": _SESSIONS,
         "revokeOwnSession": _SESSIONS,

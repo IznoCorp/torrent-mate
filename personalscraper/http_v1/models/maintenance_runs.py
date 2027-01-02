@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import StrictBool
+
 from personalscraper.app.maintenance.actions import ActionGroup, ActionRisk
 from personalscraper.app.maintenance.runs import ListedAction
 from personalscraper.http_v1.contract import ContractModel
@@ -69,4 +71,4 @@ class RunActionBody(ContractModel):
             the action has one; a real run is asked by ``false``, never by saying nothing.
     """
 
-    dry_run: bool | None = None
+    dry_run: StrictBool | None = None

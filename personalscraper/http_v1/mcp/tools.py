@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final
 
 from personalscraper.http_v1.assistant_scope import CLOSED_OPERATIONS
@@ -33,33 +34,6 @@ _IGNORED_PARAMETERS: Final = frozenset({"scenario"})
 _DESCRIPTION_MAX: Final = 500
 _PARAMETER_MAX: Final = 240
 _SCHEMA_REF: Final = "#/components/schemas/"
-
-#: The writes that destroy, overwrite or publish: ``destructiveHint``.
-DESTRUCTIVE: Final = frozenset(
-    {
-        "abandonJourney",
-        "askReplacement",
-        "correctFolderIdentity",
-        "cutCrossSeed",
-        "deleteAccount",
-        "deleteFollow",
-        "deleteLibraryItems",
-        "deleteQuarantined",
-        "deleteRole",
-        "deleteStagedMedia",
-        "discardCrossSeedDraft",
-        "discardStagedMedia",
-        "keepLibraryFolder",
-        "killPipeline",
-        "removeDownload",
-        "rescrapeJourney",
-        "rescrapeMedia",
-        "resolveDecision",
-        "runMaintenanceAction",
-        "updateConfigurationFile",
-        "uploadCrossSeed",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -230,7 +204,7 @@ def _tool(method: str, path: str, operation: Mapping[str, Any], components: Mapp
         properties[CONFIRM_ARGUMENT] = {
             "type": "array",
             "items": {"type": "string"},
-            "description": "The exact names of what this destroys. Left out, nothing is done and they are answered.",
+            "description": "The exact names of what this acts on. Left out, nothing is done and they are answered.",
         }
     schema_out: dict[str, Any] = {"type": "object", "properties": properties, "additionalProperties": False}
     if required:
@@ -255,7 +229,7 @@ def _tool(method: str, path: str, operation: Mapping[str, Any], components: Mapp
             "inputSchema": schema_out,
             "annotations": {
                 "readOnlyHint": method == "get",
-                "destructiveHint": name in DESTRUCTIVE,
+                "destructiveHint": name in CONFIRMED,
                 "idempotentHint": method in ("get", "put", "delete"),
                 "openWorldHint": False,
             },
@@ -263,25 +237,99 @@ def _tool(method: str, path: str, operation: Mapping[str, Any], components: Mapp
     )
 
 
-#: The tools that ask for ``confirm`` before they act; ``confirm.py`` names what each destroys. The
-#: others that destroy or overwrite carry the operation's own confirmation (a digest, the state the
-#: preview gave) or destroy nothing.
+#: The tools that publish, delete, replace or stop something: each asks for ``confirm``
+#: (``confirm.py`` names what it acts on) and is annotated destructive.
 CONFIRMED: Final = frozenset(
     {
+        "abandonJourney",
+        "answerJourneyAudio",
         "askReplacement",
+        "cancelQueuedAct",
+        "changeRemoteQueue",
+        "commandRemote",
+        "continueStagedMedia",
+        "correctEpisode",
         "correctFolderIdentity",
         "cutCrossSeed",
-        "deleteAccount",
         "deleteFollow",
         "deleteLibraryItems",
         "deleteQuarantined",
-        "deleteRole",
         "deleteStagedMedia",
         "discardCrossSeedDraft",
         "discardStagedMedia",
+        "dismissEpisodeCorrection",
         "keepLibraryFolder",
+        "killPipeline",
+        "pausePipeline",
+        "playOnDevice",
+        "reassignRequester",
+        "reclassifyStagedMedia",
+        "reidentifyLibraryFolder",
         "removeDownload",
+        "requeueJourney",
+        "rescrapeJourney",
+        "rescrapeMedia",
+        "resolveDecision",
+        "resolvePlexMatch",
+        "restartWeb",
         "runMaintenanceAction",
+        "runPipeline",
+        "runRatioPass",
+        "setAcquisitionPause",
+        "setEpisodeAside",
+        "setJourneyYear",
+        "setWatcher",
+        "settleCrossSeedUpload",
+        "stopPlayback",
+        "undoEpisodeCorrection",
+        "unresolveDecision",
+        "updateConfigurationFile",
+        "updateFollow",
+        "uploadCrossSeed",
+        "writeCrossSeedExclusion",
+    }
+)
+
+_OWN = "Moves the account's own view or preferences."
+_ADDS = "Adds or changes what is wanted, and removes nothing."
+_SUGGESTS = "About the suggestions, and undone by another call."
+_READS = "Looks something up and applies nothing."
+_ASKS = "Leaves the files as they are, or asks a question again."
+_BACK = "Puts back what an earlier act moved or set aside."
+
+#: The writes that ask for no ``confirm``, each with its reason. A test holds that every write is here or in
+#: :data:`CONFIRMED`.
+UNCONFIRMED: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "setOwnLanguage": _OWN,
+        "updateNotificationPreference": _OWN,
+        "markNoticesRead": _OWN,
+        "dismissClosure": _OWN,
+        "markBrokenObligationSeen": _OWN,
+        "createFollow": _ADDS,
+        "keepFollow": _ADDS,
+        "restoreFollow": _ADDS,
+        "searchForFollow": _ADDS,
+        "grabForFollow": _ADDS,
+        "grabSeasonForFollow": _ADDS,
+        "takeRatioCandidate": _ADDS,
+        "runDetection": _ADDS,
+        "setAcquisitionProfile": _ADDS,
+        "rejectSuggestion": _SUGGESTS,
+        "undoSuggestionRejection": _SUGGESTS,
+        "showOtherSuggestions": _SUGGESTS,
+        "previewRanking": _READS,
+        "searchForDecision": _READS,
+        "searchCrossSeed": _READS,
+        "dismissDecision": _ASKS,
+        "reopenDecision": _ASKS,
+        "enqueueForResolution": _ASKS,
+        "resumePipeline": _BACK,
+        "resumeSeason": _BACK,
+        "restoreReclassifiedMedia": _BACK,
+        "returnQuarantined": _BACK,
+        "undoCrossSeedExclusion": _BACK,
+        "acceptOffCatalogue": "Records a judgement on files, and moves none.",
     }
 )
 
