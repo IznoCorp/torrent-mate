@@ -33,7 +33,7 @@ export function UnidentifiedFolders({ folders }: { folders: readonly Unidentifie
       data-part="library/unidentified"
       summary={t("screens.library.unidentifiedHeading", { count: folders.length })}
     >
-      <p className={factDetail()}>{t("screens.library.unidentifiedNote")}</p>
+      <p className={factDetail()}>{t(mayIdentify ? "screens.library.unidentifiedNote" : "screens.library.unidentifiedNoteRead")}</p>
       <ol className={factList()}>
         {folders.map((folder, index) => {
           // ITS IDENTIFICATION ASKED ALREADY, waiting or under way: said, and its row opens nothing: the act would be refused.

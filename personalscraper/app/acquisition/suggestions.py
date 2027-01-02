@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 from personalscraper.acquire.domain import SuggestionRow
 from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.acquire.suggestion_popular import row_tokens
+from personalscraper.acquire.viewed_suggestions import viewed_keys
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition._deck_order import in_turn
 from personalscraper.app.acquisition.completeness import is_held
@@ -409,6 +410,19 @@ def _every_key(row: SuggestionRow) -> tuple[SuggestionKey, ...]:
     return (_key_of(row), *rejection_keys(media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind))
 
 
+def _names_of(row: SuggestionRow) -> set[str]:
+    """Name a card as a title watched is named, under every id it carries.
+
+    Args:
+        row: A deck row.
+
+    Returns:
+        Its names; none when no id of it is one the library knows.
+    """
+    ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
+    return set() if ref is None else viewed_keys(ref, row.kind)
+
+
 def _suggestion_id(key: SuggestionKey) -> str:
     """Return the handle a card is addressed by.
 
@@ -462,6 +476,7 @@ class Suggestions:
         watchlist: Callable[[Actor], Sequence[SuggestionRow]] | None = None,
         viewed: Callable[[Actor, AcquireStore], Sequence[ViewedSeed]] | None = None,
         new_seasons: Callable[[], Sequence[NewSeason]] | None = None,
+        seen: Callable[[Actor], Collection[str]] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -485,7 +500,10 @@ class Suggestions:
             watchlist: Reads the actor's own account's Plex watchlist, as last read; ``None`` offers none.
             viewed: Reads the titles the actor's own account watched; ``None`` draws nothing from them.
             new_seasons: Reads the shows of the library with a season to propose; ``None`` offers none.
+            seen: Names the titles the actor's own account has seen, a mark by hand included, as ``viewed_keys`` does:
+                none is suggested to it. ``None`` leaves none out.
         """
+        self._seen = seen
         self._watchlist = watchlist
         self._viewed = viewed
         self._new_seasons = new_seasons
@@ -741,7 +759,7 @@ class Suggestions:
         own: Sequence[SuggestionRow] = (),
         watched: Sequence[SuggestionRow] = (),
     ) -> list[SuggestionRow]:
-        """The rows the reader neither owns, follows nor rejected, in deck order: what a page may serve.
+        """The rows the reader neither owns, follows, has seen nor rejected, in deck order: what a page may serve.
 
         Args:
             actor: The reader, whose rejections alone count; asked once for all of ``rows``.
@@ -760,6 +778,7 @@ class Suggestions:
             *own,
             *(row for row in self._own_taste(actor, store, ownership, rows) if row_tokens(row).isdisjoint(theirs)),
         ]
+        seen = set() if self._seen is None else set(self._seen(actor))
         # UNDER EVERY ID: a title refused on an exploration page is known by its TMDB id, its card by a slug.
         rejected = set(self._rejections.rejected(actor, [key for r in rows for key in _every_key(r)]))
         return [
@@ -767,6 +786,7 @@ class Suggestions:
             for row in rows
             if rejected.isdisjoint(_every_key(row))
             and on_watchlist.isdisjoint(_every_key(row))
+            and seen.isdisjoint(_names_of(row))
             and not self._follows(actor, store, row)
             and not is_held(ownership, media_ref_of(row.provider, row.provider_id, row.external_ids), row.kind)
         ]

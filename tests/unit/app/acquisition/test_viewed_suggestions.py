@@ -25,7 +25,7 @@ from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.app.accounts.model import PlexLink
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
 from personalscraper.app.acquisition.suggestions import SuggestionPage, Suggestions
-from personalscraper.app.acquisition.viewed_titles import viewed_seeds, watched_by_accounts
+from personalscraper.app.acquisition.viewed_titles import seen_titles, viewed_seeds, watched_by_accounts
 from personalscraper.app.errors import AppNotFound
 from personalscraper.app.playback.model import Circle
 from personalscraper.app.store.store import AppStore
@@ -138,6 +138,7 @@ def _service(tmp_path: Path, app_store: AppStore, library: _Library | None = Non
         owner=lambda: _MINE,
         bus=EventBus(),
         viewed=lambda actor, store: viewed_seeds(app_store, actor.account_id, store.catalogue, now=_NOW),
+        seen=lambda actor: seen_titles(app_store, actor.account_id),
     )
 
 
@@ -554,3 +555,27 @@ def test_titles_waiting_on_a_refused_source_keep_no_later_title_out(acquire: Con
     asked = [call for call, _ in providers[0].calls]
     assert (asked[0], len(asked)) == ("900", VIEWED_PER_RUN)
     assert [row.provider_id for row in acquire.viewed.rows()] == ["700"]
+
+
+def test_a_title_seen_is_not_suggested_to_who_saw_it_a_mark_by_hand_included(
+    tmp_path: Path, app_store: AppStore, acquire: ConcreteAcquireStore
+) -> None:
+    """The deck's 900, marked « watched » by hand, leaves that account's suggestions and its figures, no other's."""
+    _watch(app_store, _MINE, 900, marked=True)
+    service = _service(tmp_path, app_store)
+
+    mine, other = _read(service, _MINE), _read(service, _OTHER)
+
+    assert ([card.provider_id for card in mine.items], mine.totals) == ([], {"movie": 0, "show": 0})
+    assert [card.provider_id for card in other.items] == ["900"]
+
+
+def test_a_film_given_up_and_a_show_barely_tried_are_not_seen(app_store: AppStore) -> None:
+    """Three episodes make a show seen; two do not, nor a film left before its end."""
+    _watch(app_store, _MINE, 1, finished=False, source="heard")
+    for episode in (1, 2):
+        _watch(app_store, _MINE, 2, kind="show", episode=episode)
+    for episode in (1, 2, 3):
+        _watch(app_store, _MINE, 3, kind="show", episode=episode)
+
+    assert seen_titles(app_store, _MINE) == {"show:tmdb:3"}

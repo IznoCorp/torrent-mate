@@ -3,8 +3,8 @@
 // WHAT MAKES THIS NON-VACUOUS. The roles are those of the library's sheets (2026-12-30), drawn as TMDB wrote them until
 // then: « (voice) » on 294 media, « (uncredited) » on 296, « Self » on 74.
 import { beforeEach, describe, expect, it } from "vitest";
-import i18next from "../../i18n";
-import fr from "../../i18n/fr.json";
+import i18next from "../i18n";
+import fr from "../i18n/fr.json";
 import { roleWords } from "./role-words";
 
 const { roleMarks: marks, roleSelf: self, roleSelfParts: parts } = fr.screens.media;

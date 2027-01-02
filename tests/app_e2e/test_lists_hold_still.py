@@ -133,6 +133,61 @@ def test_an_answer_of_the_server_touches_no_row(app_server: AppServer, signed_in
     assert page.evaluate(replaced) == 0
 
 
+#: The host names another build once the page is told so, as it does after a delivery. In the page itself: the service
+#: worker answers that read, out of a route's reach.
+NEWER_BUILD = """(() => {
+  const asked = window.fetch;
+  window.fetch = (address, ...rest) => window.newerBuild && String(address).includes('build.json')
+    ? Promise.resolve(new Response('{"build": "a-newer-one"}')) : asked.call(window, address, ...rest);
+})()"""
+
+
+@pytest.mark.parametrize("mode", ["list", "poster"])
+def test_the_reload_an_update_makes_leaves_the_list_where_it_is_read(
+    app_server: AppServer, signed_in_page: Page, mode: str
+) -> None:
+    """A tab takes a new version by itself: it comes back in its view, on the rows it was read at."""
+    page = signed_in_page
+    _serve(page)
+    page.add_init_script(NEWER_BUILD)
+    _open(app_server, page, mode)
+    before = page.evaluate(ROWS)
+    with page.expect_event("load"):
+        page.evaluate("window.newerBuild = true")
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.locator(f"[data-sugmode={mode}][data-active=true]").wait_for()
+    page.wait_for_function("() => Math.abs(document.querySelector('#port').scrollTop - 700) <= 1")
+    page.wait_for_timeout(600)
+    after = page.evaluate(ROWS)
+    shown = [title for title, top in before.items() if 0 < top < 844]  # noqa: PLR2004 — the phone's own height
+    assert {
+        title: after[title] - before[title] for title in shown if abs(after[title] - before[title]) > ROUNDING
+    } == {}
+
+
+def test_a_card_held_until_its_panel_opens_is_not_thrown_behind_it(app_server: AppServer, signed_in_page: Page) -> None:
+    """The finger that stayed may drift before it leaves: it refuses nothing under the panel it opened."""
+    page = signed_in_page
+    _serve(page)
+    page.goto(f"{app_server.origin}/discover")
+    page.locator("[data-sugmode=deck]").click()
+    card = page.locator('[data-part="deck/card"][data-depth="0"]')
+    title = card.locator("h2, h3, [data-part$=title]").first.inner_text()
+    refused: list[str] = []
+    page.on("request", lambda request: refused.append(request.url) if request.method == "POST" else None)
+    room = card.bounding_box()
+    assert room is not None
+    middle, height = room["x"] + room["width"] / 2, room["y"] + room["height"] * 0.4
+    page.mouse.move(middle, height)
+    page.mouse.down()
+    page.locator("[data-dropsug]").wait_for()
+    page.mouse.move(middle + 130, height, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    assert [url for url in refused if "suggestions" in url] == []
+    assert title in card.inner_text()
+
+
 @pytest.mark.parametrize("side", [-1, 1], ids=["passed", "rejected"])
 def test_a_row_swiped_away_moves_nothing_above_it(app_server: AppServer, signed_in_page: Page, side: int) -> None:
     """The row leaves, the ones above stay put, and the next one takes its place."""

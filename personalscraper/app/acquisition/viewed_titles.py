@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from personalscraper.acquire.viewed_seeds import Viewed, weigh
+from personalscraper.acquire.viewed_seeds import TRIED_EPISODES, Viewed, weigh
 from personalscraper.acquire.viewed_suggestions import ViewedSeed, viewed_keys
 from personalscraper.app.playback.history import MARKED_S
 from personalscraper.app.playback.service import people_of
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import CatalogueStore
     from personalscraper.app.store.store import AppStore
 
-__all__ = ["viewed_seeds", "watched_by_accounts"]
+__all__ = ["seen_titles", "viewed_seeds", "watched_by_accounts"]
 
 
 def viewed_seeds(store: AppStore, account_id: str, catalogue: CatalogueStore, *, now: float) -> list[ViewedSeed]:
@@ -52,6 +52,29 @@ def viewed_seeds(store: AppStore, account_id: str, catalogue: CatalogueStore, *,
         if weighed is not None:
             seeds.append(ViewedSeed(ref, "movie" if kind == "movie" else "show", *weighed, title))
     return sorted(seeds, key=lambda seed: (seed.weight, -seed.watched_at, seed.key))
+
+
+def seen_titles(store: AppStore, account_id: str) -> set[str]:
+    """Name the titles an account has seen, which are no suggestion to it: a mark by hand says it as a viewing does.
+
+    A film given up is not seen, nor a show of which no more than :data:`TRIED_EPISODES` episodes were watched.
+
+    Args:
+        store: The environment's ``app.db``.
+        account_id: The account.
+
+    Returns:
+        The names :func:`~personalscraper.acquire.viewed_suggestions.viewed_keys` gives each, under every id known.
+    """
+    rows = store.playback.watched(people_of(store, account_id), marked_within=MARKED_S)
+    if not rows:
+        return set()
+    seen: set[str] = set()
+    for kind, ref, viewings, _ in _titles(rows, store.playback.every_item_id()):
+        done = {(one.season, one.episode) for one in viewings if one.finished or one.marked}
+        if len(done) > (0 if kind == "movie" else TRIED_EPISODES):
+            seen |= viewed_keys(ref, kind)
+    return seen
 
 
 def _titles(
