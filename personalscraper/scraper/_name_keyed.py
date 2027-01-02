@@ -43,7 +43,7 @@ _TAGS_RE: Final = re.compile(
 )
 
 
-def _one_spelling(words: str) -> str:
+def one_spelling(words: str) -> str:
     """The form two titles are compared in: no space, no accent, no case, no punctuation.
 
     Args:
@@ -70,12 +70,12 @@ def _titles(
     found: dict[str, list[tuple[int, int]]] = {}
     for (season, episode), info in api_episodes.items():
         title = str(info.get("title") or "")
-        spelled = _one_spelling(title)
+        spelled = one_spelling(title)
         if (
             season == 0
             or not spelled
             or is_placeholder_episode_title(title, episode)
-            or spelled == _one_spelling(f"{episode_default_name} {episode}")
+            or spelled == one_spelling(f"{episode_default_name} {episode}")
         ):
             continue
         found.setdefault(spelled, []).append((season, episode))
@@ -124,11 +124,11 @@ def episode_named_by_title(
         return None
     stem = _SEASON_TOKEN_RE.sub(" ", video.stem)
     tags = _TAGS_RE.search(stem)
-    said = {_one_spelling(stem)}
+    said = {one_spelling(stem)}
     # A « group » that names a bonus is no group.
     if tags is not None and said_by(tags[0]) is None:
-        said.add(_one_spelling(stem[: tags.start()]))
-    shows = {"", *(_one_spelling(show) for show in show_titles)}
+        said.add(one_spelling(stem[: tags.start()]))
+    shows = {"", *(one_spelling(show) for show in show_titles)}
     found = {
         key
         for title, keys in _titles(api_episodes, episode_default_name).items()
@@ -177,5 +177,5 @@ def says_another_title(
     title = _read(video.name).get("episode_title")
     if season is None or episode is None or not isinstance(title, str):
         return False
-    bearing = _titles(api_episodes, episode_default_name).get(_one_spelling(title), [])
+    bearing = _titles(api_episodes, episode_default_name).get(one_spelling(title), [])
     return bool(bearing) and (season, episode) not in bearing

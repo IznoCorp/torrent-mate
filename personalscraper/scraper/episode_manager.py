@@ -28,10 +28,9 @@ from personalscraper.episode_names import covered_episodes, episode_span, episod
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
-from personalscraper.scraper._name_keyed import episode_named_by_title, says_another_title
+from personalscraper.scraper._name_keyed import episode_named_by_title, one_spelling, says_another_title
 from personalscraper.scraper._pieces import episode_pieces, piece_reason
 from personalscraper.scraper._subtitle_episodes import same_episodes
-from personalscraper.text_utils import media_processor
 
 if TYPE_CHECKING:
     from personalscraper.reports.reasons import StepReason
@@ -390,18 +389,6 @@ def _words_of_special(name: str, episode: int) -> str | None:
     return named[1].strip()
 
 
-def _one_spelling(words: str) -> str:
-    """The form two titles are compared in: no space, no accent, no case, no punctuation.
-
-    Args:
-        words: A title.
-
-    Returns:
-        It; its folded text when it is all in another script, of which nothing would be left.
-    """
-    return "".join(media_processor(words).split()) or fold_text(words)
-
-
 def may_be_another_special(one: str, other: str) -> bool:
     """Whether two files of one number may be two different specials: neither may then be taken for a copy.
 
@@ -423,7 +410,7 @@ def may_be_another_special(one: str, other: str) -> bool:
     if all(season != 0 for season, _ in numbers):
         return False
     said = [_words_of_special(name, episode or 0) for name, (_, episode) in zip((one, other), numbers, strict=True)]
-    return said[0] is None or said[1] is None or _one_spelling(said[0]) != _one_spelling(said[1])
+    return said[0] is None or said[1] is None or one_spelling(said[0]) != one_spelling(said[1])
 
 
 #: The element of a special's sheet that holds the name it was released under (tinyMediaManager's own).
@@ -515,7 +502,7 @@ def special_is_proved(name: str, released: str) -> bool:
     """
     _, episode = first_episode(name)
     own, given = _words_of_special(name, episode or 0), words_of_release(released)
-    return own is not None and given is not None and _one_spelling(own) == _one_spelling(given)
+    return own is not None and given is not None and one_spelling(own) == one_spelling(given)
 
 
 def is_one_release(one: str, other: str) -> bool:
@@ -531,7 +518,7 @@ def is_one_release(one: str, other: str) -> bool:
     if fold_text(one) == fold_text(other):
         return _NUMBER_AS_NAME_RE.fullmatch(Path(one).stem) is None
     said = [words_of_release(name) for name in (one, other)]
-    return said[0] is not None and said[1] is not None and _one_spelling(said[0]) == _one_spelling(said[1])
+    return said[0] is not None and said[1] is not None and one_spelling(said[0]) == one_spelling(said[1])
 
 
 def is_untitled_special(name: str) -> bool:
@@ -562,7 +549,7 @@ def bears_title(name: str, title: str) -> bool:
     span = _extract_season_episode_range(Path(name).stem)
     season, episode = first_episode(name)
     words = span[3] if span is not None else _words_of_special(name, episode or 0) if season == 0 else None
-    return bool(words) and bool(title) and _one_spelling(words or "") == _one_spelling(title)
+    return bool(words) and bool(title) and one_spelling(words or "") == one_spelling(title)
 
 
 def own_special_title(name: str, episode: int, listed: str | None) -> str | None:
@@ -581,7 +568,7 @@ def own_special_title(name: str, episode: int, listed: str | None) -> str | None
         Its own words; ``None`` for a name with no title but its number, a release's name, or the title listed.
     """
     words = _words_of_special(name, episode)
-    return None if words is None or _one_spelling(words) == _one_spelling(listed or "") else words
+    return None if words is None or one_spelling(words) == one_spelling(listed or "") else words
 
 
 def _own_special(
