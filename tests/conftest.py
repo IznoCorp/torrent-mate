@@ -1048,6 +1048,7 @@ def _fresh_web_torrent_session() -> None:
     from personalscraper.app import torrent_session
 
     torrent_session._client = None
+    torrent_session._silent_until = None
 
 
 @pytest.fixture(autouse=True)

@@ -624,6 +624,35 @@ def test_undone_while_the_neighbour_runs_it_waits_its_turn(show: _Shared) -> Non
     assert show.files(show.away) == _OWN
 
 
+@pytest.mark.parametrize(
+    ("why", "code"), [("its place taken", "staging.place_taken"), ("no file its own", "library.folders_changed")]
+)
+def test_what_cannot_be_filed_is_refused_before_the_neighbour_is_stopped(show: _Shared, why: str, code: str) -> None:
+    """Found once the neighbour had been stopped for it, the refusal cost that one its work for nothing."""
+    store = show.services.app_store
+    assert show.client.post("/acquisition/journeys/season-5/requeue").status_code == 202
+    [request] = store.runs.open_for_tunnel("season-5")
+    request.admit(os.getpid(), time.time())
+    store.runs.save(request)
+    running = show.journey(5)
+    running.advance(Rung.VERIFY, 1300)
+    store.tunnels.save(running)
+    if why == "its place taken":
+        show.away.mkdir(parents=True)
+    else:
+        for one in _OWN:
+            (show.folder / one).unlink()
+    held = show.files()
+
+    answer = show.say()
+
+    assert (answer.status_code, answer.json()["code"]) == (409, code), answer.text
+    assert show.files() == held
+    assert show.journey(5) == running
+    assert [one.uid for one in store.runs.open_for_tunnel("season-5")] == [request.uid]
+    assert show.client.get("/acts").json()["acts"] == []
+
+
 @pytest.mark.parametrize("stays", [False, True], ids=["everything goes back", "a file stays"])
 def test_the_undo_ends_the_journey_opened_on_the_files_only_when_they_all_go(show: _Shared, stays: bool) -> None:
     """A journey put on the folder they were filed in goes with it; where a file stays, it has its folder still."""
