@@ -53,7 +53,7 @@ import {
   installScreenBridge,
 } from "./history-bridge";
 import { installScrollRestoration } from "./scroll-restoration";
-import { installPanelHost, refillProducers } from "./panel-host";
+import { installPanelHost, isReadByOpenPanel, refillProducers } from "./panel-host";
 import { askPicturesAgain } from "../lib/picture-rounds";
 import { onReconnection } from "../lib/relay-condition";
 import { installFailedReads } from "./failed-reads";
@@ -176,7 +176,7 @@ installSharedQueryClient(queryClient);
 // A screen put away and taken back reads everything again: the reload a phone never does.
 installForegroundRefresh(queryClient, document);
 // A read an outage refused is asked again by itself, until its service is back.
-installReadRecovery(queryClient, { page: document, network: window });
+installReadRecovery(queryClient, { page: document, network: window, inPanel: (hash) => isReadByOpenPanel(hash) });
 // A screen left open past midnight says the new day.
 installDayTurn(queryClient, document);
 // The interface speaks the signed-in account's language from its first read on.

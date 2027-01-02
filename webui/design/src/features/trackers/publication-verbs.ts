@@ -20,8 +20,8 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
-import { needsListed } from "../../lib/client-answer";
-import { CancelledError } from "@tanstack/react-query";
+import { askListed } from "../../lib/client-answer";
+import { CancelledError, type QueryClient } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { sizeOf } from "../../lib/byte-size";
 import type { DialogAction, DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
@@ -167,12 +167,10 @@ export function openUploadConfirm(infoHash: string, tracker: string): void {
   if (reading.has(subject)) return;
   reading.add(subject);
   const slow = setTimeout(() => toast?.show({ message: say("sheetLoading") }), SAID_AFTER_MILLISECONDS);
-  const downloads = sharedQueryClient?.ensureQueryData({
-    queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]),
-  }) as Promise<Schemas["Downloads"]>;
+  const downloads = askListed(sharedQueryClient as QueryClient, async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]));
   void Promise.all([downloads, read<Schemas["PublicationSheet"]>(publicationPath(infoHash, tracker))])
     .then(([held, sheet]) => {
-      const origin = originOf(needsListed(held), infoHash);
+      const origin = originOf(held, infoHash);
       // ANOTHER CONFIRMATION OPENED MEANWHILE is not covered.
       if (origin === undefined || dialog?.isOpen()) return;
       dialog?.open(sheetDialog(infoHash, origin.title, sheet));

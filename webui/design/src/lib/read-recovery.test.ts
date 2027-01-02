@@ -4,6 +4,7 @@
 // names a service that came back: cut, then given back on the built application, seventeen pages kept « Impossible de
 // charger… » for good, and asked nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { createQueryClient } from "./query-client";
 import { FIRST_AGAIN_MS, installReadRecovery, LONGEST_AGAIN_MS, SPREAD } from "./read-recovery";
 
@@ -18,7 +19,15 @@ function around() {
     removeEventListener: (type: string) => void heard.delete(type),
   };
   const page = { visibilityState: "visible", ...ear };
-  return { page, network: ear, heard };
+  const panel = new Set<string>();
+  return { page, network: ear, heard, panel, inPanel: (hash: string) => panel.has(hash) };
+}
+
+/** A screen that draws a read, until it is left. */
+async function look(client: QueryClient, queryKey: readonly string[], queryFn: () => Promise<unknown>) {
+  const leave = new QueryObserver(client, { queryKey, queryFn }).subscribe(() => undefined);
+  await vi.advanceTimersByTimeAsync(0);
+  return leave;
 }
 
 /** A read over a service that can be cut, with what its screen is told at each change. */
@@ -34,7 +43,7 @@ function scene(refusal: unknown = DOWN, chance = 0) {
   };
   const told: string[] = [];
   client.getQueryCache().subscribe((event) => { if (event.type === "updated") told.push(event.query.state.status); });
-  const open = () => client.prefetchQuery({ queryKey: KEY, queryFn: read });
+  const open = () => look(client, KEY, read);
   return { client, world, service, told, open, stop };
 }
 
@@ -134,7 +143,7 @@ describe("a read an outage refused", () => {
       if (service.down) throw DOWN;
       return ["a result"];
     };
-    await client.prefetchQuery({ queryKey: key, queryFn: search });
+    await look(client, key, search);
     service.down = false;
     await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
     expect(client.getQueryData(key)).toEqual(["a result"]);
@@ -144,6 +153,27 @@ describe("a read an outage refused", () => {
     const asked = service.asked;
     await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 3);
     expect(service.asked).toBe(asked);
+  });
+
+  it("is left alone when nobody looks at it, and read afresh by the next screen that draws it", async () => {
+    const { client, service, open } = scene();
+    const leave = await open();
+    leave();
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 60);
+    expect(service.asked, "an hour with nobody looking").toBe(1);
+    service.down = false;
+    await open();
+    expect(client.getQueryData(KEY)).toBe("answered");
+  });
+
+  it("is asked again for the open panel, which holds it with no observer, and marked for it to read", async () => {
+    const { client, world, service, open } = scene();
+    (await open())();
+    world.panel.add(JSON.stringify(KEY));
+    service.down = false;
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
+    expect(service.asked).toBe(2);
+    expect(client.getQueryState(KEY)?.isInvalidated, "`panel-stale-read.ts` asks it and draws the panel again").toBe(true);
   });
 
   it("stops when it is taken down", async () => {
@@ -171,7 +201,7 @@ describe("an answer that says a service is silent", () => {
     const client = createQueryClient();
     const stop = installReadRecovery(client, around(), () => 0);
     let answer = silent;
-    await client.prefetchQuery({ queryKey: key, queryFn: async () => answer });
+    await look(client, key, async () => answer);
 
     await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
     expect(client.getQueryData(key)).toEqual(silent);
@@ -186,7 +216,7 @@ describe("an answer that says a service is silent", () => {
     const stop = installReadRecovery(client, around(), () => 0);
     const key = ["/api/v1/playback/now"];
     let ask = async (): Promise<unknown> => { throw DOWN; };
-    await client.prefetchQuery({ queryKey: key, queryFn: () => ask() });
+    await look(client, key, () => ask());
     ask = async () => ({ plex: "away" });
     await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
     expect(client.getQueryState(key)).toMatchObject({ status: "success", data: { plex: "away" } });
@@ -211,7 +241,7 @@ describe("an answer that says a service is silent", () => {
     installReadRecovery(client, around(), () => 0);
     const key = ["/api/v1/acquisition/downloads"];
     const ask = vi.fn(async () => ({ clientAvailable: false, clientOff: false }));
-    await client.prefetchQuery({ queryKey: key, queryFn: ask });
+    await look(client, key, ask);
     await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS - 1);
     await client.refetchQueries({ queryKey: key });
     expect(ask).toHaveBeenCalledTimes(2);

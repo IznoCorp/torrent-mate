@@ -53,8 +53,9 @@ _TTL_SECONDS = 900.0
 #: How long a silence that made its caller wait is taken as still true.
 _SILENCE_SECONDS = 10.0
 
-#: A failure quicker than this made nobody wait: the next borrower asks for itself.
-_SLOW_SECONDS = 1.0
+#: How long a borrower waits for its turn: what one request waits for its answer. A client that takes the connection and
+#: never answers holds the one before for minutes, a sign-in being several requests, each tried again.
+_TURN_SECONDS = 30.0
 
 _lock = threading.Lock()
 _client: TorrentClient | None = None
@@ -62,40 +63,28 @@ _built_at: float = 0.0
 _silent_until: float | None = None
 
 
-def _note_silence(began: float, exc: Exception) -> None:
-    """Remember a client that did not answer after making its caller wait.
+def _note_silence(exc: Exception) -> None:
+    """Remember a client whose answer was waited for in vain.
+
+    ONLY A REQUEST THAT RAN OUT OF TIME COUNTS, whatever the borrower did besides: a client that refuses at once keeps
+    nobody waiting, and is asked again by the next.
 
     Args:
-        began: When the caller was given its turn, on the monotonic clock.
-        exc: What its work raised: only the client's own silence counts, never another service's.
+        exc: What the client's request raised.
     """
     global _silent_until
-    now = time.monotonic()
-    if now - began >= _SLOW_SECONDS and isinstance(exc, TorrentUnreachableError):
-        _silent_until = now + _SILENCE_SECONDS
+    if outage_cause(exc) == "timeout":
+        _silent_until = time.monotonic() + _SILENCE_SECONDS
 
 
-def _build(torrent_config: TorrentConfig) -> TorrentClient | None:
-    """Build and sign in the client.
-
-    Args:
-        torrent_config: The ``torrent`` section of the loaded config.
-
-    Returns:
-        The client, or ``None`` when none is configured.
+def _refuse_if_silent() -> None:
+    """Refuse a borrower that comes just after a silence.
 
     Raises:
-        Exception: Whatever the factory raises; a silence that made it wait is remembered.
+        TorrentUnreachableError: A request ran out of time a few seconds ago.
     """
-    global _silent_until
-    began = time.monotonic()
-    try:
-        return build_active_torrent_client(torrent_config)
-    except Exception as exc:
-        now = time.monotonic()
-        if now - began >= _SLOW_SECONDS and outage_cause(exc) in {"timeout", "unreachable", "connection_refused"}:
-            _silent_until = now + _SILENCE_SECONDS
-        raise
+    if _silent_until is not None and time.monotonic() < _silent_until:
+        raise TorrentUnreachableError(provider="torrent", http_status=0, message="no answer just now")
 
 
 @contextmanager
@@ -114,32 +103,41 @@ def shared_torrent_client(torrent_config: TorrentConfig) -> Iterator[TorrentClie
         later is picked up on the next borrow).
 
     Raises:
-        TorrentUnreachableError: The client kept a borrower waiting for nothing a few seconds ago.
+        TorrentUnreachableError: A request to the client ran out of time a few seconds ago, or the borrower before
+            keeps it for longer than a request may last.
         Exception: Whatever the factory or the caller's client work raises;
             the cached session is invalidated first so the next borrow
             starts from a fresh login.
     """
-    global _client, _built_at, _silent_until
-    with _lock:
+    global _client, _built_at
+    _refuse_if_silent()
+    if not _lock.acquire(timeout=_TURN_SECONDS):
+        raise TorrentUnreachableError(provider="torrent", http_status=0, message="still held by another request")
+    try:
+        _refuse_if_silent()
         now = time.monotonic()
-        if _silent_until is not None and now < _silent_until:
-            raise TorrentUnreachableError(provider="torrent", http_status=0, message="no answer just now")
-        _silent_until = None
         if _client is None or now - _built_at > _TTL_SECONDS:
-            _client = _build(torrent_config)
+            try:
+                _client = build_active_torrent_client(torrent_config)
+            except Exception as exc:
+                _note_silence(exc)
+                raise
             _built_at = now
             if _client is not None:
                 log.debug("torrent_session_built")
-        began = time.monotonic()
         try:
             yield _client
         except Exception as exc:
-            _note_silence(began, exc)
+            # ANOTHER SERVICE'S SLOWNESS inside a borrow is not the client's.
+            if isinstance(exc, TorrentUnreachableError):
+                _note_silence(exc)
             # Fail-closed on ANY error: a dead/expired session must not be
             # served to the next request — drop it and let the next borrow
             # re-authenticate once instead of erroring forever.
             _client = None
             raise
+    finally:
+        _lock.release()
 
 
 __all__ = ["shared_torrent_client"]

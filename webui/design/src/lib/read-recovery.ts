@@ -7,6 +7,9 @@
 // ASKED ASIDE, so nothing moves while it still fails: the read's own question is sent beside the cache, and the cache
 // reads again only once that one was answered. A screen in outage keeps its words and its button meanwhile.
 //
+// ONLY WHAT IS LOOKED AT: a screen's read, or the open panel's. What was read ahead and nobody opened is marked stale,
+// and read afresh by whatever draws it next: a list's forty sheets, a provider down, were two thousand asks an hour.
+//
 // ONLY WHAT AN OUTAGE REFUSED. A refusal about the request (a right, an address nothing holds) is an answer: it would be
 // the same one each time. A read over data already drawn counts too: what is drawn is then what was true before.
 // AN ANSWER THAT SAYS A SERVICE WAS SILENT counts as well (`silent-answers.ts`): it is read well, and stays wrong.
@@ -37,6 +40,8 @@ type Surroundings = {
   /** The window: the network that comes back is the time to ask. */
   network: { addEventListener: (type: "online", listener: () => void) => void;
     removeEventListener: (type: "online", listener: () => void) => void };
+  /** Whether the open panel draws a read, by its hash: a panel holds its reads with no observer. */
+  inPanel: (hash: string) => boolean;
 };
 
 /**
@@ -54,7 +59,7 @@ export function isOutage(failure: unknown): boolean {
  * Asks again, by itself, each read an outage refused, until it is answered.
  *
  * @param client The cache the surfaces read.
- * @param around The document and the window.
+ * @param around The document, the window and the open panel.
  * @param chance A number from 0 to 1, drawn at each wait.
  * @returns What stops it.
  */
@@ -87,11 +92,16 @@ export function installReadRecovery(
     held.timer = null;
     // HIDDEN, it waits for the return, which asks at once (below).
     if (around.page.visibilityState !== "visible") return;
+    if (!query.isActive() && !around.inPanel(hash)) {
+      forget(hash);
+      return void client.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: "none" });
+    }
     const answered = await answers(client, query);
     if (waiting.get(hash) !== held || held.timer !== null) return;
     if (!answered) return wait(hash);
-    // ANSWERED OR REFUSED BY A REAL ANSWER: the cache asks for itself, and its own failure would start this again.
-    void client.refetchQueries({ queryKey: query.queryKey, exact: true, type: "all" });
+    // ANSWERED OR REFUSED BY A REAL ANSWER: the cache asks for itself, or the open panel does and is drawn again
+    // (`panel-stale-read.ts`). Its own failure would start this again.
+    void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
   };
 
   const askAll = () => {

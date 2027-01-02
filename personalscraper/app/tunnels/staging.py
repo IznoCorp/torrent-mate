@@ -2046,7 +2046,10 @@ class StagedMedia:
         except (PlaceTaken, NotReclassified, StagingMoveFailed) as refused:
             log.warning("app.tunnels.staging.cut_undo_given_up", folder=str(filed), error=str(refused))
             # NOT ANOTHER MOVE'S MARK: its process may have ended this one, and a person filed the folder away again.
-            if (now := self._store.tunnels.reclassification_to(str(filed))) is not None and now.medium == found.medium:
+            if (now := self._store.tunnels.reclassification_to(str(filed))) is not None and (now.medium, now.at) == (
+                found.medium,
+                found.at,
+            ):
                 self._mark_moving(filed, None)
             return False
 

@@ -13,7 +13,8 @@
 // publication stays on the tracker (K7-G10).
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { needsListed } from "../../lib/client-answer";
+import type { QueryClient } from "@tanstack/react-query";
+import { askListed } from "../../lib/client-answer";
 import { dialog, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import { pendingEdits } from "../../lib/pending-edits-door";
@@ -57,7 +58,7 @@ async function held(): Promise<[Schemas["Downloads"], Schemas["Obligations"]]> {
   const client = sharedQueryClient;
   const ask = <Result>(key: readonly string[]) =>
     client?.ensureQueryData({ queryKey: key, queryFn: async () => read<Result>(key[0]) }) as Promise<Result>;
-  return Promise.all([ask<Schemas["Downloads"]>(DOWNLOADS_KEY).then(needsListed), ask<Schemas["Obligations"]>(OBLIGATIONS_KEY)]);
+  return Promise.all([askListed(client as QueryClient, async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0])), ask<Schemas["Obligations"]>(OBLIGATIONS_KEY)]);
 }
 
 /**

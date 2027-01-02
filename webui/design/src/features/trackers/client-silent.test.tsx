@@ -14,7 +14,7 @@ const OWED = {
   minimumSeedTimeSeconds: 3600, observedRatio: null, accumulatedSeedTimeSeconds: null, deadline: null, hitAndRunCount: null,
   dispatchedPath: null, breachCause: null, metEarlierAt: null, seedRule: "time_or_ratio", ruleShown: "same",
 };
-const held = vi.hoisted(() => ({ downloads: {} as unknown, owed: undefined as unknown, toasts: [] as string[], opened: [] as unknown[] }));
+const held = vi.hoisted(() => ({ downloads: {} as unknown, owed: undefined as unknown, fresh: undefined as unknown, toasts: [] as string[], opened: [] as unknown[] }));
 
 vi.mock("../../lib/store-access", () => ({ useUiState: () => ({}), store: { read: () => ({ state: {} }) } }));
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
@@ -27,6 +27,10 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   sharedQueryClient: {
     ensureQueryData: async ({ queryKey }: { queryKey: string[] }) =>
       queryKey[0].endsWith("/downloads") ? held.downloads : { items: [OWED] },
+    fetchQuery: async () => {
+      if (held.fresh === undefined) throw new TypeError("Failed to fetch");
+      return held.fresh;
+    },
   },
 }));
 vi.mock("./queries", async (importOriginal) => ({
@@ -51,7 +55,7 @@ const panel = (id: string, subject = "") => JSON.stringify(producerFor(id)?.(sub
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
-  Object.assign(held, { downloads: SILENT, owed: { items: [OWED] }, toasts: [], opened: [] });
+  Object.assign(held, { downloads: SILENT, fresh: SILENT, owed: { items: [OWED] }, toasts: [], opened: [] });
 });
 
 describe("a client that does not answer", () => {
@@ -75,6 +79,19 @@ describe("a client that does not answer", () => {
   it("waits for the obligation that carries the torrent's title, on its way still", () => {
     held.owed = undefined;
     expect(producerFor("torrent")?.("aa:c411", cache)).toBeNull();
+  });
+
+  it("lets the act go on when the client is back and the screen not told yet", async () => {
+    held.fresh = { ...SILENT, clientAvailable: true };
+    openSwitchConfirm("c411");
+    await vi.waitFor(() => expect(held.opened).toHaveLength(1));
+    expect(held.toasts).toEqual([]);
+  });
+
+  it("refuses it too when nothing could be asked afresh", async () => {
+    held.fresh = undefined;
+    openSwitchConfirm("c411");
+    await vi.waitFor(() => expect(held.toasts).toEqual([i18next.t("screens.torrents.clientUnavailableAct")]));
   });
 
   it.each([
