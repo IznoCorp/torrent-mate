@@ -7694,6 +7694,7 @@
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
         "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
+        "episode_title_differs": "{{name}}: the title in the name is another episode’s than its number, which was kept: {{filesSaid}}",
         "piece_held": "{{name}}: {{file}} {{causeSaid}} ({{minutesSaid}}). That file is not filed and replaced nothing.",
         "names_another": "{{name}}: file(s) kept under their name — it says another work of that title (another year or another part): {{filesSaid}}",
         "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to refresh",
