@@ -107,7 +107,7 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "schedule_state": (LEFT, _ENVIRONMENT),
     "scrape_decision": (LEFT, "about the preprod's staging"),
     "session": (LEFT, _ENVIRONMENT),
-    "suggestion_rejection": (LEFT, "an account's « not interested », about nothing that leaves"),
+    "suggestion_rejection": (CARRIED, "a title a person refused, never to be proposed to them again"),
     "tunnel": (LEFT, _JOURNEY),
     "tunnel_block": (LEFT, _JOURNEY),
     "tunnel_rung": (LEFT, _JOURNEY),

@@ -27,8 +27,9 @@ from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
 from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite import connect_read_only
 
-#: The wanted statuses still asked for; every other row is the preprod's history.
-STILL_WANTED: Final = ("pending", "searching", "available", "grabbed", "abandoned")
+#: The wanted statuses still asked for; every other row is the preprod's history. A season split into its episodes
+#: (``fallback_episodes``) goes on through them: its row holds what was tried and whether a pack may be asked again.
+STILL_WANTED: Final = ("pending", "searching", "available", "grabbed", "abandoned", "fallback_episodes")
 
 #: The states of a journey that is over.
 _JOURNEY_OVER: Final = ("done", "closed")
@@ -309,7 +310,7 @@ def _follows(
     acquire = preprod.stores.acquire_db
     requesters = rows(acquire, "SELECT * FROM acquisition_requester")
     marks = ",".join("?" * len(STILL_WANTED))
-    wanted = rows(acquire, f"SELECT * FROM wanted WHERE status IN ({marks})", *STILL_WANTED)  # noqa: S608
+    wanted = rows(acquire, f"SELECT * FROM wanted WHERE status IN ({marks}) ORDER BY id", *STILL_WANTED)  # noqa: S608
     set_aside = rows(acquire, "SELECT * FROM episode_set_aside")
     carried: list[Follow] = []
     held: list[Follow] = []
