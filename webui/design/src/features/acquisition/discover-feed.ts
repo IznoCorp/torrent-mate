@@ -288,9 +288,10 @@ export function advanceDeck(position: number, direction: number): void {
 
   // The card that takes the place of the top one becomes the swipeable one, and
   // needs the gesture labels the outgoing card carried.
-  const newHead = deck.querySelector('.dcard[data-depth="0"]');
-  if (newHead && !newHead.querySelector(".dhint"))
-    newHead.insertAdjacentHTML("beforeend", deckHints());
+  const newHead = deck.querySelector<HTMLElement>('.dcard[data-depth="0"]');
+  const top = newHead ? reserve()[Number(newHead.dataset.deck)] : undefined;
+  if (newHead && top && !newHead.querySelector(".dhint"))
+    newHead.insertAdjacentHTML("beforeend", deckHints(top));
 
   // Feed the back of the pile from the order, skipping what is already shown.
   const shown = new Set(

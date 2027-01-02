@@ -155,8 +155,8 @@ A panel leads to the releases found, to what this title alone changes in the qua
 Suggestions, as a list, as posters or as a pile of cards to swipe. They come from what you watched on Plex, from the library
 and from your own follows, never from what another account does. « Suivre » follows the title, « Passer » goes to the next one
 and refuses nothing, « Pas intéressé » takes it away, for you alone. The filter holds « Nouvelles saisons » (a season after the
-last one the library holds, proposed once, from a month before it starts, to who
-watches the show) and « Ma liste Plex ».
+last one the library holds, from a month before it starts to six months after, to who saw three episodes of the show at
+least and a tenth of what the library holds: « Relancer le suivi », « Plus tard » or « Pas intéressé ») and « Ma liste Plex ».
 
 ### Médiathèque
 

@@ -5712,7 +5712,7 @@
       "replacementAsked": "Replacement asked",
       "chooseProfile": "Choose its quality profile",
       "unownedShow": "Following it searches for all its seasons already out and the episodes to come.",
-      "newSeasonShow": "Following it searches for this season and the episodes to come."
+      "newSeasonShow": "Following it again searches for this season and the episodes to come."
     },
     "follow": {
       "film": "Movie",
@@ -6568,6 +6568,7 @@
     },
     "notInterested": "Not interested",
     "skip": "Skip",
+    "later": "Later",
     "more": "Read on",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",

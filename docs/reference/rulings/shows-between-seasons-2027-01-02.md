@@ -13,12 +13,17 @@ Replaces « a show merely up to date stays followed » (2026-12-29).
   followed is not concerned: an announcement keeps it followed.
 - **A return is proposed only to the accounts that watch the show**, each by its own viewings on Plex. « On propose la reprise du suivi que si
   les épisodes [ont] été vu[s], donc pas quand "Aucun épisode vu" et on le propose qu'au compte qui ont vu des épisodes. » Episodes marked
-  as watched count; one or two episodes tried long ago do not. Marks that Plex's history has no row of are read for the
+  as watched count. Marks that Plex's history has no row of are read for the
   server's owner alone: the server's token is theirs. An account without a Plex link is proposed none.
 - **A show that lacks episodes or seasons never asks** because of them, two episodes in one file included: only a season AFTER the last one
-  held is new. The rule (`personalscraper/app/acquisition/new_seasons.py`, its four constants its only settings) was set on the
-  operator's answers over the 73 shows concerned: starting within a month, or started less than two years ago; at least 65 % of the last
-  season held; at least half the seasons before it. Shown in « Découvrir », the filter's « Nouvelles saisons ».
+  held is new.
+- **The rule is a simple one that covers most answers.** « Quelle est la règle la plus "simple" […] qui permet de couvrir le plus grand
+  pourcentage de nos réponses ? » Two people answered on the 73 shows concerned: 146 answers, 29 yes. Proposed to an account: a season out
+  since six months at most or starting within a month, of a show it saw three episodes of at least, and a tenth of the episodes held
+  (`personalscraper/app/acquisition/new_seasons.py`, the four constants). It agrees with 132 of the 146. Of the 29 yes it finds 17; five
+  of the others are of shows the account never saw, which the ruling above leaves out. Two no are proposed.
+- **It is a proposal, answered in its panel**: « Relancer le suivi » or « Plus tard » (the card comes round again); « Pas intéressé » ends
+  it. Shown in « Découvrir », the filter's « Nouvelles saisons ».
 - **One that has waited too long is proposed to leave.** « Des séries qui n'auraient pas d'épisodes pendant trop longtemps… seraient aussi
   proposées à sortir du suivi. » Two years with nothing aired nor announced, counted from the later of the last aired episode and the day
   the person followed it: one card in « À traiter », « Garder » or « Ne plus suivre » in its panel, each follower for itself, no

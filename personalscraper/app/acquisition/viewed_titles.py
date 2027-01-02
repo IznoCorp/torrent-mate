@@ -18,10 +18,12 @@ from personalscraper.app.playback.service import people_of
 from personalscraper.core.identity import MediaRef
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from personalscraper.acquire.catalogue import CatalogueStore
     from personalscraper.app.store.store import AppStore
 
-__all__ = ["seen_titles", "viewed_seeds", "watched_by_accounts"]
+__all__ = ["episodes_seen", "seen_titles", "viewed_seeds", "watched_by_accounts"]
 
 
 def viewed_seeds(store: AppStore, account_id: str, catalogue: CatalogueStore, *, now: float) -> list[ViewedSeed]:
@@ -58,7 +60,6 @@ def viewed_seeds(store: AppStore, account_id: str, catalogue: CatalogueStore, *,
 def seen_titles(store: AppStore, account_id: str) -> set[str]:
     """Name the titles an account has seen, which are no suggestion to it: a mark by hand says it as a viewing does.
 
-    The server's owner is also told by Plex's own count of each show, which holds marks its history has no row of.
     A film given up is not seen, nor a show of which no more than :data:`TRIED_EPISODES` episodes were watched.
 
     Args:
@@ -68,21 +69,55 @@ def seen_titles(store: AppStore, account_id: str) -> set[str]:
     Returns:
         The names :func:`~personalscraper.acquire.viewed_suggestions.viewed_keys` gives each, under every id known.
     """
+    return {
+        name
+        for kind, names, count in _seen(store, account_id)
+        if count > (0 if kind == "movie" else TRIED_EPISODES)
+        for name in names
+    }
+
+
+def episodes_seen(store: AppStore, account_id: str) -> dict[str, int]:
+    """Count the episodes an account has seen of each show, a mark by hand included.
+
+    Args:
+        store: The environment's ``app.db``.
+        account_id: The account.
+
+    Returns:
+        The count by each of the show's names, as ``viewed_keys`` gives them; the larger when two readings say it.
+    """
+    counts: dict[str, int] = {}
+    for kind, names, count in _seen(store, account_id):
+        if kind == "show":
+            counts.update((name, max(count, counts.get(name, 0))) for name in names)
+    return counts
+
+
+def _seen(store: AppStore, account_id: str) -> Iterator[tuple[str, set[str], int]]:
+    """Read what an account has seen of each title.
+
+    The server's owner is also told by Plex's own count of each show, which holds marks its history has no row of.
+
+    Args:
+        store: The environment's ``app.db``.
+        account_id: The account.
+
+    Yields:
+        ``(kind, names, count)``: its episodes seen, or 1 for a film seen to its end; a show may come twice.
+    """
     people = people_of(store, account_id)
-    seen: set[str] = set()
     if any(one.id in people and one.server_account_id == OWNER_ACCOUNT for one in store.playback.people()):
         for guids, count in json.loads(store.settings.setting(OWNER_SHOWS_SETTING) or "[]"):
-            counted = _ref(dict(item_ids(tuple(guids)))) if count > TRIED_EPISODES else None
+            counted = _ref(dict(item_ids(tuple(guids))))
             if counted is not None:
-                seen |= viewed_keys(counted, "show")
+                yield "show", viewed_keys(counted, "show"), count
     rows = store.playback.watched(people, marked_within=MARKED_S)
     if not rows:
-        return seen
+        return
     for kind, ref, viewings, _ in _titles(rows, store.playback.every_item_id()):
         done = {(one.season, one.episode) for one in viewings if one.finished or one.marked}
-        if len(done) > (0 if kind == "movie" else TRIED_EPISODES):
-            seen |= viewed_keys(ref, kind)
-    return seen
+        yield kind, set(viewed_keys(ref, kind)), len(done)
 
 
 def _titles(

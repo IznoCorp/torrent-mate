@@ -21,7 +21,7 @@ import { profileDoor } from "./act-rights";
 import { followActions, suggestionsQuery } from "./queries";
 import { followedByOthersOnly } from "./followed-already";
 import { joinNote } from "./join-follow";
-import { factsLine, reasonSegments } from "./suggestion-words";
+import { factsLine, reasonSegments, skipWord } from "./suggestion-words";
 
 
 /** One suggestion, as the deck draws it. */
@@ -44,7 +44,8 @@ export function followAct(suggestion: Suggestion): Action | null {
     // side — the one has an end and the other does not.
     text: i18next.t(theirs !== null ? "panels.follow.followToo" : suggestion.kind === "movie"
       ? "panels.suggestion.addFilm"
-      : "panels.suggestion.followSeries"),
+      // A SHOW ALREADY SEEN IS TAKEN UP AGAIN, not followed for the first time (the operator, 2027-01-02).
+      : suggestion.why.code === "new_season" ? "panels.follow.relaunchFollow" : "panels.suggestion.followSeries"),
     icone: icons.plus,
     ton: "primary",
     target: { follow: suggestion.title, sugid: suggestion.id },
@@ -101,7 +102,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
         actions: [
           // BOTH ANSWERS OF A SWIPE, in every view: the gallery has no swipe, and this panel is its only way to either.
           {
-            text: translate("discover.skip"),
+            text: skipWord(suggestion),
             icone: icons.right,
             target: { passsug: suggestion.id },
           },
