@@ -7,6 +7,7 @@ pattern across all consumers (DESIGN §1.1, §5.2).
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -83,6 +84,7 @@ from personalscraper.api.metadata.registry._types import (
     RegistryProviderName as RegistryProviderName,
 )
 from personalscraper.core.circuit import CircuitState
+from personalscraper.core.health_window import HealthWindow
 from personalscraper.logger import get_logger
 
 log = get_logger("registry")
@@ -98,6 +100,14 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 _INTERNAL_TOKEN = object()
+
+# The provider whose id names a medium, per chain: it is never moved behind another for its health, so a show
+# is asked of TVDB first and a film of TMDB first, and no other provider's id is written in theirs.
+_NAMING_PROVIDER: dict[type, str] = {
+    MovieDetailsProvider: "tmdb",
+    TvDetailsProvider: "tvdb",
+    EpisodeFetcher: "tvdb",
+}
 
 # ---------------------------------------------------------------------------
 # Named Protocol — re-exported from ``api._contracts``
@@ -153,6 +163,7 @@ class ProviderStatus:
     last_success_at: datetime | None
     last_failure_at: datetime | None
     last_latency_ms: float | None
+    health_score: float | None = None
 
     def __post_init__(self) -> None:
         """Validate failure_count_recent >= 0 after frozen dataclass init."""
@@ -260,7 +271,8 @@ class ProviderRegistry:
 
     Instantiated once at pipeline boot from settings + providers_config.
     Validates config at construction; refuses to construct on any
-    inconsistency. Immutable post-construction (no hot-swap — DESIGN §3).
+    inconsistency. The providers never change after construction; a
+    capability's order is only ever replaced whole (:meth:`reorder`).
     """
 
     def __init__(
@@ -336,13 +348,15 @@ class ProviderRegistry:
                     )
             raise
 
-        # Build raw ordered index: capability → list of provider names (sorted by priority)
-        self._index: dict[type, list[str]] = {}
+        # Build raw ordered index: capability → provider names (sorted by priority). Neither the mapping nor an
+        # order is ever changed in place: :meth:`reorder` binds a new mapping, so a reader holds a whole one.
+        self._index: dict[type, tuple[str, ...]] = {}
+        self._reorder_lock = threading.Lock()
         for section_key, capability_class in CAPABILITY_KEYS.items():
             section = getattr(providers_config, section_key, {})
             # Sort by priority (lower priority value = higher precedence)
             ordered = sorted(section.items(), key=lambda kv: kv[1])
-            self._index[capability_class] = [name for name, _ in ordered]
+            self._index[capability_class] = tuple(name for name, _ in ordered)
 
         # Emit boot-validated event
         self._event_bus_safe_emit(
@@ -358,6 +372,70 @@ class ProviderRegistry:
             capabilities_count=len(self._index),
         )
 
+    # --- The order of a capability ---
+
+    def reorder(self, capability: type, names: Sequence[str]) -> None:
+        """Replace the configured order of one capability's providers, whole.
+
+        Safe while other threads read: a reader gets the former order or the new one, never a mix.
+
+        Args:
+            capability: The capability.
+            names: The same providers as configured, each once, in their new order.
+
+        Raises:
+            ValueError: ``names`` is not a reordering of the capability's providers.
+        """
+        with self._reorder_lock:
+            current = self._index.get(capability, ())
+            if sorted(names) != sorted(current):
+                raise ValueError(f"{capability.__name__}: {list(names)} is no reordering of {list(current)}")
+            self._index = {**self._index, capability: tuple(names)}
+
+    def _ordered(self, capability: type) -> list[str]:
+        """Name a capability's providers in the order they are tried now.
+
+        The configured order, save that a provider answering badly (:class:`HealthWindow`) goes after the
+        others. The provider that names a medium of this chain is never moved.
+
+        Args:
+            capability: The capability.
+
+        Returns:
+            The names of the registered ones.
+        """
+        names = [name for name in self._index.get(capability, ()) if name in self._providers]
+        naming = _NAMING_PROVIDER.get(capability)
+
+        def _behind(name: str) -> bool:
+            """Say whether the provider goes after the others.
+
+            Args:
+                name: A registered provider.
+
+            Returns:
+                Whether it answers badly and names no medium of this chain.
+            """
+            health = self._health(name)
+            return name != naming and health is not None and health.poor()
+
+        return sorted(names, key=_behind)
+
+    def _health(self, name: str) -> HealthWindow | None:
+        """Find the health window of a provider, without any call.
+
+        Args:
+            name: A registered provider.
+
+        Returns:
+            Its breaker's window, or its own ``health`` for a client that exposes no breaker; ``None``
+            before its transport exists, or for a facade that has none.
+        """
+        provider = self._providers[name]
+        circuit = getattr(provider, "circuit", None)
+        health = getattr(provider if circuit is None else circuit, "health", None)
+        return health if isinstance(health, HealthWindow) else None
+
     # --- The three semantic operations ---
 
     @overload
@@ -371,7 +449,8 @@ class ProviderRegistry:
     def chain(self, capability):  # type: ignore[no-untyped-def]
         """Ordered list of eligible providers for chain capabilities.
 
-        Eligible = circuit CLOSED or HALF_OPEN (HALF_OPEN is probe — see DESIGN §7.6).
+        Eligible = circuit CLOSED or HALF_OPEN (HALF_OPEN is probe — see DESIGN §7.6). A provider answering
+        badly comes after the others (:meth:`_ordered`).
 
         Raises:
             WrongSemanticBug: if capability is not a chain capability.
@@ -382,11 +461,8 @@ class ProviderRegistry:
             raise WrongSemanticBug(
                 f"{capability.__name__} is not a chain capability — use the correct registry operation."
             )
-        names = self._index.get(capability, [])
         result: list[Any] = []
-        for n in names:
-            if n not in self._providers:
-                continue
+        for n in self._ordered(capability):
             provider = self._providers[n]
             if not _eligible(provider):
                 log.debug(
@@ -412,11 +488,7 @@ class ProviderRegistry:
         """
         from personalscraper.api.metadata.registry._factory import _eligible
 
-        return [
-            name
-            for name in self._index.get(capability, [])
-            if name in self._providers and not _eligible(self._providers[name])
-        ]
+        return [name for name in self._ordered(capability) if not _eligible(self._providers[name])]
 
     def fan_out(self, capability: type[RatingProvider]) -> FanOutResult[RatingProvider]:
         """All eligible providers for fan-out capabilities, with provenance.
@@ -441,7 +513,7 @@ class ProviderRegistry:
             raise WrongSemanticBug(
                 f"{capability.__name__} is not a fan_out capability — use the correct registry operation."
             )
-        names = self._index.get(capability, [])
+        names = self._index.get(capability, ())
         eligible: list[Any] = []
         attempted: list[AttemptOutcome] = []
         for n in names:
@@ -537,7 +609,7 @@ class ProviderRegistry:
             LockedCapabilityUnresolved(
                 capability=capability.__name__,
                 match=match,
-                chain_tried=tuple(self._index.get(capability, [])),
+                chain_tried=self._index.get(capability, ()),
             )
         )
         log.warning(
@@ -566,7 +638,7 @@ class ProviderRegistry:
         return {capability: mode_for(capability) for capability in CAPABILITY_KEYS.values()}
 
     def status(self) -> dict[str, ProviderStatus]:
-        """Per-provider circuit state snapshot."""
+        """Per-provider circuit state and health score snapshot."""
         result: dict[str, ProviderStatus] = {}
         for name, provider in self._providers.items():
             circuit = getattr(provider, "circuit", None)
@@ -579,6 +651,7 @@ class ProviderRegistry:
                 state_value = state_obj
             else:
                 state_value = CircuitState.CLOSED  # defensive normalization
+            health = self._health(name)
             result[name] = ProviderStatus(
                 provider_name=RegistryProviderName(name),
                 circuit_state=state_value,
@@ -586,13 +659,20 @@ class ProviderRegistry:
                 last_success_at=(getattr(circuit, "last_success_at", None) if circuit else None),
                 last_failure_at=(getattr(circuit, "last_failure_at", None) if circuit else None),
                 last_latency_ms=(getattr(circuit, "_last_latency_ms", None) if circuit else None),
+                health_score=None if health is None else health.score(),
             )
         return result
 
     def providers_for(self, capability: type) -> list[Named]:
-        """Raw ordered list (no circuit filtering). For introspection only."""
-        names = self._index.get(capability, [])
-        return [cast(Named, self._providers[n]) for n in names if n in self._providers]
+        """Every provider of a capability, open circuits included, in the order they are tried now.
+
+        Args:
+            capability: The capability.
+
+        Returns:
+            The providers; one answering badly comes after the others (:meth:`_ordered`).
+        """
+        return [cast(Named, self._providers[n]) for n in self._ordered(capability)]
 
     def close(self) -> None:
         """Release per-provider resources. Safe to call multiple times."""

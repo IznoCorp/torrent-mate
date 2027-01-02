@@ -35,6 +35,7 @@ def test_resolve_returns_provider_title_on_success() -> None:
     mock_details = MagicMock()
     mock_details.title = "Breaking Bad"
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.return_value = mock_details
 
     registry = _mock_registry(mock_provider)
@@ -56,6 +57,7 @@ def test_resolve_falls_back_to_supplied_title_on_api_error() -> None:
     from personalscraper.acquire.title_resolver import resolve_series_title
 
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.side_effect = ApiError(provider="tvdb", http_status=500, message="network timeout")
 
     registry = _mock_registry(mock_provider)
@@ -71,6 +73,7 @@ def test_resolve_falls_back_to_placeholder_on_api_error_no_title() -> None:
     from personalscraper.acquire.title_resolver import resolve_series_title
 
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.side_effect = ApiError(provider="tvdb", http_status=403, message="403 forbidden")
 
     registry = _mock_registry(mock_provider)
@@ -86,6 +89,7 @@ def test_resolve_falls_back_on_circuit_open() -> None:
     from personalscraper.acquire.title_resolver import resolve_series_title
 
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.side_effect = CircuitOpenError(provider="tvdb", remaining_seconds=30.0)
 
     registry = _mock_registry(mock_provider)
@@ -111,6 +115,7 @@ def test_resolve_falls_back_on_generic_exception() -> None:
     from personalscraper.acquire.title_resolver import resolve_series_title
 
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.side_effect = RuntimeError("unexpected bug")
 
     registry = _mock_registry(mock_provider)
@@ -127,6 +132,7 @@ def test_resolve_uses_tmdb_id_placeholder_when_no_tvdb() -> None:
     from personalscraper.acquire.title_resolver import resolve_series_title
 
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
 
     registry = _mock_registry(mock_provider)
     ref = MediaRef(tmdb_id=5678)
@@ -153,6 +159,7 @@ def test_resolve_falls_back_when_title_is_none() -> None:
     mock_details = MagicMock()
     mock_details.title = None  # explicitly None
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.return_value = mock_details
 
     registry = _mock_registry(mock_provider)
@@ -175,6 +182,7 @@ def test_resolve_falls_back_when_title_is_empty_string() -> None:
     mock_details = MagicMock()
     mock_details.title = ""  # empty string
     mock_provider = MagicMock(spec=TvDetailsProvider)
+    mock_provider.provider_name = "tvdb"
     mock_provider.get_tv.return_value = mock_details
 
     registry = _mock_registry(mock_provider)
@@ -184,3 +192,40 @@ def test_resolve_falls_back_when_title_is_empty_string() -> None:
 
     assert result == "tvdb:81189", f"m2 MISS: title='' must fall through to placeholder 'tvdb:81189'; got {result!r}"
     assert result != "", "m2 MISS: result must not be empty string"
+
+
+# ---------------------------------------------------------------------------
+# A TVDB id is asked of TVDB alone, whoever stands first in the chain
+# ---------------------------------------------------------------------------
+
+
+def _named(name: str, title: str) -> MagicMock:
+    """Build a provider of a chain that would answer *title* to any id."""
+    provider = MagicMock(spec=TvDetailsProvider)
+    provider.provider_name = name
+    provider.get_tv.return_value.title = title
+    return provider
+
+
+def test_resolve_asks_tvdb_even_when_another_stands_first() -> None:
+    """The chain's order says nothing of whose id this is."""
+    from personalscraper.acquire.title_resolver import resolve_series_title
+
+    tmdb, tvdb = _named("tmdb", "Another Show"), _named("tvdb", "The Harbour Line")
+    registry = MagicMock()
+    registry.chain.return_value = [tmdb, tvdb]
+
+    assert resolve_series_title(MediaRef(tvdb_id=81189), registry) == "The Harbour Line"
+    tmdb.get_tv.assert_not_called()
+
+
+def test_resolve_with_tvdb_away_never_answers_another_show() -> None:
+    """TVDB's circuit open (TMDB alone in the chain): the source is away, and nobody else reads its id."""
+    from personalscraper.acquire.title_resolver import resolve_series_title
+
+    tmdb = _named("tmdb", "Another Show")
+
+    result = resolve_series_title(MediaRef(tvdb_id=81189), _mock_registry(tmdb), fallback_title="My Show")
+
+    assert result == "My Show"
+    tmdb.get_tv.assert_not_called()
