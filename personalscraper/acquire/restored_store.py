@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.obligation_backfill import is_filed_video
-from personalscraper.api.torrent._base import is_ratio, scoped
+from personalscraper.api.torrent._base import is_ratio, lookup_scoped, scoped
 from personalscraper.core.path_forms import exists_in_any_form
 from personalscraper.logger import get_logger
 
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import SeedObligation
     from personalscraper.acquire.obligation_backfill import BackfillClient
-    from personalscraper.api.torrent._base import TorrentItem
+    from personalscraper.api.torrent._base import HashLookup, TorrentItem
     from personalscraper.conf.models.api_config import ClientScope
 
 log = get_logger("acquire.restored_store")
@@ -33,11 +34,60 @@ class PlacedAgain:
 
     Attributes:
         whole: Whether every torrent in question was looked for; ``False`` keeps the store unknown.
+        disk_away: The disk that could not be read, when that is why it is not whole.
         filed: The torrents the library holds, each with its folder: every video there, or its obligation names it.
     """
 
     whole: bool
     filed: tuple[tuple[TorrentItem, Path], ...] = ()
+    disk_away: str | None = None
+
+
+class DiskAway(OSError):
+    """A library disk is not there: what it holds cannot be told.
+
+    Attributes:
+        disk: Its configured id.
+    """
+
+    def __init__(self, disk: str) -> None:
+        """Name the disk.
+
+        Args:
+            disk: Its configured id.
+        """
+        super().__init__(f"the disk {disk} is away")
+        self.disk = disk
+
+
+def client_short(store: AcquireStore, client: HashLookup, *, scope: ClientScope | None) -> ComparisonHeld | None:
+    """Say whether the client lacks most of the torrents the restored store knows to owe.
+
+    Asked BEFORE the sweep: a client put in place empty, or half filled, is « those torrents left » to it, and half an
+    hour later their obligations are written as broken, for good. Counted are the torrents the store last saw there and
+    that still owe: a broken one, and one already missing when the backup was made, are expected from nobody.
+
+    Args:
+        store: The store put back.
+        client: The torrent client.
+        scope: What this instance owns in a shared client, or ``None`` for the whole of it.
+
+    Returns:
+        How many it holds of how many, when that is fewer than half; else ``None``.
+
+    Raises:
+        Exception: The client did not answer, as its adapter raises it.
+    """
+    expected = {
+        row.info_hash.lower()
+        for row in store.seed.list_unreleased()
+        if row.breached_at is None and row.absent_since is None and row.satisfied_at is None
+    }
+    if not expected:
+        return None
+    own, foreign = lookup_scoped(client, expected, scope)
+    present = len(({item.hash.lower() for item in own} | foreign) & expected)
+    return ComparisonHeld("client_short", owed=len(expected), present=present) if present * 2 < len(expected) else None
 
 
 def place_again(
@@ -67,11 +117,6 @@ def place_again(
     try:
         held = scoped(client.get_completed(), scope)
         rows = {row.info_hash.lower(): row for row in store.seed.list_unreleased()}
-        if rows and not any(item.hash.lower() in rows for item in held):
-            # A client put in place empty, or still checking its files: it says nothing yet of what it will hold, and
-            # what is put back in it afterwards would be free until the next pass.
-            log.warning("acquire.restored_store.client_holds_none", owed=len(rows), held=len(held))
-            return PlacedAgain(whole=False)
         asked = {one.hash.lower(): one for one in held if not is_ratio(one) and _unplaced(rows.get(one.hash.lower()))}
         for item in held:
             row = rows.get(item.hash.lower())
@@ -85,7 +130,7 @@ def place_again(
         places = folders_holding(wanted) if wanted else {}
     except Exception as exc:  # noqa: BLE001 — what cannot be read is unknown: the store stays so, the next pass asks again
         log.warning("acquire.restored_store.unread", error=str(exc) or type(exc).__name__)
-        return PlacedAgain(whole=False)
+        return PlacedAgain(whole=False, disk_away=exc.disk if isinstance(exc, DiskAway) else None)
     for info_hash, sizes in videos.items():
         folders = sorted({folder for size in sizes for folder in places.get(size, ())})
         complete = len(folders) == 1 and all(size in places for size in sizes)

@@ -1,6 +1,6 @@
 // What holds the pipeline, and what a crash left behind.
 //
-// FOUR FACTS, AND EACH CARRIES WHAT MAKES IT DECIDABLE. « Pris » is not a fact
+// FIVE FACTS, AND EACH CARRIES WHAT MAKES IT DECIDABLE. « Pris » is not a fact
 // anybody can act on; « Pris — il y a 4 jours » is. So every row that has an
 // age says it, and the two sentinels say « Inactive » rather than nothing when
 // they are off — a blank reads as « not asked », which is what §8 refuses.
@@ -19,13 +19,13 @@ import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { Reading } from "../../ui/state-surfaces";
 import { crossReference, crossReferenceLink, factList, section } from "../../ui/variants";
 import { useLocks } from "./locks-queries";
-import { ageInWords, diskName, leftoversRow, lockHolderLine, orphanKind, staleLockRow, unavailableRow } from "./compose";
+import { ageInWords, deletionsRow, diskName, leftoversRow, lockHolderLine, orphanKind, staleLockRow, unavailableRow } from "./compose";
 import type { ReactElement } from "react";
 
 /**
  * The locks block: what holds the pipeline, and what a crash left behind.
  *
- * @returns The four fact rows, the entries the sweep found, and the way to the
+ * @returns The five fact rows, the entries the sweep found, and the way to the
  *   command that repairs them.
  */
 export function LocksBlock(): ReactElement {
@@ -40,12 +40,12 @@ export function LocksBlock(): ReactElement {
     );
   }
   // THE READ HAS NOT ANSWERED YET: the whole block is a skeleton, because none
-  // of the four facts is known. That is the one case where a skeleton over the
+  // of the five facts is known. That is the one case where a skeleton over the
   // block is right — §13's « what is unknown is not printed as an answer ».
   if (locks === undefined) {
     return (
       <div className={section()} data-part="locks">
-        <Reading count={4} />
+        <Reading count={5} />
       </div>
     );
   }
@@ -73,10 +73,12 @@ export function LocksBlock(): ReactElement {
     },
   ];
 
+  rows.push(deletionsRow(locks.deletionsHeld));
+
   // THE PARTS ARE NAMED ONE BY ONE, in the order the rows are built: the rule
-  // reads each fact by its own name, so a block that drew three of four says
+  // reads each fact by its own name, so a block that drew four of five says
   // WHICH one is missing rather than « the block is wrong ».
-  const PARTS = ["locks/pipeline", "locks/pause-sentinel"];
+  const PARTS = ["locks/pipeline", "locks/pause-sentinel", "locks/deletions"];
 
   return (
     <div className={section()} data-part="locks">

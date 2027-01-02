@@ -497,7 +497,8 @@ def test_a_lapsed_lease_does_not_refuse_a_silent_sweep(world: _World) -> None:
     result = world.sweep("--silent")
 
     assert result.exit_code == 0, result.output
-    assert world.client.calls == 1
+    # Once to know whether a store never swept can trust the client, once to sweep.
+    assert world.client.calls == 2
 
 
 def test_the_normal_sweep_is_not_refused_by_a_live_lease(world: _World) -> None:

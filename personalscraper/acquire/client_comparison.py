@@ -15,17 +15,92 @@ import json
 import os
 import sqlite3
 import uuid
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal, get_args
 
 from personalscraper.logger import get_logger
 
-__all__ = ["COMPARED_KEY", "is_compared", "mark_compared", "mark_path"]
+__all__ = [
+    "COMPARED_KEY",
+    "HELD_KEY",
+    "ComparisonHeld",
+    "HeldCause",
+    "hold_comparison",
+    "is_compared",
+    "mark_compared",
+    "mark_path",
+    "read_held",
+]
 
 log = get_logger("acquire.client_comparison")
 
 #: The key of ``watch_state`` the word is under.
 COMPARED_KEY: Final = "client_compared"
+
+#: The key of ``watch_state`` that says why the last sweep could not settle it.
+HELD_KEY: Final = "client_comparison_held"
+
+#: ``waiting``: no sweep has tried yet; ``client_silent``: the client did not answer; ``client_short``: it holds
+#: too few of the torrents that owe; ``disk_away``: a library disk cannot be read; ``unread``: else, in the log.
+HeldCause = Literal["waiting", "client_silent", "client_short", "disk_away", "unread"]
+
+
+@dataclass(frozen=True)
+class ComparisonHeld:
+    """Why every deletion is refused for now.
+
+    Attributes:
+        cause: What is missing.
+        disk: The disk that is away, by its configured id; with ``disk_away`` alone.
+        owed: How many torrents owed their seeding when the backup was made; with ``client_short`` alone.
+        present: How many of them the client holds; with it.
+    """
+
+    cause: HeldCause = "waiting"
+    disk: str | None = None
+    owed: int | None = None
+    present: int | None = None
+
+
+def read_held(conn: sqlite3.Connection, db_path: Path) -> ComparisonHeld | None:
+    """Say why deletions are refused, ``None`` when they are not for this reason.
+
+    Args:
+        conn: A connection to the store.
+        db_path: Its path.
+
+    Returns:
+        The last sweep's word; ``waiting`` when none was left or it cannot be read.
+
+    Raises:
+        sqlite3.Error: The store cannot be read.
+    """
+    if is_compared(conn, db_path):
+        return None
+    row = conn.execute("SELECT value FROM watch_state WHERE key = ?", (HELD_KEY,)).fetchone()
+    try:
+        kept = json.loads(row[0]) if row is not None else {}
+        held = ComparisonHeld(**kept)
+    except (TypeError, ValueError):
+        return ComparisonHeld()
+    return held if held.cause in get_args(HeldCause) else ComparisonHeld()
+
+
+def hold_comparison(conn: sqlite3.Connection, held: ComparisonHeld) -> None:
+    """Keep why this sweep could not settle it, for the screens.
+
+    Args:
+        conn: A writable connection to the store, in no transaction.
+        held: What is missing.
+
+    Raises:
+        sqlite3.Error: The store refuses the write.
+    """
+    conn.execute(
+        "INSERT INTO watch_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (HELD_KEY, json.dumps(asdict(held))),
+    )
 
 
 def mark_path(db_path: Path) -> Path:
@@ -81,6 +156,7 @@ def mark_compared(conn: sqlite3.Connection, db_path: Path) -> None:
         "INSERT INTO watch_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (COMPARED_KEY, word),
     )
+    conn.execute("DELETE FROM watch_state WHERE key = ?", (HELD_KEY,))
     target = mark_path(db_path)
     draft = target.with_name(f"{target.name}.tmp")
     draft.write_text(json.dumps({"word": word, "inode": db_path.stat().st_ino}), encoding="utf-8")

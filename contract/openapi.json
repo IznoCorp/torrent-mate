@@ -17534,12 +17534,68 @@
           },
           "sweep": {
             "$ref": "#/components/schemas/TmpOrphanSweep"
+          },
+          "deletionsHeld": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletionsHeld"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why every deletion is refused for now: the torrent client was not read against the store since it was put there (a restored backup, a first start), so what its torrents owe is not known. Null when deletions are possible"
           }
         },
         "required": [
           "pipelineLock",
           "sentinels",
-          "sweep"
+          "sweep",
+          "deletionsHeld"
+        ]
+      },
+      "DeletionsHeld": {
+        "type": "object",
+        "description": "Why every deletion is refused for now.",
+        "properties": {
+          "cause": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "client_silent",
+              "client_short",
+              "disk_away",
+              "unread"
+            ],
+            "description": "`waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: it holds fewer than half of the torrents that still owe, so it is not whole yet; `disk_away`: a library disk is not there; `unread`: something else, which the log names"
+          },
+          "disk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the disk that is away, by its configured id; with `disk_away` alone"
+          },
+          "owed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many torrents still owed their seeding in the restored store; with `client_short` alone"
+          },
+          "present": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many of them the client holds; with `client_short` alone"
+          }
+        },
+        "required": [
+          "cause",
+          "disk",
+          "owed",
+          "present"
         ]
       },
       "Requester": {

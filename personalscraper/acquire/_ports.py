@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire.catalogue import CatalogueStore
+    from personalscraper.acquire.client_comparison import ComparisonHeld
     from personalscraper.acquire.desired import ProfileOverride
     from personalscraper.acquire.download_readings import DownloadReading
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
@@ -1445,6 +1446,15 @@ class AcquireStore(Protocol):
 
     def mark_compared(self) -> None:
         """Record that the torrent client was read against this file."""
+        ...
+
+    @property
+    def comparison_held(self) -> ComparisonHeld | None:
+        """Why every deletion is refused until a sweep settles it; ``None`` when they are not."""
+        ...
+
+    def hold_comparison(self, held: ComparisonHeld) -> None:
+        """Keep why a sweep could not compare the client with this file."""
         ...
 
     @property

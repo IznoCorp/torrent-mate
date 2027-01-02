@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.delete_authority import StrictDeletePermit
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.jobs.seed_sweep import awaits_comparison
@@ -136,24 +137,81 @@ def test_a_client_that_does_not_answer_frees_nothing(world: _World, tmp_path: Pa
         world.ask(held)
 
 
-def test_a_client_put_in_place_empty_frees_nothing(world: _World, tmp_path: Path) -> None:
-    """A new machine: nothing of what is owed is in its client yet, so its silence proves nothing."""
+def _hours_later(world: _World, hours: int) -> None:
+    """Move back every date the sweep wrote, as if it had run that long ago.
+
+    Args:
+        world: The world.
+        hours: How long.
+    """
+    with closing(sqlite3.connect(world.store.db_path)) as conn:
+        conn.execute("UPDATE seed_obligation SET absent_since = absent_since - ?", (hours * 3600,))
+        conn.commit()
+
+
+def _owing(world: _World, kept: Path) -> tuple[Path, Path]:
+    """Restore a store that knows what the filed torrent owes.
+
+    Args:
+        world: The world.
+        kept: The folder of the copies.
+
+    Returns:
+        The folder held, and another.
+    """
     world.client.held = True
     held, other = _filed(world)
     world.sweep()
-    _backed_up(world, tmp_path / "kept")
-    _restored(world, tmp_path / "kept", "acquire.db")
+    _backed_up(world, kept)
+    _restored(world, kept, "acquire.db")
+    return held, other
+
+
+def test_a_client_put_in_place_empty_breaks_and_frees_nothing(world: _World, tmp_path: Path) -> None:
+    """A new machine, its client not filled yet: two hourly sweeps wrote every obligation as broken, for good."""
+    held, other = _owing(world, tmp_path / "kept")
+    world.client.held = False
+
+    for _ in range(2):
+        world.sweep(code=1)
+        _hours_later(world, 1)
+
+    assert world.store.comparison_held == ComparisonHeld("client_short", owed=1, present=0)
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(other)
+    (row,) = world.store.seed.list_unreleased()
+    assert (row.breached_at, row.absent_since) == (None, None)
+
+    world.client.held = True
+    world.sweep()
+    assert world.store.comparison_held is None
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_client_that_will_stay_empty_is_said_so_by_a_person(world: _World, tmp_path: Path) -> None:
+    """The way out: without it every deletion would stay refused for good."""
+    _held, other = _owing(world, tmp_path / "kept")
+    world.client.held = False
+
+    world.sweep(client_is_whole=True)
+
+    assert world.store.comparison_held is None
+    assert world.ask(other) is ALLOW
+
+
+@pytest.mark.parametrize("column", ["breached_at", "absent_since", "satisfied_at"])
+def test_a_torrent_nobody_expects_back_holds_no_deletion(world: _World, tmp_path: Path, column: str) -> None:
+    """Broken, gone before the backup, or its seeding done: the client is right not to hold it."""
+    _owing(world, tmp_path / "kept")
+    with closing(sqlite3.connect(world.store.db_path)) as conn:
+        conn.execute(f"UPDATE seed_obligation SET {column} = 1")
+        conn.commit()
     world.client.held = False
 
     world.sweep()
 
-    with pytest.raises(ObligationsUnreadable):
-        world.ask(other)
-
-    world.client.held = True
-    world.sweep()
-    assert isinstance(world.ask(held), _Veto)
-    assert world.ask(other) is ALLOW
+    assert world.store.comparison_held is None
 
 
 def test_a_disk_that_is_away_frees_nothing(world: _World, tmp_path: Path) -> None:

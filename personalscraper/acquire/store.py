@@ -92,7 +92,13 @@ from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _Trac
 from personalscraper.acquire._viewed_store import _ViewedSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
-from personalscraper.acquire.client_comparison import is_compared, mark_compared
+from personalscraper.acquire.client_comparison import (
+    ComparisonHeld,
+    hold_comparison,
+    is_compared,
+    mark_compared,
+    read_held,
+)
 from personalscraper.acquire.desired import (
     SUBTITLES_ACCEPTED,
     ProfileOverride,
@@ -2355,6 +2361,15 @@ class ConcreteAcquireStore:
     def mark_compared(self) -> None:
         """Record that the torrent client was read against this file."""
         mark_compared(self._ensure_open(), self._db_path)
+
+    @property
+    def comparison_held(self) -> ComparisonHeld | None:
+        """Why every deletion is refused until a sweep settles it; ``None`` when they are not."""
+        return read_held(self._ensure_open(), self._db_path)
+
+    def hold_comparison(self, held: ComparisonHeld) -> None:
+        """Keep why a sweep could not compare the client with this file."""
+        hold_comparison(self._ensure_open(), held)
 
     @property
     def follow(self) -> _FollowSubStore:

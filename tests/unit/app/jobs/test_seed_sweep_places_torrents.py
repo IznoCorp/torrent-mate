@@ -168,8 +168,13 @@ class _World:
             conn.commit()
         return self.disk.joinpath(*Path(place).parts[:2])
 
-    def sweep(self) -> None:
-        """Run the job once, no tracker read."""
+    def sweep(self, *, client_is_whole: bool = False, code: int = 0) -> None:
+        """Run the job once, no tracker read.
+
+        Args:
+            client_is_whole: A person said that the client will hold no more.
+            code: The code it ends with.
+        """
         context = SimpleNamespace(
             torrent_client=self.client, acquire=SimpleNamespace(store=self.store), event_bus=EventBus()
         )
@@ -185,8 +190,9 @@ class _World:
             step_boundary=boundary,  # type: ignore[arg-type]
             attach_relay=lambda *_args, **_kwargs: AttachedRelay(None),
             silent=True,
+            client_is_whole=client_is_whole,
         )
-        assert done.code == 0
+        assert done.code == code
 
     def ask(self, folder: Path) -> PermitDecision:
         """Ask whether a folder may be deleted.

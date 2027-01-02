@@ -4348,6 +4348,22 @@ export interface components {
             pipelineLock: components["schemas"]["LockState"];
             sentinels: components["schemas"]["Sentinels"];
             sweep: components["schemas"]["TmpOrphanSweep"];
+            /** @description why every deletion is refused for now: the torrent client was not read against the store since it was put there (a restored backup, a first start), so what its torrents owe is not known. Null when deletions are possible */
+            deletionsHeld: components["schemas"]["DeletionsHeld"] | null;
+        };
+        /** @description Why every deletion is refused for now. */
+        DeletionsHeld: {
+            /**
+             * @description `waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: it holds fewer than half of the torrents that still owe, so it is not whole yet; `disk_away`: a library disk is not there; `unread`: something else, which the log names
+             * @enum {string}
+             */
+            cause: "waiting" | "client_silent" | "client_short" | "disk_away" | "unread";
+            /** @description the disk that is away, by its configured id; with `disk_away` alone */
+            disk: string | null;
+            /** @description how many torrents still owed their seeding in the restored store; with `client_short` alone */
+            owed: number | null;
+            /** @description how many of them the client holds; with `client_short` alone */
+            present: number | null;
         };
         /** @description WHO ASKED for a medium and WHERE the asking happened. An arrival nobody requested through the application is attributed to the account that owns the Plex server, and says it was added directly in the download client (§17). A fact, never a sentence: the interface composes « ajouté par … » itself. */
         Requester: {

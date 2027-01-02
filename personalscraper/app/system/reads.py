@@ -23,13 +23,14 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
+from personalscraper.acquire.client_comparison import ComparisonHeld, read_held
 from personalscraper.app.history.reads import RunOutcome, command_of, failed_step, outcome_of
 from personalscraper.app.history.run_reader import RunHistoryIndex, RunHistoryReader
 from personalscraper.app.library.listing import library_unavailable, open_reader
@@ -417,11 +418,14 @@ class Locks:
         pipeline_lock: The lock.
         sentinels: The pauses.
         sweep: The walk's result.
+        deletions_held: Why every deletion is refused until a sweep has read the torrent client against the store;
+            ``None`` when they are not.
     """
 
     pipeline_lock: LockState
     sentinels: Sentinels
     sweep: TmpOrphanSweep
+    deletions_held: ComparisonHeld | None = None
 
 
 #: What a deletion of the journal removed: a download with its torrent, a medium's folder, a season's folder, something
@@ -1170,7 +1174,25 @@ class SystemReads:
             pipeline_lock=self._lock_state(now),
             sentinels=Sentinels(pause, pause_age, watcher, watcher_age),
             sweep=self._sweep.state(),
+            deletions_held=self._deletions_held(),
         )
+
+    def _deletions_held(self) -> ComparisonHeld | None:
+        """Say why every deletion is refused, as the deleters themselves read it.
+
+        Returns:
+            What is missing; ``None`` when nothing is, or with no torrent client or no acquire store, where no
+            deletion waits for one. A store that cannot be read is ``unread``: the deleters refuse there too.
+        """
+        db_path = self._config.acquire.db_path
+        if self._config.torrent.client_off() or db_path is None or not Path(db_path).exists():
+            return None
+        try:
+            with closing(sqlite3.connect(f"{Path(db_path).as_uri()}?mode=ro", uri=True)) as conn:
+                return read_held(conn, Path(db_path))
+        except (sqlite3.Error, OSError) as exc:
+            log.warning("app.system.deletions_held_unread", error=str(exc))
+            return ComparisonHeld("unread")
 
     def join_sweep(self) -> None:
         """Wait for the walk in flight."""
