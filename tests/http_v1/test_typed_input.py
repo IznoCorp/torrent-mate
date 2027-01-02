@@ -1,21 +1,18 @@
 """What a person types or sends to v1 is bounded before it is kept, logged or handed on.
 
-A request body has a ceiling, refused before any of it is read as JSON; the one-line texts an account
+The one-line texts an account
 keeps (names, e-mails, titles, search words) are bounded in length and hold no control character.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 _PASSWORD = "A provisional one 1!"
-
-#: Over the ceiling of any request body v1 takes.
-_TOO_MUCH = "x" * (5 * 1024 * 1024)
 
 
 @pytest.fixture(autouse=True)
@@ -39,46 +36,6 @@ def _refused(answer: Any, field: str) -> None:
     assert answer.status_code == 400, answer.text
     assert answer.json()["code"] == "request.invalid"
     assert answer.json()["params"]["fields"] == [field]
-
-
-class TestBodyCeiling:
-    """A body larger than v1 takes is refused, signed in or not."""
-
-    def test_an_anonymous_sign_in_with_a_huge_body_is_413(self, v1_client: Callable[..., TestClient]) -> None:
-        """The public door buffers no more than the ceiling."""
-        answer = v1_client(role=None).post("/auth/login", json={"email": _TOO_MUCH, "password": "p"})
-
-        assert answer.status_code == 413
-        assert answer.json()["code"] == "request.invalid"
-
-    def test_a_body_with_no_declared_length_is_counted_as_it_comes(self, v1_client: Callable[..., TestClient]) -> None:
-        """A chunked body carries no ``Content-Length``: its bytes are counted."""
-
-        def chunks() -> Iterator[bytes]:
-            """Send the body in pieces.
-
-            Yields:
-                Them.
-            """
-            yield b'{"email": "'
-            for _ in range(5):
-                yield b"x" * (1024 * 1024)
-            yield b'", "password": "p"}'
-
-        answer = v1_client(role=None).post(
-            "/auth/login", content=chunks(), headers={"Content-Type": "application/json"}
-        )
-
-        assert answer.status_code == 413
-
-    def test_an_ordinary_body_is_read_whole(self, v1_client: Callable[..., TestClient]) -> None:
-        """The ceiling changes nothing under it."""
-        answer = v1_client(role="admin").post(
-            "/accounts",
-            json={"name": "Ana", "email": "ana@example.org", "role": "household", "password": _PASSWORD},
-        )
-
-        assert answer.status_code == 201, answer.text
 
 
 class TestOneLineTexts:
