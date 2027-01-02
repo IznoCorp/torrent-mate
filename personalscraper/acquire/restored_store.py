@@ -8,7 +8,6 @@ each such torrent say where it is, as they do for one added by hand (:mod:`.obli
 from __future__ import annotations
 
 import re
-import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -16,10 +15,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.obligation_backfill import (
-    UNRESOLVED_TRACKER,
     BackfillClient,
     is_filed_video,
-    obligation_row,
     recorded_already,
 )
 from personalscraper.acquire.unplaced_obligations import TorrentTraces, may_be_filed_in
@@ -53,8 +50,7 @@ class PlacedAgain:
         whole: Whether every torrent in question was looked for; ``False`` keeps the store unknown.
         disk_away: The disk that could not be read, when that is why it is not whole.
         filed: The torrents the library holds, each with its folder: every video there, or its obligation names it.
-        unsettled: How many torrents keep the store unknown: still being checked, or taken in archives whose video is
-            found nowhere.
+        unsettled: How many torrents keep the store unknown: taken in archives whose video is found nowhere.
     """
 
     whole: bool
@@ -125,15 +121,13 @@ class _Found:
         item: The torrent.
         folders: The library folders to hold for it, beside the one its obligation names.
         home: The one folder that holds every video of it, if any.
-        unsettled: Whether the store may not be trusted yet because of it.
-        rowless: Whether its obligation is to be written, naming no tracker: none can be told.
+        lost: Whether it was taken in archives whose video is found nowhere, though it may owe its seeding.
     """
 
     item: TorrentItem
     folders: tuple[Path, ...] = ()
     home: Path | None = None
-    unsettled: bool = False
-    rowless: bool = False
+    lost: bool = False
 
 
 def place_again(
@@ -141,21 +135,19 @@ def place_again(
     client: RestoredClient,
     *,
     scope: ClientScope | None,
-    tracker_of: Callable[[TorrentItem], str | None],
     library: Callable[[], Mapping[Path, Collection[int]]],
 ) -> PlacedAgain:
     """Look for the files of every torrent of the client among those of the library.
 
     Run after the back-fill, which gave a row to each completed torrent that can have one. A torrent wholly in one
     folder gives it to its obligation; else each folder that holds a part of it is held for it. In none: its files
-    are not in the library. A torrent the client is still checking gets no row before it is checked: its files found
-    in the library, the store stays unknown until then.
+    are not in the library. Nothing is asked of what the client has of it: one still being checked has no row yet,
+    and a folder held for a torrent without one is refused until it is checked, or gone.
 
     Args:
         store: The store put back.
         client: The torrent client.
         scope: What this instance owns in a shared client, or ``None`` for the whole of it.
-        tracker_of: The tracker resolver of the back-fill.
         library: The sizes of the videos of each media folder, as the disks hold them now: a restored index knows no
             more than the store. It raises when a part of the library cannot be read.
 
@@ -163,13 +155,12 @@ def place_again(
         What was found.
     """
     try:
-        # The completed first: one that completes between the two listings is then one still being checked.
         completed = {one.hash.lower() for one in client.get_completed()}
         held = [one for one in client.get_by_hashes(scoped_hashes(client, scope)) if not is_ratio(one)]
         rows = {row.info_hash.lower(): row for row in store.seed.list_unreleased()}
         shelves = _Shelves(library() if held else {})
         found = [
-            _look_for(store, client, one, rows.get(info_hash), info_hash in completed, tracker_of, shelves)
+            _look_for(store, client, one, rows.get(info_hash), info_hash in completed, shelves)
             for one in held
             for info_hash in (one.hash.lower(),)
         ]
@@ -177,7 +168,7 @@ def place_again(
         log.warning("acquire.restored_store.unread", error=str(exc) or type(exc).__name__)
         return PlacedAgain(whole=False, disk_away=exc.disk if isinstance(exc, DiskAway) else None)
     whole = all([_write(store, one) for one in found])
-    unsettled = [one.item.hash.lower() for one in found if one.unsettled]
+    unsettled = [one.item.hash.lower() for one in found if one.lost]
     if unsettled:
         log.warning("acquire.restored_store.unsettled", info_hashes=unsettled)
     filed = tuple((one.item, one.home) for one in found if one.home is not None)
@@ -229,7 +220,6 @@ def _look_for(
     item: TorrentItem,
     row: SeedObligation | None,
     completed: bool,
-    tracker_of: Callable[[TorrentItem], str | None],
     shelves: _Shelves,
 ) -> _Found:
     """Look for the files of one torrent.
@@ -240,7 +230,6 @@ def _look_for(
         item: The torrent.
         row: Its running obligation, if any.
         completed: Whether the client has all of it, checked.
-        tracker_of: The tracker resolver.
         shelves: The library.
 
     Returns:
@@ -255,7 +244,6 @@ def _look_for(
         elsewhere = [shelves.holding(size) for size in videos] + [shelves.unpacked(size) for size in archives]
         moved = {one for places in elsewhere if not any(_same_place(recorded, one) for one in places) for one in places}
         return _Found(item, tuple(sorted(moved)), recorded if completed else None)
-    known = row is not None or recorded_already(store, item)
     places = [shelves.holding(size) for size in videos]
     lost = False
     for size in archives:
@@ -265,31 +253,23 @@ def _look_for(
         # Its video has another name and another size than what was taken: found nowhere is not « nowhere ».
         lost = lost or not (unpacked or named)
     folders = tuple(sorted({folder for one in places for folder in one}))
-    lost = lost and _may_owe_unseen(store, item, row, known)
-    if not completed:
-        # With no row, nothing would hold its folder: none is written before it is checked.
-        return _Found(item, folders if known else (), unsettled=lost or (bool(folders) and not known))
-    home = folders[0] if len(folders) == 1 and all(places) and not archives else None
-    rowless = bool(folders) and not known
-    # A tracker that can be told is written by the back-fill: it completed since, and the next pass writes it.
-    later = rowless and tracker_of(item) is not None and item.added_on is not None
-    return _Found(item, folders, home, unsettled=lost or later, rowless=rowless and not later)
+    home = folders[0] if completed and len(folders) == 1 and all(places) and not archives else None
+    return _Found(item, folders, home, lost=lost and _may_owe_unseen(store, item, row))
 
 
-def _may_owe_unseen(store: AcquireStore, item: TorrentItem, row: SeedObligation | None, known: bool) -> bool:
+def _may_owe_unseen(store: AcquireStore, item: TorrentItem, row: SeedObligation | None) -> bool:
     """Whether a torrent whose files are found nowhere may owe its seeding with nothing else to say so.
 
     Args:
         store: The store put back.
         item: The torrent.
         row: Its running obligation, if any.
-        known: Whether a row was ever written for it in this life of the torrent.
 
     Returns:
         ``False`` when what it owed is met or released, or when the store knew it was filed: the permit then holds the
         folder its medium's ids and its names fit.
     """
-    if row is None and known or row is not None and row.satisfied_at is not None:
+    if row.satisfied_at is not None if row is not None else recorded_already(store, item):
         return False
     provenance = store.provenance.by_hash(item.hash.lower())
     return provenance is None or provenance.status != "dispatched"
@@ -307,17 +287,6 @@ def _write(store: AcquireStore, found: _Found) -> bool:
     """
     info_hash = found.item.hash.lower()
     try:
-        if found.rowless:
-            added = found.item.added_on
-            store.seed.add_if_absent(
-                obligation_row(
-                    info_hash,
-                    UNRESOLVED_TRACKER,
-                    None,
-                    added_at=int(added.timestamp() if added is not None else time.time()),
-                    dispatched_path=None,
-                )
-            )
         if found.home is not None and found.folders:
             store.seed.set_dispatched_path(info_hash, str(found.home))
         # Held loosely all the same when no row took it. That write is advisory and swallows its failure: read back.

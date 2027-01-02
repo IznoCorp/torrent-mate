@@ -595,16 +595,15 @@ the store has forgotten. In this order, with the environment's variables set (`P
    `personalscraper library-index --mode full`, **then** `personalscraper seed sweep --silent`. The first finds what was
    filed since, so that nothing filed is fetched again. The second writes the missing obligations, finds each torrent's
    folder and marks as ingested what is filed already. It logs `seed_sweep_store_compared` once deletions are
-   possible again. Wait for the client to have checked its files before running it.
+   possible again. A torrent the client is still checking holds its folder already, and gets its obligation once checked.
    Until it succeeds, System's locks block says « Deletions: refused for now » with what is missing: the client silent,
    a disk away, or **more than a tenth of the torrents that still owe missing** from the client (one is accepted of a few,
    never all). In that case nothing is swept at
    all, since each missing torrent would be written as a broken obligation half an hour later. Put them back in the client;
    when they will not come back, a person says so: `personalscraper seed sweep --silent --client-is-whole`.
-   Or a torrent is **not settled**: the client is still checking it, its files are in the library and no obligation is known of
-   it; or it was taken in archives (RAR) and its video is found nowhere, neither by what the archives weigh nor by its name. The
-   log names them (`acquire.restored_store.unsettled`). The first ends with the check. The second ends when it is filed; else the
-   same `--client-is-whole` goes on without it.
+   Or a torrent taken **in archives** (RAR) that may still owe is found nowhere, neither by what its archives weigh nor by its
+   name. The log names it (`acquire.restored_store.unsettled`). It ends when the torrent is filed; else the same
+   `--client-is-whole` goes on without it.
 6. Start the web, then the supervisor. A store of an older version migrates when it is first opened. The supervisor asks
    the sweep itself a minute after its start when step 5 was left out, but it may then search before the index is read.
 

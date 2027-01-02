@@ -17,6 +17,7 @@ import pytest
 from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.delete_authority import StrictDeletePermit
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.restored_store import client_short
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.jobs.seed_sweep import awaits_comparison
@@ -242,18 +243,13 @@ def test_a_torrent_still_being_checked_frees_nothing(world: _World, tmp_path: Pa
     world.client.held = True
     held, other = _filed(world)
     _restored(world, tmp_path / "kept", "acquire.db", "library.db")
-    world.client.checking = True
 
-    world.sweep()
-
-    assert world.store.comparison_held == ComparisonHeld("unsettled")
-    with pytest.raises(ObligationsUnreadable):
-        world.ask(held)
-
-    world.client.checking = False
-    world.sweep()
-    assert isinstance(world.ask(held), _Veto)
-    assert world.ask(other) is ALLOW
+    for checking in (True, False):
+        world.client.checking = checking
+        world.sweep()
+        assert isinstance(world.ask(held), _Veto)
+        assert world.ask(other) is ALLOW
+    assert [row.source_tracker for row in world.store.seed.list_unreleased()] == ["c411"]
 
 
 def test_a_torrent_checked_that_the_store_knows_to_owe_holds_its_folder_alone(world: _World, tmp_path: Path) -> None:
@@ -346,22 +342,20 @@ def test_an_episode_moved_to_another_folder_since_the_backup_is_found_there(worl
     assert world.ask(other) is ALLOW
 
 
-def test_a_torrent_whose_tracker_cannot_be_told_is_not_free(world: _World, tmp_path: Path) -> None:
+def test_a_torrent_whose_tracker_cannot_be_told_is_not_free(
+    world: _World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The live store kept it through its provenance, which the backup does not know."""
+    monkeypatch.setattr(EntryTracker, "of", lambda _self, _item: None)
     _backed_up(world, tmp_path / "kept")
-    world.client.held, world.client.tags = True, []
+    world.client.held = True
     held, other = _filed(world)
     _restored(world, tmp_path / "kept", "acquire.db", "library.db")
 
     world.sweep()
 
     assert world.store.comparison_held is None
-    answer = None
-    try:
-        answer = world.ask(held)
-    except ObligationsUnreadable:
-        pass
-    assert answer is not ALLOW
+    assert isinstance(world.ask(held), _Veto)
     assert world.ask(other) is ALLOW
 
 

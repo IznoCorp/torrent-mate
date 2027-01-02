@@ -1949,7 +1949,7 @@
         "client_silent": "Le client torrent ne répond pas. Il est relu toutes les heures.",
         "client_short": "Le client torrent n'a que {{present}} des {{owed}} torrents qui doivent encore être partagés. À remettre dans le client.",
         "disk_away": "{{disk}} n'est pas là : ce qu'il contient ne peut pas être relu. À rebrancher.",
-        "unsettled": "Un torrent est encore en vérification dans le client, ou la vidéo d'un torrent en archives reste introuvable. Relu toutes les heures ; le journal nomme les torrents.",
+        "unsettled": "La vidéo d'un torrent pris en archives n'est retrouvée nulle part : il doit peut-être encore être partagé. Le journal le nomme.",
         "unread": "Ce que les torrents doivent encore partager n'a pas pu être relu. Nouvel essai toutes les heures."
       },
       "tmpOrphans": "Entrées temporaires",

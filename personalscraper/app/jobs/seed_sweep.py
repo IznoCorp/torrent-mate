@@ -244,7 +244,6 @@ def _settle_comparison(
                 store,
                 client,
                 scope=config.torrent.active_scope(),
-                tracker_of=EntryTracker(config).of,
                 library=_videos_on_disks(config),
             )
             # Filed already: the restored journal of the ingest does not know it, and would take it in again.
