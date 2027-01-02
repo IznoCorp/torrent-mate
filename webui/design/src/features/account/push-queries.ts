@@ -20,6 +20,12 @@ export function usePreferences(enabled = true) {
   });
 }
 
+/** The deployment's public Web push configuration: one read for the application's start and the page that shows it. */
+export const pushConfigurationQuery = {
+  queryKey: PUSH_CONFIGURATION_KEY,
+  queryFn: () => read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config"),
+};
+
 /**
  * The deployment's public Web push configuration, read from the server.
  *
@@ -27,9 +33,5 @@ export function usePreferences(enabled = true) {
  * @returns The query.
  */
 export function usePushConfiguration(enabled = true) {
-  return useQuery({
-    queryKey: PUSH_CONFIGURATION_KEY,
-    queryFn: () => read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config"),
-    enabled,
-  });
+  return useQuery({ ...pushConfigurationQuery, enabled });
 }

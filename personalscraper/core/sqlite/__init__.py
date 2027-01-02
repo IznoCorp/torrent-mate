@@ -16,12 +16,14 @@ Public API:
   is_mounted(path)             — whether a path's volume is mounted
   names_a_volume(path)         — whether a path is on a volume that can be unmounted
   volume_name(path)            — the name of the volume a path is on
+  rows_at_once(conn, sql, ...) — a long read handed over in one step
   serialised                   — a store method run under its connection lock
   Sqlite*Error                 — marker exception hierarchy (SqliteBaselineError: a baseline store refused)
 """
 
 from __future__ import annotations
 
+from personalscraper.core.sqlite._at_once import rows_at_once
 from personalscraper.core.sqlite._checked import forget_checked, open_checked
 from personalscraper.core.sqlite._fs_probe import MountInfo, is_mounted, names_a_volume, probe_mount, volume_name
 from personalscraper.core.sqlite._lock import db_lock
@@ -64,6 +66,7 @@ __all__ = [
     "open_db",
     "probe_mount",
     "refuse_newer_schema",
+    "rows_at_once",
     "safe_rollback",
     "serialised",
     "volume_name",

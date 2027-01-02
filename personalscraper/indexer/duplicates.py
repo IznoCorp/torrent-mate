@@ -22,6 +22,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH
+from personalscraper.core.sqlite import rows_at_once
 from personalscraper.indexer.repos import item_repo
 from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 
@@ -306,7 +307,7 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
 
     folders: dict[int, set[str]] = {}
     live_files: dict[int, int] = {}
-    for item_id, disk, rel_path in conn.execute(_LIVE_FILES_SQL):
+    for item_id, disk, rel_path in rows_at_once(conn, _LIVE_FILES_SQL, width=3):
         folders.setdefault(item_id, set()).add(_media_folder(disk, rel_path))
         live_files[item_id] = live_files.get(item_id, 0) + 1
 
