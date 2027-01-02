@@ -18,7 +18,15 @@ from personalscraper.app.playback.model import Circle
 from personalscraper.app.store.store import AppStore
 from personalscraper.logger import get_logger
 
-__all__ = ["MARKED_S", "MATCH_S", "PlaybackHistory", "PlexHome", "medium_ref"]
+__all__ = [
+    "MARKED_S",
+    "MATCH_S",
+    "OWNER_ACCOUNT",
+    "OWNER_SHOWS_SETTING",
+    "PlaybackHistory",
+    "PlexHome",
+    "medium_ref",
+]
 
 log = get_logger("app.playback.history")
 
@@ -26,6 +34,10 @@ log = get_logger("app.playback.history")
 READ_UNTIL_SETTING: Final = "playback.history_read_until"
 #: The Plex items whose ids are still to read, among ``app_setting``: ``[[kind, item, times asked], …]``.
 OWED_SETTING: Final = "playback.items_to_identify"
+#: The shows the server's owner has watched as Plex itself counts them, among ``app_setting``:
+#: ``[[["tvdb://1", …], episodes], …]``. Plex's history has no row of an episode marked as watched in some
+#: applications; its own count has. Only the owner's can be read: the server's token is theirs.
+OWNER_SHOWS_SETTING: Final = "playback.owner_shows"
 #: How many times an item is asked for before it is left: one Plex no longer holds never answers. An hour apart.
 _ASKED_MAX: Final = 48
 #: How far from a heard viewing's span a row of the history may fall, in seconds.
@@ -175,7 +187,14 @@ class PlaybackHistory:
             if not page.read or start >= page.total:
                 break
         self._identify(owed)
+        self._count_owner_shows()
         return written
+
+    def _count_owner_shows(self) -> None:
+        """Keep the owner's count of each show's episodes watched; the last one stands while Plex does not answer."""
+        counted = self._client.shows_watched()
+        if counted is not None:
+            self._store.settings.set_setting(OWNER_SHOWS_SETTING, json.dumps(counted))
 
     def _take(
         self,

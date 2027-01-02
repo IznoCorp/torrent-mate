@@ -8,11 +8,17 @@ Replaces « a show merely up to date stays followed » (2026-12-29).
 - **One followed for its next season stays.** « Au bout d'un an, je la rajoute, bah là, à ce moment-là, je veux qu'elle reste. » It is the one
   somebody followed after its last episode, with nothing of it left to bring; each follower's own date counts.
 - **Return.** A new season is proposed once: followed, or never proposed again (« il faudrait que je le rajoute manuellement »).
+- **An announced season comes back a month before it starts**, not at its announcement. « Pour les séries qui doivent revenir en suivi on
+  les fait revenir en suivi que 1 mois avant la sortie des épisodes. » A season starting on 9 July is proposed from 9 June. A show still
+  followed is not concerned: an announcement keeps it followed.
+- **A return is proposed only to the accounts that watch the show**, each by its own viewings on Plex. « On propose la reprise du suivi que si
+  les épisodes [ont] été vu[s], donc pas quand "Aucun épisode vu" et on le propose qu'au compte qui ont vu des épisodes. » Episodes marked
+  as watched count; one or two episodes tried long ago do not. Marks that Plex's history has no row of are read for the
+  server's owner alone: the server's token is theirs. An account without a Plex link is proposed none.
 - **A show that lacks episodes or seasons never asks** because of them, two episodes in one file included: only a season AFTER the last one
-  held is new. Which of those already out are worth proposing is judged on examples by the operator. Until their answers, the rule
-  (`personalscraper/app/acquisition/new_seasons.py`, its four constants its only settings): announced, or started within three months,
-  within a year for who watches the show (one merely tried is not watched); at least 80 % of the last season held; at least half the seasons
-  before it. Shown in « Découvrir », the filter's « Nouvelles saisons ».
+  held is new. The rule (`personalscraper/app/acquisition/new_seasons.py`, its four constants its only settings) was set on the
+  operator's answers over the 73 shows concerned: starting within a month, or started less than two years ago; at least 65 % of the last
+  season held; at least half the seasons before it. Shown in « Découvrir », the filter's « Nouvelles saisons ».
 - **One that has waited too long is proposed to leave.** « Des séries qui n'auraient pas d'épisodes pendant trop longtemps… seraient aussi
   proposées à sortir du suivi. » Two years with nothing aired nor announced, counted from the later of the last aired episode and the day
   the person followed it: one card in « À traiter », « Garder » or « Ne plus suivre » in its panel, each follower for itself, no
