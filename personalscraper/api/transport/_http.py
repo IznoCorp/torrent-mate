@@ -21,6 +21,7 @@ from urllib3.exceptions import ConnectTimeoutError, MaxRetryError
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.registry._events import ProviderCallCompleted
 from personalscraper.api.transport._auth import ApiKeyAuth
+from personalscraper.api.transport._outbound import guard_session
 from personalscraper.api.transport._policy import TransportPolicy
 from personalscraper.api.transport._rate import RateLimiter
 from personalscraper.core.circuit import CircuitBreaker
@@ -202,6 +203,8 @@ class HttpTransport:
         for k, v in policy.extra_headers.items():
             self._session.headers[k] = v
         policy.auth.apply(self._session)
+        # A download address or a redirect comes from the provider's answer: only the configured host may be local.
+        guard_session(self._session, trusted_url=policy.base_url)
 
         self._circuit = CircuitBreaker(name=policy.provider_name, failure_threshold=policy.circuit.failure_threshold, cooldown_seconds=policy.circuit.cooldown_seconds, event_bus=event_bus)  # noqa: E501  # fmt: skip
         self._rate_limiter = RateLimiter(policy.rate_limit.requests_per_second)

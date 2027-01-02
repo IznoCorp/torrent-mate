@@ -38,6 +38,7 @@ from personalscraper.http_v1.models.library import (
     ReidentifyLibraryFolderBody,
     SameIdMediumModel,
 )
+from personalscraper.http_v1.models.text import SearchText
 
 router = APIRouter()
 
@@ -67,7 +68,7 @@ def read_library_items(
     category: Annotated[list[str] | None, Query(description="the engine leaf category ids to keep")] = None,
     sort: Annotated[_WireSort | None, Query(description="the order; absent, the most recent first")] = None,
     reversed_: Annotated[Literal["1"] | None, Query(alias="reversed", description="the other way round")] = None,
-    query: Annotated[str | None, Query(description=_QUERY_TEXT)] = None,
+    query: Annotated[SearchText | None, Query(description=_QUERY_TEXT)] = None,
     page: Annotated[int, Query(description="the page, zero based")] = 0,
 ) -> LibraryItemsPage:
     """One page of the library listing.
@@ -115,7 +116,7 @@ def read_library_index(
     category: Annotated[list[str] | None, Query(description="the engine leaf category ids to keep")] = None,
     sort: Annotated[_WireSort | None, Query(description="the order; absent, the most recent first")] = None,
     reversed_: Annotated[Literal["1"] | None, Query(alias="reversed", description="the other way round")] = None,
-    query: Annotated[str | None, Query(description=_QUERY_TEXT)] = None,
+    query: Annotated[SearchText | None, Query(description=_QUERY_TEXT)] = None,
 ) -> LibraryIndex:
     """Where each letter or month starts in the listing the same question pages.
 

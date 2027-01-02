@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.decisions import (
 )
 from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.text import SearchText, TitleText
 
 if TYPE_CHECKING:
     from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -342,7 +343,7 @@ class ResolveAsk(ContractModel):
     provider: str
     provider_id: int
     via: _DecisionRoute = "pick"
-    title: str | None = None
+    title: TitleText | None = None
 
 
 class SearchAsk(ContractModel):
@@ -352,7 +353,7 @@ class SearchAsk(ContractModel):
         query: The title searched.
     """
 
-    query: str
+    query: SearchText
 
 
 class DecisionStateModel(ContractModel):
