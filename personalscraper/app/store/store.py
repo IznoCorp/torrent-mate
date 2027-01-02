@@ -38,6 +38,7 @@ from personalscraper.app.accounts.role_repository import RoleRepository
 from personalscraper.app.accounts.session_repository import SessionRepository
 from personalscraper.app.acquisition.rejection_repository import SuggestionRejectionRepository
 from personalscraper.app.acquisition.watchlist_repository import PlexWatchlistRepository
+from personalscraper.app.history.printed_text import PrintedText
 from personalscraper.app.idempotency.repository import IdempotencyRepository
 from personalscraper.app.playback.repository import PlaybackRepository
 from personalscraper.app.store.begun_deletion_repository import BegunDeletionRepository
@@ -98,6 +99,7 @@ class AppStore:
         self._plex_watchlist: PlexWatchlistRepository | None = None
         self._tunnels: TunnelRepository | None = None
         self._schedules: ScheduleRepository | None = None
+        self._printed_text: PrintedText | None = None
         self._components: ComponentRepository | None = None
         self._boots: BootRepository | None = None
         self._filings: FilingRepository | None = None
@@ -426,6 +428,18 @@ class AppStore:
         return self._schedules
 
     @property
+    def printed_text(self) -> PrintedText:
+        """What the passes printed (opens, and migrates, the store on first access).
+
+        Returns:
+            The texts over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._printed_text is None:
+            self._printed_text = PrintedText(conn, lock=self._conn_lock)
+        return self._printed_text
+
+    @property
     def components(self) -> ComponentRepository:
         """What the watch saw of each component (opens, and migrates, the store on first access).
 
@@ -546,6 +560,7 @@ class AppStore:
             self._suggestion_rejections = None
             self._tunnels = None
             self._schedules = None
+            self._printed_text = None
             self._components = None
             self._boots = None
             self._filings = None

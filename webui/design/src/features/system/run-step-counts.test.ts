@@ -35,6 +35,7 @@ const RECORDED = {
     "posters_for_plex", "episode_images_for_plex", "episode_images_not_kept",
     "episode_images_production_only"],
   "plex-watchlist-refresh": ["accounts", "refused", "unreachable", "titles", "unidentified"],
+  "old-traces": ["texts_removed", "copies_removed", "copies_not_removed"],
   rescrape: ["artwork_downloaded", "fixed", "skipped", "errors", "artwork_recovered", "rescraped", "failed"],
   requeue: ["requeued"],
   engine: ["rc"],

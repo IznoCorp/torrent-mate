@@ -209,7 +209,6 @@ library check) is documented with its default in [`trailers.md`](trailers.md#con
 | `indexer.scan.drop_indexes_during_full_scan` | bool | true | Drop and rebuild the non-primary indexes around a full cold scan. |
 | `indexer.scan.paranoia_window_seconds` | int | 86400 | The look-back of the quick mode's paranoia branch. |
 | `indexer.drift.merkle_delta_freeze_threshold` | float | 0.5 | A scan halts when the Merkle delta exceeds this fraction (a bulk restore); 1.0 disables the freeze. |
-| `indexer.log.deleted_item_retention_days` | int | 365 | Days a deletion tombstone is kept before the hard purge. |
 | `indexer.post_dispatch_maintenance.enabled` | bool | true | Run the index maintenance automatically after a dispatch. |
 
 The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.md) and [`storage.md`](storage.md#scan-budgets).

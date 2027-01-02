@@ -138,6 +138,7 @@ another heavy one. A cadence is changed per job under `schedules.jobs`, either k
 | `cross-seed-sweep` | `25 * * * *` | `55 * * * *` | |
 | `owed-retry` | `35 * * * *` | `55 * * * *` | |
 | `plex-watchlist-refresh` | `5 * * * *` | `55 * * * *` | |
+| `old-traces` | `45 1 * * *` | `15 2 * * *` | |
 
 The table is `app/schedulers/jobs.py`'s; the file wins if they differ. The seed purge deletes torrents and their files, so
 it exists only in the sandboxes and the command is refused in prod. `pipeline.tunnels.enabled` (in `pipeline.json5`) turns
@@ -147,6 +148,19 @@ The supervisor closes the journal rows of runs whose process is gone, once a min
 by a SIGKILL become `killed`). The `health-check` job revokes the push subscriptions whose device did not refresh its
 token for 270 days (Firebase expires it then) and pushes when it finds an anomaly. `personalscraper health-check` typed by
 hand closes those rows too, for a machine whose supervisor is stopped (`personalscraper/run_reaper.py`).
+
+A time missed while the machine was off is caught up once, when the supervisor is back: within the day for a job that fires
+every day, within three days for one that fires weekly or less (the full index after a long weekend), never for an hourly one.
+
+**Old traces leave by themselves.** `old-traces` removes, once a day, two things past 90 days. `personalscraper old-traces
+--dry-run` lists them.
+
+- What a **successful** pass printed. Its line stays in the history, and its page says that the text was not kept. A pass
+  that failed, was cut or ended with something left keeps its text for good.
+- The whole copy a migration made of a store (`<store>.pre-migration-N.bak`), in the environment's own data folder. The latest
+  of each store always stays. **None leaves while the previous version may be put back**: as long as
+  `~/.pm2/dump.pm2.before-switchover` or the previous version's configuration (`~/.torrentmate/config`) is there. Both are
+  removed when [the way back](#the-way-back) is given up, and the copies then start to leave.
 
 ## Getting code to an environment
 
@@ -530,7 +544,7 @@ the application, while it is kept.
   removes no torrent. The longer v1 has run, the more there is to lose, and after a few days repairing v1 is the better
   answer.
 - When the way back is given up, on the operator's word, the previous version's clone, environment, configuration and data
-  are archived then removed, `~/.pm2/dump.pm2.before-switchover` is deleted, the `seed-pure` mark leaves the torrents, and
+  are archived then removed, `~/.pm2/dump.pm2.before-switchover` is deleted (the old copies of the stores leave from then on), the `seed-pure` mark leaves the torrents, and
   the reprise, `--back` and the one-off code are deleted from the repository.
 
 ## The way back from one aired catalogue
@@ -545,7 +559,8 @@ sqlite3 <data dir>/acquire-<env>.db 'SELECT difference, COUNT(*) FROM catalogue_
 
 The code before 062 refuses a store at 062. To go back to it, the two apps stopped, put back the snapshot the migration
 wrote beside the store (`<acquire store>.pre-migration-62.bak`), remove the store's `-wal` and `-shm` files, then start the
-previous code. What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
+previous code. That snapshot leaves after 90 days like the others, once a later one exists and the way back to the previous version is
+given up (« Old traces leave by themselves »). What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
 obligations): go back the same day or repair forward. A torrent grabbed in between stays in the
 client with no obligation the restored store knows: every deletion is refused until a sweep has read the client against it
 ([Back from a backup](#back-from-a-backup)). The code before that guard has none: there, list the client against the

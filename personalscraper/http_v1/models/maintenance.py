@@ -281,6 +281,7 @@ class SchedulerFact(ContractModel):
         "cross-seed-sweep",
         "owed-retry",
         "plex-watchlist-refresh",
+        "old-traces",
         "rwk",
     ]
     enabled: bool

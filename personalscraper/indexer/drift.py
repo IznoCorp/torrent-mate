@@ -18,8 +18,6 @@ Functions:
   wrote for what a dispatch keeps on a disk while it copies.
 - :func:`should_apply_drift_for_disk` — guard: returns ``False`` for any mount
   state that should freeze drift processing.
-- :func:`purge_old_tombstones` — delete ``deleted_item`` rows older than a
-  configurable retention window.
 """
 
 from __future__ import annotations
@@ -684,33 +682,3 @@ def should_apply_drift_for_disk(disk: DiskRow, mount_status: DiskMountStatus) ->
 
     # MOUNTED_AND_VERIFIED or NO_SENTINEL — proceed.
     return True
-
-
-# ---------------------------------------------------------------------------
-# purge_old_tombstones
-# ---------------------------------------------------------------------------
-
-
-def purge_old_tombstones(conn: sqlite3.Connection, retention_days: int) -> int:
-    """Delete ``deleted_item`` tombstone rows older than *retention_days*.
-
-    This is a basic stub; the full implementation lives in the library-repair
-    phase.  Rows whose ``deleted_at`` epoch-seconds value is older than
-    ``now - retention_days * 86400`` are permanently removed.
-
-    Args:
-        conn: Open SQLite connection.
-        retention_days: Number of days after which a tombstone may be purged.
-
-    Returns:
-        Number of rows deleted from ``deleted_item``.
-    """
-    cutoff = int(time.time()) - retention_days * 86400
-    cursor = conn.execute(
-        "DELETE FROM deleted_item WHERE deleted_at < ?",
-        (cutoff,),
-    )
-    count: int = cursor.rowcount
-    if count > 0:
-        log.info("indexer.drift.tombstones_purged", count=count, retention_days=retention_days)
-    return count

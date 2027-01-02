@@ -54,5 +54,16 @@
       "not_needed": "not needed",
       "trash_kept": "trash kept"
     }
+  },
+  "old_traces": {
+    "help": "Remove what nobody reads any more: the text of successful passes and the copies of the stores made before an update, after 90 days.",
+    "dry_run_help": "Say what would leave, and remove nothing.",
+    "texts": "Texts of successful passes older than 90 days: {{texts}}",
+    "copy": "Copy older than 90 days: {{path}}",
+    "held": "No copy of a store leaves while the previous version may be put back ({{path}}).",
+    "no_copy": "No copy of a store older than 90 days.",
+    "nothing_removed": "Nothing was removed.",
+    "done": "Removed: {{texts}} texts, {{copies}} copies.",
+    "left": "{{copies}} copies could not be removed: the log names them."
   }
 }

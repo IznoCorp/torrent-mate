@@ -4282,8 +4282,10 @@ export interface components {
             failedReason?: components["schemas"]["StepReason"] | null;
             /** @description a maintenance run's options, as the run recorded them */
             optionsJson?: string | null;
-            /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */
+            /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed, and for one whose text was removed (`outputRemoved`) */
             outputTail?: string | null;
+            /** @description the text was removed for its age: a successful run keeps it 90 days after its end, any other for good */
+            outputRemoved?: boolean;
             /** @description for one medium's passage, its title; null otherwise */
             subject?: string | null;
             /** @description for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone */
@@ -5823,7 +5825,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "rwk";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "old-traces" | "rwk";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;

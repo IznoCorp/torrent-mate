@@ -117,7 +117,7 @@ FINDINGS_EXIT = 5
 
 
 #: How a run, and a step of it, are recorded when they went to their end.
-_SUCCESS: Final = "success"
+RUN_SUCCESS: Final = "success"
 
 #: How one that went to its end without doing all it was asked is said.
 _INCOMPLETE: Final = "incomplete"
@@ -137,7 +137,7 @@ def ended_as(recorded: str | None, errors: int | None) -> str | None:
     Returns:
         ``incomplete`` for a success with items in error, else what is recorded.
     """
-    return _INCOMPLETE if recorded == _SUCCESS and errors else recorded
+    return _INCOMPLETE if recorded == RUN_SUCCESS and errors else recorded
 
 
 class RunHistoryPort(Protocol):

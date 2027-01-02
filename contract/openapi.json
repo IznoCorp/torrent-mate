@@ -17306,7 +17306,11 @@
               "string",
               "null"
             ],
-            "description": "the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed"
+            "description": "the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed, and for one whose text was removed (`outputRemoved`)"
+          },
+          "outputRemoved": {
+            "type": "boolean",
+            "description": "the text was removed for its age: a successful run keeps it 90 days after its end, any other for good"
           },
           "subject": {
             "type": [
@@ -22420,6 +22424,7 @@
               "cross-seed-sweep",
               "owed-retry",
               "plex-watchlist-refresh",
+              "old-traces",
               "rwk"
             ],
             "description": "the job; the interface names it"
