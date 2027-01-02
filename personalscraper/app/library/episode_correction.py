@@ -1655,14 +1655,15 @@ class EpisodeCorrections:
             AppConflict: ``library.correction_refused`` when the folder is not reached.
         """
         try:
+            if not DiskReading(root).reachable:
+                raise _refused(CorrectionBlock.DISK_UNREACHABLE)
             target = deletable_folder((str(root), folder))
-            if target is None and made and root.is_dir() and not os.path.lexists(root / folder):
+            if target is None and made and not os.path.lexists(root / folder):
                 target = (root.resolve(), root.resolve() / folder)
-            there = target is not None or root.is_dir()
         except OSError as exc:  # a mount that is dead answers nothing
             raise _refused(CorrectionBlock.UNREADABLE) from exc
         if target is None:
-            raise _refused(CorrectionBlock.UNREADABLE if there else CorrectionBlock.DISK_UNREACHABLE)
+            raise _refused(CorrectionBlock.UNREADABLE)
         return _DeletionPlan(
             ref=parse_media_ref(Provider.TVDB, "1"),
             item_id=ItemId(0),

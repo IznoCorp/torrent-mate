@@ -7,6 +7,7 @@ provider, on temporary folders.
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -128,6 +129,45 @@ def _correct(desk: Desk, file_id: int) -> int:
     """
     seen = desk.preview(file_id, _TARGET).seen
     return desk.corrections.correct(desk.shelf.actor, file_id, _TARGET, seen=seen).id
+
+
+def _elsewhere(desk: Desk, folders: Folders, tmp_path: Path) -> Path:
+    """Give the new show a disk of its own, mounted, the file staying on its own.
+
+    Args:
+        desk: The desk.
+        folders: The maker.
+        tmp_path: Pytest's temporary directory.
+
+    Returns:
+        The disk's root.
+    """
+    root = tmp_path / "Disk9" / "medias"
+    (root / "series").mkdir(parents=True)
+    folders.root = root
+    desk.shelf.mounts.add(root.parent.resolve())
+    return root
+
+
+@pytest.mark.parametrize("asked", ["correct", "going"])
+def test_a_new_show_whose_disk_went_since_the_preview_is_refused_and_nothing_leaves(
+    desk: Desk, orbit: int, folders: Folders, tmp_path: Path, asked: str
+) -> None:
+    """The folder left under an unmounted disk takes no file, at the tap as at the act's turn."""
+    root = _elsewhere(desk, folders, tmp_path)
+    before = desk.tree()
+    seen = desk.preview(orbit, _TARGET).seen
+    desk.shelf.mounts.discard(root.parent.resolve())
+
+    def act() -> object:
+        """Tap, or run the act that waited."""
+        if asked == "going":
+            return desk.corrections.going(orbit, _TARGET, seen)
+        return desk.corrections.correct(desk.shelf.actor, orbit, _TARGET, seen=seen)
+
+    assert _refusal(act) == (RefusalCode.LIBRARY_CORRECTION_REFUSED, "disk_unreachable")
+    assert desk.tree() == before
+    assert [one for one in root.rglob("*")] == [root / "series"]
 
 
 def test_the_preview_says_the_folder_and_makes_nothing(desk: Desk, orbit: int, folders: Folders) -> None:
@@ -338,10 +378,17 @@ def test_a_show_nothing_can_be_made_for_is_said(desk: Desk, orbit: int, folders:
     assert (desk.shelf.root / _SHOW / "Saison 01" / "S01E12 - Wrong.mkv").is_file()
 
 
-def test_the_real_maker_writes_what_a_first_filing_writes(
-    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The filing's naming, category, disk, sheet and season folder, over a stand-in provider."""
+def _real_maker(test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[NewShows, set[Path]]:
+    """The real maker over a stand-in provider, every disk of the configuration mounted.
+
+    Args:
+        test_config: The configuration.
+        tmp_path: Pytest's temporary directory.
+        monkeypatch: Pytest's patcher.
+
+    Returns:
+        The maker, and the mount points: a disk taken out of them is not mounted, its folder left.
+    """
     details = {
         "name": "Nova",
         "id": 99,
@@ -373,6 +420,8 @@ def test_the_real_maker_writes_what_a_first_filing_writes(
     registry.get.return_value = Client()
     for disk in test_config.disks:
         disk.path.mkdir(parents=True, exist_ok=True)
+    mounts = {disk.path.resolve() for disk in test_config.disks}
+    monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) in mounts | {Path("/")})
     index_db = tmp_path / "library.db"
     with closing(sqlite3.connect(index_db)) as conn:
         apply_migrations(conn, Path(indexer.__file__).parent / "migrations")
@@ -408,6 +457,15 @@ def test_the_real_maker_writes_what_a_first_filing_writes(
         written=WrittenFiles(test_config.app_db_path),
     )
 
+    return shows, mounts
+
+
+def test_the_real_maker_writes_what_a_first_filing_writes(
+    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filing's naming, category, disk, sheet and season folder, over a stand-in provider."""
+    shows, _mounts = _real_maker(test_config, tmp_path, monkeypatch)
+
     described = shows.describe("tvdb", "888", 10)
 
     assert described is not None
@@ -420,4 +478,21 @@ def test_the_real_maker_writes_what_a_first_filing_writes(
     assert set(kept) == {str(one.relative_to(folder)) for one in folder.rglob("*") if one.is_file()}
     assert {"tvshow.nfo", "poster.jpg"} <= set(kept)
     assert not list(described.root.glob(".tm-new-show-*"))
+    assert shows.describe("tvdb", "888", 10) is None
+
+
+def test_a_disk_that_is_not_mounted_is_never_offered_to_a_new_show(
+    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder left under an unmounted disk's path is on the system's own volume, and is no place to file on."""
+    shows, mounts = _real_maker(test_config, tmp_path, monkeypatch)
+    first = shows.describe("tvdb", "888", 10)
+    assert first is not None
+    [taken] = [disk for disk in test_config.disks if disk.id == first.disk]
+
+    mounts.discard(taken.path.resolve())
+
+    again = shows.describe("tvdb", "888", 10)
+    assert again is None or again.disk != taken.id
+    mounts.clear()
     assert shows.describe("tvdb", "888", 10) is None

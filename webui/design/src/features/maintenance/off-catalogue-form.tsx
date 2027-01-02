@@ -64,6 +64,18 @@ export function isReading(target: Target | null, settled: boolean, fetching: boo
 }
 
 /**
+ * Whether the show chosen lists no season to offer. A re-read that fails leaves the seasons read before: they are
+ * still offered, and nothing is said.
+ *
+ * @param read The reading of its seasons.
+ * @returns True once it was read, or refused, and holds none.
+ */
+export function listsNoSeason(read: { isFetching: boolean; isError: boolean; data?: { seasons: readonly unknown[] } }): boolean {
+  if (read.isFetching) return false;
+  return read.data === undefined ? read.isError : read.data.seasons.length === 0;
+}
+
+/**
  * What the correction would do, or why it cannot be done.
  *
  * @param props.preview The server's answer.
@@ -157,7 +169,7 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
           <option value="">{say("form.choose")}</option>
           {offered.map((one) => <option key={one.season} value={one.season}>{one.name}</option>)}
         </select>
-        {other !== null && !seasons.isFetching && (seasons.isError || seasons.data?.seasons.length === 0)
+        {other !== null && listsNoSeason(seasons)
           ? <p className={fieldHint()} role="status">{say("form.seasonsNone")}</p> : null}
       </div>
       <div className={formField()}>
