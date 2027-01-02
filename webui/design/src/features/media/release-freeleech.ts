@@ -37,6 +37,22 @@ export function freeleechOfFilm(
   return own?.freeleech ?? null;
 }
 
+/** What the downloads say of a film's release, and why they are unread. */
+type Release = { stated: boolean | "unread" | null; unread: Unread | null };
+
+/**
+ * What the sheet says of its release, where one was taken.
+ *
+ * @param release What the downloads say.
+ * @param taken Whether the film is held, or on its way.
+ * @returns What was stated; « unread » while nobody knows; null where no release was taken, or nothing says.
+ */
+export function saidOfRelease({ stated, unread }: Release, taken: boolean): Release["stated"] {
+  // A FILM NEITHER HELD NOR ON ITS WAY has no release to say it of, whoever is silent.
+  if (!taken) return stated === "unread" ? null : stated;
+  return unread === null ? stated : "unread";
+}
+
 /**
  * What the tracker stated of the release taken for the film a sheet is about.
  *
@@ -47,7 +63,7 @@ export function freeleechOfFilm(
  */
 export function useReleaseFreeleech(
   ids: Record<string, unknown> | undefined, isFilm: boolean,
-): { stated: boolean | "unread" | null; unread: Unread | null } {
+): Release {
   const allowed = useRights().holds("trackers.view");
   const downloads = useQuery({
     queryKey: DOWNLOADS_KEY,
