@@ -471,7 +471,7 @@ class TestDiskSpaceAndBudget:
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
             patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orchestrator._downloader, "download") as mock_dl,
-            patch("personalscraper.trailers.orchestrator.shutil.disk_usage", return_value=usage),
+            patch("shutil.disk_usage", return_value=usage),
         ):
             counts = orchestrator.run()
 

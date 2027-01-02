@@ -472,9 +472,10 @@ function CrossSeedSwitchBlock({ block: posed }: { block: { type: "crossSeedSwitc
   const control = useRights().holds("trackers.control") && tracker?.disabled?.by !== "noClient";
   // THE DETAIL SAYS WHAT IS TRUE: the engine off, the tracker on searches nothing
   // (M6, as the roster's line says it); the running ones cut, they no longer continue.
+  // NOTHING RUNS: a page loaded anew knows no stop of this visit, and must not say ones stopped still continue.
   const detail = on
     ? (block.summary.engineEnabled ? "onDetail" : "onEngineOffDetail")
-    : (block.switched === "offStopped" ? "offStoppedDetail" : "offDetail");
+    : block.switched === "offStopped" ? "offStoppedDetail" : block.summary.active === 0 ? "offNoneDetail" : "offDetail";
   return (
     // ITS OWN SPACE BELOW, as a facts block takes: the note that follows has none above.
     <section className={sheetFacts()} data-part="tracker/cross-seed" data-tracker={block.tracker}>

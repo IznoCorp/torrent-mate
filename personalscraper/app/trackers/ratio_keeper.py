@@ -7,7 +7,6 @@ is unknown, never 0: a zero would read as room left.
 
 from __future__ import annotations
 
-import shutil
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -18,6 +17,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, is_ratio
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.conf.models.rwk import RwkTracker
+from personalscraper.core import disk_space
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -111,11 +111,7 @@ def _free_space(folder: Path | None) -> int | None:
     """
     if folder is None:
         return None
-    try:
-        return shutil.disk_usage(folder).free
-    except OSError as exc:
-        log.warning("app.trackers.ratio_keeper.disk_unread", error=type(exc).__name__)
-        return None
+    return disk_space.free_bytes(folder)
 
 
 class RatioKeeperService:

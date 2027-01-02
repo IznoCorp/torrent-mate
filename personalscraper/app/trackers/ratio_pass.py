@@ -14,7 +14,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import shutil
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -39,7 +38,7 @@ from personalscraper.app.trackers.ratio_rules import (
 )
 from personalscraper.conf.models.rwk import RwkTracker
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
-from personalscraper.core import ApiError, CircuitOpenError
+from personalscraper.core import ApiError, CircuitOpenError, disk_space
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
@@ -229,10 +228,7 @@ def _free_bytes(folder: Path) -> int | None:
     Returns:
         The bytes, ``None`` when it cannot be read.
     """
-    try:
-        return shutil.disk_usage(folder).free
-    except OSError:
-        return None
+    return disk_space.free_bytes(folder)
 
 
 @contextmanager
@@ -716,9 +712,12 @@ class RatioRunner:
         free = self._deps.free_bytes(folder)
         if free is None:
             return "folder_unavailable"
-        # What the held torrents have not written yet is no longer free.
-        to_come = sum(int(item.size_bytes * max(0.0, 1.0 - item.progress)) for item in held)
-        if free - to_come - size < round(rwk.free_space_floor_gb * _GIB):
+        # The filings and every download under way come first: what they have not written yet is not RWK's.
+        try:
+            promised = disk_space.held_from_modules(folder, whole)
+        except OSError:
+            return "folder_unavailable"
+        if free - promised - size < round(rwk.free_space_floor_gb * _GIB):
             return "floor_reached"
         return None
 

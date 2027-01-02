@@ -18,7 +18,6 @@ process that ends after 8:30 what it began before is not held.
 
 from __future__ import annotations
 
-import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -34,6 +33,7 @@ from personalscraper.app.notifications.push_memory import (
     job_failed_entry,
 )
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
+from personalscraper.core import disk_space
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import DispatchReport
 
@@ -303,7 +303,7 @@ class StandingProofs:
         if kind == "room":
             needed, _, disk = subject.partition("|")
             # A disk that cannot be read raises, and is told.
-            return shutil.disk_usage(disk).free < int(needed)
+            return disk_space.usage(disk).free < int(needed)
         if kind == "arrival":
             return self._still_held(subject)
         return True

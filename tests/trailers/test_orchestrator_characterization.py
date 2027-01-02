@@ -251,7 +251,7 @@ def _drive(
     if disk_full:
         contexts.append(
             patch(
-                "personalscraper.trailers.orchestrator.shutil.disk_usage",
+                "shutil.disk_usage",
                 return_value=SimpleNamespace(total=0, used=0, free=0),
             )
         )

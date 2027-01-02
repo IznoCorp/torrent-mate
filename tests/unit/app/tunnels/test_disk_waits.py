@@ -70,7 +70,7 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Config:
 def _with_room(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
     """Make every disk say it has that many bytes free."""
     usage = SimpleNamespace(total=10**12, used=0, free=free)
-    monkeypatch.setattr("personalscraper.app.tunnels.disk_waits.shutil.disk_usage", lambda _path: usage)
+    monkeypatch.setattr("shutil.disk_usage", lambda _path: usage)
 
 
 @pytest.fixture

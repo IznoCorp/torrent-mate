@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core import disk_space
 from personalscraper.core.dispatch_marks import MERGE_BACKUP_NAME
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import merge_identity_conflict
@@ -375,6 +376,7 @@ def _commit(commit: Commit) -> bool:
     sync_files(files_below(commit.stage).values())
     filing = current_filing()
     filing.write(commit)
+    disk_space.promise_landed()
     # From here the merge goes to its end: a cut is settled forward, never back.
     announce_filed()
     try:
