@@ -112,7 +112,8 @@ def run(
             refresh_viewed(
                 store,
                 _watched(config, store, now),
-                providers,
+                # READ AGAIN: a source the deck's asks found answering badly is now after the others.
+                cast("list[Recommender]", list(app_context.provider_registry.providers_for(RecommendationProvider))),
                 now=now,
                 calls=report.calls_left,
                 cards=card_reader(app_context.provider_registry),

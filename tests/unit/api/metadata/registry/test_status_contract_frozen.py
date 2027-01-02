@@ -20,7 +20,7 @@ from personalscraper.core.circuit import CircuitState
 
 
 def test_providerstatus_fields_exact_set() -> None:
-    """ProviderStatus must have exactly these 6 fields — no more, no less."""
+    """ProviderStatus must have exactly these 7 fields — no more, no less."""
     field_names = {f.name for f in dataclasses.fields(ProviderStatus)}
     expected = {
         "provider_name",
@@ -29,6 +29,7 @@ def test_providerstatus_fields_exact_set() -> None:
         "last_success_at",
         "last_failure_at",
         "last_latency_ms",
+        "health_score",
     }
     assert field_names == expected, f"Field drift: {field_names ^ expected}"
 
@@ -72,6 +73,7 @@ def test_providerstatus_json_roundtrip() -> None:
         "last_success_at",
         "last_failure_at",
         "last_latency_ms",
+        "health_score",
     }
 
 

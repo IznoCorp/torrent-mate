@@ -13,6 +13,8 @@ State machine:
     HALF_OPEN →(success)→ CLOSED
     HALF_OPEN →(failure)→ OPEN
 
+Each breaker also keeps a sliding health score of the calls it hears of (:attr:`CircuitBreaker.health`).
+
 Event-bus integration: every breaker carries a required ``EventBus``.
 State transitions emit :class:`CircuitBreakerOpened` /
 :class:`CircuitBreakerClosed` / :class:`CircuitBreakerHalfOpened` so
@@ -29,11 +31,13 @@ import threading
 import time
 from dataclasses import dataclass
 from enum import Enum
+from http import HTTPStatus
 
 import requests
 
 from personalscraper.core._contracts import ApiError, CircuitOpenError
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.health_window import HealthWindow
 from personalscraper.logger import get_logger
 
 log = get_logger("circuit_breaker")
@@ -113,6 +117,7 @@ class CircuitBreaker:
         failure_threshold: Consecutive errors before opening the circuit.
         cooldown_seconds: Wait time in OPEN state before transitioning
             to HALF_OPEN.
+        health: The sliding health score of the calls recorded here.
     """
 
     def __init__(
@@ -146,6 +151,7 @@ class CircuitBreaker:
         self._failure_count = 0
         self._opened_at: float = 0.0
         self._last_latency_ms: float | None = None
+        self.health = HealthWindow()
         self._event_bus = event_bus
         # Guards state mutations + transition emits. Required because the
         # indexer scanner exercises shared breakers from a ThreadPoolExecutor
@@ -211,6 +217,7 @@ class CircuitBreaker:
         Resets the failure counter and closes the circuit.
         In HALF_OPEN state, this confirms the provider is back up.
         """
+        self.health.record(True)
         with self._lock:
             previous_state = self._state
             was_open = previous_state != CircuitState.CLOSED
@@ -232,8 +239,9 @@ class CircuitBreaker:
     def record_failure(self, exc: Exception) -> None:
         """Record a failed API call.
 
-        Only counts circuit-eligible errors (5xx, timeout, connection).
-        Ignores 429 (rate limit) and 4xx (client errors).
+        The circuit only counts circuit-eligible errors (5xx, timeout, connection)
+        and ignores 429 (rate limit) and 4xx (client errors). The health score reads
+        more widely (:meth:`_health_outcome`).
 
         In HALF_OPEN state, any circuit error reopens the circuit
         immediately (no threshold — one failure is enough).
@@ -241,6 +249,9 @@ class CircuitBreaker:
         Args:
             exc: The exception from the failed call.
         """
+        good = self._health_outcome(exc)
+        if good is not None:
+            self.health.record(good)
         if not self._is_circuit_error(exc):
             return
 
@@ -294,6 +305,7 @@ class CircuitBreaker:
 
         Intended for testing and manual recovery.
         """
+        self.health.clear()
         with self._lock:
             self._state = CircuitState.CLOSED
             self._failure_count = 0
@@ -319,6 +331,30 @@ class CircuitBreaker:
             True if enough time has passed since the circuit opened.
         """
         return self._remaining_cooldown() == 0.0
+
+    @staticmethod
+    def _health_outcome(exc: Exception) -> bool | None:
+        """Say what a failed call tells of the provider's health.
+
+        Args:
+            exc: The exception of the call.
+
+        Returns:
+            ``True`` for an answer all the same (« not found » and the other client errors); ``False`` for a
+            server error, a refused key (401, 403), a silence or an unreadable body; ``None`` for what says
+            nothing (a rate limit, an exception of no provider).
+        """
+        status: int | None = None
+        if isinstance(exc, ApiError):
+            status = exc.http_status
+        elif isinstance(exc, requests.exceptions.HTTPError) and exc.response is not None:
+            status = exc.response.status_code
+        if status is None:
+            return False if isinstance(exc, requests.RequestException) else None
+        if status == HTTPStatus.TOO_MANY_REQUESTS:
+            return None
+        refused = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+        return HTTPStatus.BAD_REQUEST <= status < HTTPStatus.INTERNAL_SERVER_ERROR and status not in refused
 
     @staticmethod
     def _is_circuit_error(exc: Exception) -> bool:
