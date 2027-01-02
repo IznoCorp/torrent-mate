@@ -378,7 +378,7 @@ class UploadService:
         with closing(self._open_store()) as store:
             with self._client() as client:
                 self._origin(config, client, store, source, tracker)
-            # GIVEN BACK while the tracker is asked: every page reads the one client, and would wait for its two answers.
+            # GIVEN BACK while the tracker is asked: every page reads the one client, and would wait.
             borrowed = cast("PublicationClient", _BorrowedPerCall(self._client))
             result = self._engine(config, borrowed, store).discard(source, tracker)
         if result == "no_draft":
