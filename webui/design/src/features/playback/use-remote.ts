@@ -12,7 +12,7 @@ type Device = Schemas["RemoteDevice"];
 
 /** The televisions, and whether anything of the remote is drawn. */
 export type Televisions = {
-  /** The account holds `playback.command` AND the server has something to command, or has had. */
+  /** The account holds `playback.command` and the remote is on, players found or not. */
   on: boolean;
   everReady: boolean;
   devices: Device[];
@@ -21,16 +21,18 @@ export type Televisions = {
 /**
  * The televisions of the remote.
  *
- * WHILE THE REMOTE IS OFF the server lists nothing and says none was ever ready: nothing of it is drawn anywhere.
+ * WHILE THE REMOTE IS OFF the server lists nothing: nothing of it is drawn anywhere. On and with no player found, its
+ * page says so and where they are looked for; a sheet offers nothing.
  *
  * @returns Them, and whether the remote is drawn.
  */
 export function useTelevisions(): Televisions {
-  const held = useRights().holds("playback.command");
+  const rights = useRights();
+  const held = rights.holds("playback.command");
   const read = useQuery({ ...remoteDevicesQuery, enabled: held });
   const devices = held ? read.data?.devices ?? [] : [];
   const everReady = held && read.data?.everReady === true;
-  return { on: devices.length > 0 || everReady, everReady, devices };
+  return { on: held && rights.remoteOn === true, everReady, devices };
 }
 
 /**

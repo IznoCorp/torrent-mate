@@ -13246,7 +13246,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         devices: components["schemas"]["RemoteDevice"][];
-                        /** @description whether any television has ever taken commands here: until then an account holding only `playback.command` is shown no entry */
+                        /** @description whether any television has ever taken commands here: until then a sheet offers nothing to start */
                         everReady: boolean;
                     };
                 };

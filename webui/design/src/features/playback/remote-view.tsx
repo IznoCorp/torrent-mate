@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icon";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { Tabs } from "../../ui/tabs";
 import { actionButton } from "../../ui/variants";
+import { NetworkNote } from "./remote-note";
 import { DockFirst, openPanel, RemoteBar, TelevisionChooser, TrackLine, TransportLine } from "./remote-dock";
 import { ChapterList, EpisodeList, QueueList } from "./remote-lists";
 import { lineOf, type Line } from "./remote-model";
@@ -407,6 +408,7 @@ export function RemoteView({ device, layout }: { device: Device; layout: Layout 
             <TrackLine remote={remote!} lost={lost} />
           </>
         ) : <div className={dockActs()}>{empty.acts}</div>}
+        <NetworkNote />
       </div>
       <Aloud remote={remote} ui={ui} />
     </div>

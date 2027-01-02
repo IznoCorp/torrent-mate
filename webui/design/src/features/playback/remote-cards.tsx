@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { Chip } from "../../ui/chip";
 import { sectionHeading } from "../../ui/variants";
+import { NetworkNote } from "./remote-note";
 import { PlayedPicture } from "./remote-picture";
 import { televisionCard } from "./remote-variants";
 import { subOf, titleOf } from "./words";
@@ -19,7 +20,7 @@ function stateOf(one: Device, t: ReturnType<typeof useTranslation>["t"]): string
 }
 
 /**
- * The televisions.
+ * The televisions, or that none was found; under them, where they are looked for.
  *
  * @param props.devices The televisions, ready ones first.
  * @param props.chosen The one shown beside the list, on a desktop.
@@ -51,6 +52,10 @@ export function TelevisionCards({ devices, chosen, onOpen }: {
           </span>
         </button>
       ))}
+      {devices.length === 0 ? (
+        <p className="m-0 text-center text-4 text-muted-foreground" data-part="remote/none">{t(`${say}empty.none`)}</p>
+      ) : null}
+      <NetworkNote />
     </div>
   );
 }

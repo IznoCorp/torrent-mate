@@ -660,6 +660,7 @@
   "screens": {
     "playback": {
       "remote": {
+        "network": "Lecteurs Plex cherchés sur le réseau local du serveur. Ceux qui sont ailleurs ne peuvent pas être commandés.",
         "msg": {
           "notAnswered": "La télé n'a pas répondu. Rien n'a changé ici.",
           "retry": "Réessayer",
@@ -833,7 +834,7 @@
           "idleBody": "La télé est prête. Choisissez un titre, il démarrera dessus.",
           "library": "Ouvrir la médiathèque",
           "recent": "Lancés récemment depuis cet appareil",
-          "none": "Aucune télé à commander pour le moment."
+          "none": "Aucun lecteur Plex trouvé pour le moment."
         },
         "cards": {
           "title": "Télécommande",
@@ -881,7 +882,6 @@
         }
       },
       "devicesSubject": "les appareils",
-      "noDevice": "Aucun appareil ne peut être commandé pour le moment.",
       "tabNow": "En cours",
       "tabHistory": "Historique",
       "nowSubject": "les lectures en cours",

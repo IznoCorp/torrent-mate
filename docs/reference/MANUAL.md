@@ -173,8 +173,9 @@ of its own over the list. Only a medium is followed from there, never a person n
 ### Lecture
 
 What plays on Plex now, on which device and how it is sent, and the history of what was watched. Reading who watches what asks
-the right `playback.view`, which the Admin holds and others do not unless it is given to them. The remote control of the
-televisions is off until `playback.remote` is switched on ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)).
+the right `playback.view`, which the Admin holds and others do not unless it is given to them. Without it, « Lecture » is
+the remote control alone: nobody's playbacks, nobody's history, not even one's own. The remote lists the Plex players found
+on the local network of the Plex server, which is where they are looked for, and is there while `playback.remote` is on ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)).
 
 ### Trackers
 

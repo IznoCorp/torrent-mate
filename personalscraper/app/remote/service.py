@@ -260,7 +260,7 @@ class RemoteService:
         return sorted(found, key=lambda one: (one.state != "ready", -one.seen_at))
 
     def ever_ready(self) -> bool:
-        """Say whether any television has ever taken commands here: until then there is no remote to offer.
+        """Say whether any television has ever taken commands here: until then a sheet offers nothing to start.
 
         Returns:
             That; ``False`` while the remote is off.

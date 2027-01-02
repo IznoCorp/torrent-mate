@@ -12916,7 +12916,7 @@
                     },
                     "everReady": {
                       "type": "boolean",
-                      "description": "whether any television has ever taken commands here: until then an account holding only `playback.command` is shown no entry"
+                      "description": "whether any television has ever taken commands here: until then a sheet offers nothing to start"
                     }
                   },
                   "required": [

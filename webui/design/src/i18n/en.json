@@ -660,6 +660,7 @@
   "screens": {
     "playback": {
       "remote": {
+        "network": "Plex players are looked for on the server's local network. Those elsewhere cannot be commanded.",
         "msg": {
           "notAnswered": "The television did not answer. Nothing changed here.",
           "retry": "Try again",
@@ -833,7 +834,7 @@
           "idleBody": "The television is ready. Pick a title, it will start there.",
           "library": "Open the library",
           "recent": "Started lately from this device",
-          "none": "No television to command for now."
+          "none": "No Plex player found right now."
         },
         "cards": {
           "title": "Remote",
@@ -881,7 +882,6 @@
         }
       },
       "devicesSubject": "the devices",
-      "noDevice": "No device can be controlled right now.",
       "tabNow": "Now playing",
       "tabHistory": "History",
       "nowSubject": "what is playing",

@@ -63,7 +63,9 @@ reading of Plex Companion and on the study's trial script, against a fake server
   ready before. Nothing says why it is missing, and it is ready at the first listing that holds it, with no restart.
 - Televisions take the same protocol, with no code per brand, model or version (the operator, 2027-01-02: the
   application is generic). Each is what it announces. Phones, tablets and browsers are never commanded.
-- `everReady` (`GET /remote/devices`) says whether any television ever took commands here.
+- `everReady` (`GET /remote/devices`) says whether any television ever took commands here. The page « Lecture »
+  is open to who holds `playback.command` as soon as the remote is on: with no player found, it says so, and under the
+  remote a note says where they are looked for, the Plex server's local network.
 
 ### What the device takes, and what stands if it does not
 

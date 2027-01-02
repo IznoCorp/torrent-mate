@@ -33,3 +33,8 @@ How it is read:
 
 - **No case of its own for a brand, a model or a version** (2027-01-02): « c'est une fonctionnalité générique […] l'app est utilisé en dehors de ce
   foyer, et est générique. » What Plex does not announce is not shown, and nothing explains its absence. Replaces the state « too old ».
+- **Who may not see viewings sees the remote and nothing else** (2027-01-02): « ni ce que voit les autres en live, ni l'historique des autres, ni
+  même leur propre historique. On ne montre pas qu'il y [a] enregistrement de leur historique de lecture ! » A suggestion drawn from their
+  viewings reads « Pourrait vous plaire » to them, and no list explains itself by what was watched.
+- **The remote says where players are looked for** (2027-01-02), in a small note under it: the Plex server's local network, and none elsewhere can
+  be commanded. It is there as soon as the remote is on, a player found or not.
