@@ -41,6 +41,7 @@ import { QueuedActs } from "../../ui/queued-acts";
 import { NothingQueued, SystemIndex } from "./system-index";
 import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow, unavailableRow } from "./compose";
 import { AttentionBlock } from "./attention";
+import { useSystemBadgeReads } from "./badge";
 import { DEFAULT_SECTION, showSection } from "./landing";
 import { SplitView } from "../../ui/split-view";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
@@ -69,6 +70,23 @@ function useLines<Answer>(
   return useMemo(
     () => (read.isError || read.data === undefined ? [] : compose(read.data)),
     [read.isError, read.data, read.dataUpdatedAt, say],
+  );
+}
+
+/**
+ * The index where no section stands beside it: what is to look at, then a line a section.
+ *
+ * BOTH AT ONCE: « À regarder » stands over the lines, and landing after them it pushed each one down under the thumb.
+ *
+ * @returns The two, or the wait for the reads they count.
+ */
+function PhoneIndex(): ReactElement {
+  if (useSystemBadgeReads()) return <Reading />;
+  return (
+    <>
+      <AttentionBlock />
+      <SystemIndex />
+    </>
   );
 }
 
@@ -242,12 +260,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   return (
     <SplitView
       chooseDefault={() => showSection(DEFAULT_SECTION)}
-      list={(beside) => beside ? <SystemIndex beside opened={opened} /> : (
-        <>
-          <AttentionBlock />
-          <SystemIndex />
-        </>
-      )}
+      list={(beside) => beside ? <SystemIndex beside opened={opened} /> : <PhoneIndex />}
       detail={shown}
     />
   );

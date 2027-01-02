@@ -69,3 +69,16 @@ describe("the list's line of a passage whose Plex check ended after it", () => {
     expect(await lineOf(passage("success"))).toBe(i18next.t("screens.run.outcome.success"));
   });
 });
+
+describe("the way to « À traiter » under the list", () => {
+  // DRAWN OVER A LIST ON ITS WAY, it stood where the thumb was and was pushed off the screen by the answer.
+  it("is drawn with the list, and never before it", async () => {
+    await i18next.changeLanguage("fr");
+    const { RunList } = await import("./run-list");
+    const drawn = (): string => renderToStaticMarkup(createElement(RunList));
+    shown.history = undefined;
+    expect(drawn()).not.toContain('data-dial="todo"');
+    shown.history = { runs: [passage("success")], degraded: false };
+    expect(drawn()).toContain('data-dial="todo"');
+  });
+});

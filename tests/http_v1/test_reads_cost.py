@@ -285,6 +285,25 @@ def test_the_queue_reads_a_follow_and_its_people_once_for_all_its_cards(
         assert _asked_of(many, table) == _asked_of(few, table), table
 
 
+def test_the_queue_asks_who_owns_the_environment_once(
+    test_config: Config, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card nobody asked for is the owner's: each of them read the owner's account and role again."""
+    client = v1_client(role="admin")
+    people: list[str] = []
+    real = AccountRepository.account
+    monkeypatch.setattr(AccountRepository, "account", lambda self, one: (people.append(one), real(self, one))[1])
+    _asked_seasons(test_config, client, 1, 2)
+    _cost_of(client, "/acquisition/to-handle", monkeypatch)
+    few = len(people)
+    people.clear()
+    _asked_seasons(test_config, client, 3, 6)
+
+    _cost_of(client, "/acquisition/to-handle", monkeypatch)
+
+    assert len(people) == few
+
+
 def test_the_deck_reads_the_follows_once_for_all_its_cards(
     test_config: Config, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
 ) -> None:
