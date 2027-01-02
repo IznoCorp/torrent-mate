@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import typer
 
@@ -76,8 +76,7 @@ def _catalogue(config: Config) -> Catalogue:
     from personalscraper.core.event_bus import EventBus  # noqa: PLC0415
 
     registry = build_provider_registry(config, cli_helpers.get_settings(), event_bus=EventBus())
-    client: Any = registry.get("tvdb")
-    return client
+    return cast("Catalogue", registry.get("tvdb"))
 
 
 def _follower(config: Config, untold: list[str]) -> Callable[[Path], None]:
