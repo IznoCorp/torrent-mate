@@ -17,18 +17,29 @@ from typing import Any, Final
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.path_forms import fold_text
+from personalscraper.core.whole_work import said_by
 from personalscraper.episode_names import first_episode
 from personalscraper.naming_patterns import season_number_from_dir
 from personalscraper.text_utils import media_processor
 
-__all__ = ["episode_named_by_title", "says_another_title"]
+__all__ = ["episode_named_by_title", "says_another_title", "stated_seasons"]
 
-#: What a release name says of which file it is, beyond its words: a name holding one is not read by its title.
-_NUMBERED: Final = ("episode", "part", "cd", "disc", "absolute_episode")
-#: The season a name says with no episode (« Show.S01.Title »), which guessit may keep among the words.
+#: The season a name or a folder states with no episode (« Show.S01.Title »).
 _SEASON_TOKEN_RE: Final = re.compile(
-    r"(?<![^\W_])(?:s|saison|season)[\s._-]?(\d{1,2})(?![^\W_])",
-    re.IGNORECASE,  # french-ok: release titles
+    r"(?<![^\W_])(?:s|saison|season)[\s._-]?(\d{1,2})(?![^\W_])",  # french-ok: release titles
+    re.IGNORECASE,
+)
+#: The tags a release puts after its title, the ONLY words read as none: whatever is not one of them is the title's, or
+#: leaves the file where it is.
+_TAG: Final = (
+    r"(?:480p|576p|720p|1080[pi]|2160p|4k|uhd|hdr(?:10)?|web(?:[ ._-]?(?:dl|rip))?|hdtv|blu[ ._-]?ray|[bh]drip"
+    r"|dvdrip|remux|[xh][ .]?26[45]|hevc|avc|av1|xvid|(?:8|10)bits?|(?:aac|e?ac3|ddp?|dts(?:[ ._-]?hd)?|truehd)"
+    r"(?:[ .]?[257][ .][01])?|atmos|multi|(?:true|sub)?french|vost(?:fr)?|vf[fqi2]?|proper|repack)"
+)
+#: The tags that end a name, and the group that may only follow them.
+_TAGS_RE: Final = re.compile(
+    rf"(?:[ ._\-\[\]()]+{_TAG}(?![^\W_]))+[\])]?(?:-(?!(?:cd|disc|part|pt)?\d*(?![^\W_]))[^\W_]+)?$",
+    re.IGNORECASE,
 )
 
 
@@ -42,21 +53,6 @@ def _one_spelling(words: str) -> str:
         It; its folded text when nothing of it is left (another script).
     """
     return "".join(media_processor(words).split()) or fold_text(words)
-
-
-def _read(name: str) -> Mapping[str, Any]:
-    """Read a release's name.
-
-    Args:
-        name: The file's name.
-
-    Returns:
-        What guessit says of it.
-    """
-    from guessit import guessit  # noqa: PLC0415 — heavy import
-
-    said: Mapping[str, Any] = guessit(name, {"type": "episode", "excludes": ["date", "country"]})
-    return said
 
 
 def _titles(
@@ -86,47 +82,78 @@ def _titles(
     return found
 
 
+def stated_seasons(video: Path) -> set[int]:
+    """The seasons a file with no episode number states, by its name and by the season folder it is in.
+
+    Args:
+        video: The file.
+
+    Returns:
+        Them; empty when neither states one, two when they disagree.
+    """
+    token = _SEASON_TOKEN_RE.search(video.stem)
+    folder = season_number_from_dir(video.parent.name)
+    return {season for season in (folder, int(token[1]) if token else None) if season is not None}
+
+
 def episode_named_by_title(
     video: Path,
     api_episodes: Mapping[tuple[int, int], Mapping[str, Any]],
     show_titles: Collection[str],
     episode_default_name: str,
+    listed_seasons: Collection[int],
 ) -> tuple[int, int] | None:
     """The one episode a file with no number says the title of, alone or after its show's.
 
+    The name must be that and technical tags, nothing else. A file that states no season is judged against every
+    season the provider lists: while one of them is not read, no title is known to be one episode's alone.
+
     Args:
-        video: The file. The season folder it is in, or a season its name says, restricts the answer.
+        video: The file.
         api_episodes: ``(season, episode)`` to the provider's episode.
         show_titles: The titles the show goes by.
         episode_default_name: The prefix a title the provider did not give is made of.
+        listed_seasons: The seasons the provider lists for the show.
 
     Returns:
-        ``(season, episode)``; ``None`` for a name that says a number, no title or more than one.
+        ``(season, episode)``; ``None`` for any doubt.
     """
-    token = _SEASON_TOKEN_RE.search(video.stem)
-    said = _read(_SEASON_TOKEN_RE.sub(" ", video.name))
-    if any(key in said for key in _NUMBERED):
+    seasons = stated_seasons(video)
+    read = {season for season, _ in api_episodes}
+    if len(seasons) > 1 or (not seasons and (not listed_seasons or not set(listed_seasons) <= read)):
         return None
-    seasons = {season_number_from_dir(video.parent.name), int(token[1]) if token else None} - {None}
-    if len(seasons) > 1:
-        return None
-    # What follows a dash is an « alternative title » to guessit; several of them come as a list.
-    parts = (said.get(key, []) for key in ("title", "alternative_title", "episode_title"))
-    listed = (part if isinstance(part, list) else [part] for part in parts)
-    words = _one_spelling(" ".join(str(word) for part in listed for word in part))
+    stem = _SEASON_TOKEN_RE.sub(" ", video.stem)
+    tags = _TAGS_RE.search(stem)
+    said = {_one_spelling(stem)}
+    # A « group » that names a bonus is no group.
+    if tags is not None and said_by(tags[0]) is None:
+        said.add(_one_spelling(stem[: tags.start()]))
     shows = {"", *(_one_spelling(show) for show in show_titles)}
-    if words in shows:
-        return None
     found = {
         key
         for title, keys in _titles(api_episodes, episode_default_name).items()
-        if any(words == show + title for show in shows)
+        if any(words == show + title for words in said - shows for show in shows)
         for key in keys
     }
     if len(found) != 1:
         return None
     ((season, episode),) = found
     return (season, episode) if not seasons or season in seasons else None
+
+
+def _read(name: str) -> Mapping[str, Any]:
+    """Read a release's name.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        What guessit says of it.
+    """
+    from guessit import guessit  # noqa: PLC0415 — heavy import
+
+    said: Mapping[str, Any] = guessit(name, {"type": "episode", "excludes": ["date", "country"]})
+    return said
 
 
 def says_another_title(

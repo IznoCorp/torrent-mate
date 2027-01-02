@@ -22,12 +22,14 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.core.path_forms import after_prefix, fold_text
+from personalscraper.core.video_length import video_minutes
+from personalscraper.core.whole_work import said_by
 from personalscraper.episode_names import covered_episodes, episode_span, episodes_read, first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 from personalscraper.nfo_utils import read_episode_nfo_roots
 from personalscraper.scraper._name_keyed import episode_named_by_title, says_another_title
-from personalscraper.scraper._pieces import episode_pieces
+from personalscraper.scraper._pieces import episode_pieces, piece_reason
 from personalscraper.scraper._subtitle_episodes import same_episodes
 from personalscraper.text_utils import media_processor
 
@@ -737,8 +739,14 @@ def match_episode_files(
             api_episodes,
             show_titles,
             episode_default_name,
+            provider_seasons or set(),
+            pieces,
         )
     )
+    # Every listed season may have been read for the titles: the highest is then no longer the files' own, and no
+    # phantom season is remapped to it.
+    if show_titles is not None and any(first_episode(video.name)[1] is None for video in video_files):
+        max_season = None
 
     for video_path in video_files:
         if video_path in whole.held:
@@ -927,6 +935,8 @@ def _episodes_by_title(
     api_episodes: dict[tuple[int, int], dict[str, Any]],
     show_titles: Collection[str],
     episode_default_name: str,
+    listed_seasons: Collection[int],
+    pieces: dict[Path, StepReason] | None,
 ) -> dict[Path, tuple[int, int]]:
     """The files with no number that say one free episode's title, each the only one to say it.
 
@@ -935,6 +945,8 @@ def _episodes_by_title(
         api_episodes: ``(season, episode)`` to the provider's episode.
         show_titles: The titles the show goes by.
         episode_default_name: The prefix a title the provider did not give is made of.
+        listed_seasons: The seasons the provider lists for the show.
+        pieces: When given, receives each file with no number that says no episode and names a bonus or a part.
 
     Returns:
         File to ``(season, episode)``.
@@ -947,11 +959,13 @@ def _episodes_by_title(
             numberless.append(video)
         else:
             held.update(covered_episodes(video.name) or ((season, episode),))
-    named = {
-        video: key
-        for video in numberless
-        if (key := episode_named_by_title(video, api_episodes, show_titles, episode_default_name)) is not None
-    }
+    named: dict[Path, tuple[int, int]] = {}
+    for video in numberless:
+        key = episode_named_by_title(video, api_episodes, show_titles, episode_default_name, listed_seasons)
+        if key is not None:
+            named[video] = key
+        elif pieces is not None and (said_piece := said_by(video.stem)) is not None:
+            pieces[video] = piece_reason(None, video, said_piece.kind, video_minutes(video), None)
     said = list(named.values())
     return {video: key for video, key in named.items() if key not in held and said.count(key) == 1}
 

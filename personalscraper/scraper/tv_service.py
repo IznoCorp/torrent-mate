@@ -11,6 +11,7 @@ from personalscraper.api.metadata._contracts import TvDetailsProvider
 from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path
+from personalscraper.episode_names import first_episode
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir, series_title
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
@@ -18,6 +19,7 @@ from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._match import failure_reason, run_chain, say_unanswered, went_unanswered
+from personalscraper.scraper._name_keyed import stated_seasons
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import (
     _tvdb_series_to_show_data as _tvdb_series_to_show_data,
@@ -36,9 +38,7 @@ from personalscraper.scraper.episode_manager import (
 )
 from personalscraper.scraper.existing_validator import _infer_year_from_child_names, _local_show_seasons
 from personalscraper.scraper.nfo_generator import NFOGenerator
-from personalscraper.scraper.tv_service_episodes import (
-    _episode_payload as _episode_payload,
-)
+from personalscraper.scraper.tv_service_episodes import _episode_payload as _episode_payload
 from personalscraper.written_files import set_sheet_aside
 
 if TYPE_CHECKING:
@@ -669,6 +669,7 @@ class TvServiceMixin:
         episode_default_name: str,
         *,
         unread: list[tuple[str, Exception]] | None = None,
+        listed_seasons: Collection[int] = (),
     ) -> dict[tuple[int, int], dict[str, Any]]:
         """Fetch episode data from TVDB/TMDB keyed by (season, episode).
 
@@ -689,6 +690,8 @@ class TvServiceMixin:
                 shows). ``None`` disables the TMDB branch.
             episode_default_name: Fallback title prefix for unnamed episodes.
             unread: When given, receives the provider and the failure of each season none answered for.
+            listed_seasons: The seasons the provider lists. A video with no episode number is matched by its title:
+                the season it states is fetched, and every listed one when it states none.
 
         Returns:
             Dict mapping ``(season, episode)`` to ``{"title", "still_path"}``.
@@ -722,6 +725,16 @@ class TvServiceMixin:
                     and s > 0
                 }
             )
+        if listed_seasons:
+            for video in show_dir.rglob("*"):
+                if (
+                    video.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+                    and video.is_file()
+                    and not is_sample_path(show_dir, video)
+                    and not is_extras_path(show_dir, video)
+                    and first_episode(video.name)[1] is None
+                ):
+                    season_nums = sorted(set(season_nums) | (stated_seasons(video) or set(listed_seasons)))
         if not season_nums:
             return {}
 
@@ -906,6 +919,7 @@ class TvServiceMixin:
         pieces: dict[Path, StepReason] = {}
         show_titles = [
             re.sub(r"\s*\(\d{4}\)$", "", show_dir.name),
+            show_dir.name,
             *(str(show_data[key]) for key in ("name", "original_name") if show_data.get(key)),
         ]
         matched = match_episode_files(
