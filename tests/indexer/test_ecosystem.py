@@ -29,6 +29,9 @@ import pytest
 
 _ECOSYSTEM_PATH = Path(__file__).parent.parent.parent / "ecosystem.config.js"
 
+#: The design host's own file, which declares dev's supervisor too: both run from the working checkout.
+_DESIGN_ECOSYSTEM_PATH = _ECOSYSTEM_PATH.parent / "webui" / "ecosystem.design.config.cjs"
+
 #: The home folder the file's ``${HOME}`` stands for: node's ``os.homedir()`` and this read the same ``HOME``.
 _HOME = str(Path.home())
 
@@ -644,3 +647,21 @@ def test_staging_deploy_starts_exactly_the_preprod_apps() -> None:
     assert web == {"torrentmate-web-staging"}
     assert jobs == {_PREPROD_WATCH}
     assert web | jobs == _PREPROD_APP_NAMES
+
+
+def test_dev_s_supervisor_is_the_preprod_s_on_dev_s_own_files() -> None:
+    """Declared beside the design host, whose checkout it runs; every setting of its process is the preprod's."""
+    dev = _get_app_by_name(_parse_ecosystem_apps(_DESIGN_ECOSYSTEM_PATH), "torrentmate-supervisor-dev")
+    preprod = _get_app_by_name(_parse_ecosystem_apps(_ECOSYSTEM_PATH), _PREPROD_WATCH)
+    own = {
+        "name": "torrentmate-supervisor-dev",
+        "script": f"{_HOME}/dev/PersonalScraper/.venv/bin/personalscraper",
+        "cwd": f"{_HOME}/dev/PersonalScraper",
+        "PERSONALSCRAPER_ENV": "dev",
+        "PERSONALSCRAPER_CONFIG": f"{_HOME}/.torrentmate/config-dev",
+        "PERSONALSCRAPER_ENV_FILE": f"{_HOME}/.torrentmate/.env-dev",
+    }
+    assert dev == {**preprod, **own}
+    assert dev["treekill"] is False
+    declared = _DESIGN_ECOSYSTEM_PATH.read_text(encoding="utf-8")
+    assert "stop_exit_codes: [78]" in declared

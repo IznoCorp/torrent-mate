@@ -23,9 +23,9 @@ scope) and the Plex server (each with its own sections).
 | Clone | `~/deploy/torrentmate-app` | `~/staging/torrentmate` | a working checkout |
 | Virtual environment | `~/deploy/torrentmate-app-venv` | `~/staging/torrentmate-venv` | the checkout's `.venv` (`uv sync --locked --extra dev`) |
 | Configuration directory | `~/.torrentmate/config-prod` | `~/.torrentmate/config-staging` | `~/.torrentmate/config-dev` |
-| Secrets file | `~/.torrentmate/.env-prod` | `~/.torrentmate/.env-staging` | its own |
+| Secrets file | `~/.torrentmate/.env-prod` | `~/.torrentmate/.env-staging` | `~/.torrentmate/.env-dev` |
 | Web | `torrentmate-app`, port 8710 | `torrentmate-web-staging`, port 8711 | `web`, default port 8713 |
-| Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | `torrentmate-supervisor-dev`, declared by hand ([The processes](#the-processes)) |
+| Supervisor | `torrentmate-supervisor` | `personalscraper-preprod-watch` | `torrentmate-supervisor-dev` (`webui/ecosystem.design.config.cjs`) |
 | Moves | by hand, on the operator's word | at each green `develop`, after `main`, without his word | `develop` moves on every merge |
 
 Rules that make the separation real:
@@ -69,16 +69,14 @@ Details that matter when operating them:
   account gets an in-app notice and every holder of `system.view` is pushed. Exit 1 (the indexer's lock held past its wait)
   is restarted normally.
 - **Each environment's web names its supervisor.** `PERSONALSCRAPER_PM2_NAME` and `PERSONALSCRAPER_PM2_SUPERVISOR` give the
-  two apps that `POST /api/v1/config/restart-web` restarts; an environment's interface never restarts another's. The dev
-  instance has no committed PM2 declaration: its app `torrentmate-v1-dev` needs `PERSONALSCRAPER_PM2_NAME=torrentmate-v1-dev`
+  two apps that `POST /api/v1/config/restart-web` restarts; an environment's interface never restarts another's. Dev's
+  web has no committed PM2 declaration: its app `torrentmate-v1-dev` needs `PERSONALSCRAPER_PM2_NAME=torrentmate-v1-dev`
   and `PERSONALSCRAPER_PM2_SUPERVISOR=torrentmate-supervisor-dev` in its own environment
   (`pm2 restart torrentmate-v1-dev --update-env` with both set, then `pm2 save`).
-- **Dev's supervisor is declared by hand, with the tree kill off**: `pm2 start <dev venv>/bin/personalscraper --name
-  torrentmate-supervisor-dev --interpreter none --no-treekill --kill-timeout 30000 --stop-exit-codes 78 -- supervise` from
-  the checkout tm-design serves, dev's environment set, then `pm2 save`. An app deleted and started again without
-  `--no-treekill` kills its workers at the next restart: `pm2 jlist` must read `treekill: false`.
-  The follower that serves `develop` on tm-design deletes and starts it again at each change of the package, from an
-  ecosystem file of the machine that carries `treekill: false`.
+- **Dev's supervisor** is declared beside the design host, in `webui/ecosystem.design.config.cjs`, since it runs from the
+  working checkout tm-design serves: `pm2 start webui/ecosystem.design.config.cjs --only torrentmate-supervisor-dev`, then
+  `pm2 save`. Started any other way it loses `treekill: false`, and kills its workers at the next restart: `pm2 jlist` must
+  read `treekill: false`. The follower that serves `develop` deletes and starts it again at each change of the package.
 - **No scheduler app.** There is no PM2 cron and no `schedule` or `watch` app in v1: the supervisor fires the scheduled
   jobs while the environment's `schedules.enabled` is true, and starts everything else ([Scheduling](#scheduling)). The only
   PM2 `cron_restart` guard left is `personalscraper/cron_align.py`, which makes a process PM2 started for a cron wait out

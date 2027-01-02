@@ -266,9 +266,9 @@ HOST_PAGES_CSS = b"""\
 body.offline { margin: 0; height: 100vh; display: grid; place-items: center;
   background: #0b0b0d; color: #ededf0; font-family: system-ui, sans-serif;
   text-align: center; padding: 24px; box-sizing: border-box; }
-body.offline h1 { font-size: 17px; margin: 0 0 8px; }
-body.offline p { color: #9b9ba4; font-size: 14px; line-height: 1.5; max-width: 30ch; }
-body.failure { font: 16px system-ui; max-width: 44em; margin: 12vh auto; padding: 0 1.5em; }
+body.offline h1 { font-size: 1.0625rem; margin: 0 0 8px; }
+body.offline p { color: #9b9ba4; font-size: 0.875rem; line-height: 1.5; max-width: 30ch; }
+body.failure { font: 1rem system-ui; max-width: 44em; margin: 12vh auto; padding: 0 1.5em; }
 body.failure pre { white-space: pre-wrap; background: #f6f6f6; padding: 12px; border-radius: 8px; }
 body.failure a.retry { display: inline-block; margin-top: 8px; padding: 13px 20px; border-radius: 10px;
   background: #1c1c21; color: #ededf0; text-decoration: none; }
@@ -296,6 +296,7 @@ def offline_page(texts: Callable[[], dict], language: str, environment: str = "d
     return (
         f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">'
+        '<meta name="text-scale" content="scale">'
         f"<title>{words['title']}</title>"
         '<link rel="stylesheet" href="/host.css"></head><body class="offline"><div>'
         f"<h1>{words['heading']}</h1>"

@@ -176,15 +176,20 @@
   --spacing-8: 18px;
   --spacing-9: 24px;
   /* Type ramp: eight content steps, one display size cut against the tile
-     it fills rather than the reading ladder. */
-  --text-1: 10px;
-  --text-2: 11px;
-  --text-3: 12px;
-  --text-4: 13px;
-  --text-5: 14px;
-  --text-6: 16px;
-  --text-7: 19px;
-  --text-8: 27px;
+     it fills rather than the reading ladder.
+
+     A STEP IS COUNTED IN THE READER'S PIXELS, never the screen's: a phone set to larger text draws these larger. The
+     unit is 1px at the ordinary setting, never less, and twice that at most, the largest size every page is read at. What an
+     iPhone's setting multiplies is said in `base.css`, beside the root. */
+  --text-unit: clamp(1px, calc(1rem / var(--tm-root-size, 16)), 2px);
+  --text-1: calc(10 * var(--text-unit));
+  --text-2: calc(11 * var(--text-unit));
+  --text-3: calc(12 * var(--text-unit));
+  --text-4: calc(13 * var(--text-unit));
+  --text-5: calc(14 * var(--text-unit));
+  --text-6: calc(16 * var(--text-unit));
+  --text-7: calc(19 * var(--text-unit));
+  --text-8: calc(27 * var(--text-unit));
   --text-display: 54px;
   /* Radius ramp. */
   --radius-1: 3px;
