@@ -28,8 +28,8 @@ describe("the follows a detection ended", () => {
     const did = whatItDid(run, say as never);
     expect(did).toContain("9 suivis terminés seraient retirés"); // french-ok: the catalogue's own words, asserted
     expect(did).not.toContain("terminés et retirés"); // french-ok: the catalogue's own words, asserted
-    expect(whatRan(run, say as never)).toMatch(/ · à blanc$/); // french-ok: the catalogue's own words, asserted
-    expect(whatRan({ ...run, dryRun: false }, say as never)).not.toContain("à blanc"); // french-ok: the catalogue's own words, asserted
+    expect(whatRan(run, say as never)).toMatch(/ · essai sans modification$/); // french-ok: the catalogue's own words, asserted
+    expect(whatRan({ ...run, dryRun: false }, say as never)).not.toContain("essai"); // french-ok: the catalogue's own words, asserted
   });
 
   it("are not spoken of when there are none", () => {

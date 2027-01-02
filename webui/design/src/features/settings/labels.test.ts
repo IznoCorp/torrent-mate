@@ -83,7 +83,7 @@ describe("a setting's words, in the interface's language", () => {
 
   it("names a scheduled job's cadence after the job", () => {
     expect(settingLabels.label({ file: "schedules", key: "schedules.jobs.grab.cron", type: "schedule", raw: "0 3 * * *" }))
-      .toBe("Récupération des releases — Horaire"); // french-ok: the rendered words
+      .toBe("Téléchargement des titres trouvés — Horaire"); // french-ok: the rendered words
   });
 });
 

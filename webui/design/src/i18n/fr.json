@@ -1516,7 +1516,7 @@
       "underOnePercent": "moins de 1 %",
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
-      "metadataRefreshedValue": "10 août, 04 h 12",
+      "metadataRefreshedValue": "10 août, 4 h 12",
       "rescrape": "Actualiser les métadonnées",
       "delete": "Supprimer de la médiathèque",
       "added": "Ajouté",
@@ -2036,7 +2036,6 @@
       "runMinutes_other": "{{count}} min",
       "runMinutesSeconds_one": "{{count}} min {{seconds}}",
       "runMinutesSeconds_other": "{{count}} min {{seconds}}",
-      "runCommand": "commande « {{command}} »",
       "runRunningSince_one": "en cours depuis {{count}} min",
       "runRunningSince_other": "en cours depuis {{count}} min",
       "runRunningJustNow": "en cours depuis moins d'une minute",
@@ -2208,14 +2207,14 @@
         "index-enrich": "Indexer la médiathèque · enrichissement",
         "backfill-ids": "Complétion des identifiants",
         "suggestions-refresh": "Rafraîchissement des suggestions",
-        "follow-detect": "Détection des suivis",
-        "search": "Recherche de releases",
-        "grab": "Récupération des releases",
-        "health-check": "Contrôle de santé",
-        "seed-sweep": "Suivi des obligations de partage",
+        "follow-detect": "Recherche des nouveaux épisodes",
+        "search": "Recherche des titres attendus",
+        "grab": "Téléchargement des titres trouvés",
+        "health-check": "Surveillance des pannes",
+        "seed-sweep": "Relevé des partages en cours",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-        "cross-seed-sweep": "Rattrapage du cross-seed",
+        "cross-seed-sweep": "Partage des mêmes fichiers sur d'autres trackers",
         "owed-retry": "Rattrapage de ce qui manque aux médias",
         "plex-watchlist-refresh": "Lecture des listes Plex",
         "rwk": "Recherche pour le ratio (RWK)"
@@ -2271,7 +2270,7 @@
         "lateBlockedAt": "réussi, puis {{step}} s'est bloquée, {{time}}"
       },
       "triggeredBy": "déclenchement : {{trigger}}",
-      "dryRun": "à blanc",
+      "dryRun": "essai sans modification",
       "result": "Résultat",
       "steps": "Étapes",
       "step": {
@@ -2284,7 +2283,7 @@
         "verify": "Vérification",
         "trailers": "Bandes-annonces",
         "dispatch": "Rangement sur les disques",
-        "follow-detect": "Détection des suivis",
+        "follow-detect": "Recherche des nouveaux épisodes",
         "search": "Recherche sur les trackers",
         "grab": "Récupération",
         "plex": "Vérification dans Plex"
@@ -3830,7 +3829,7 @@
         "unreadLead": "Travail en cours inconnu.",
         "unread": "Le serveur n'a pas pu dire ce qui est en cours : un traitement peut être arrêté par le redémarrage, sans reprendre de lui-même.",
         "command": "« {{name}} »",
-        "dryRun": "{{name}}, à blanc",
+        "dryRun": "{{name}}, essai sans modification",
         "several": "{{name}}, {{count}} fois",
         "kinds": {
           "pipeline": "Un passage du pipeline",
@@ -4480,6 +4479,9 @@
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
+      "noneInFrench": "aucune en français",
+      "noneInFrenchNorSubtitled": "aucune en français ni en VOSTFR",
+      "allStereo": "en 3D",
       "nothingBetter": "rien de mieux",
       "tooFewSources": "pas assez de sources",
       "alreadyTried": "déjà essayée",
@@ -4724,6 +4726,7 @@
       }
     },
     "clock": {
+      "hourDigits": "1",
       "timeOfDay": "{{hour}} h {{minute}}",
       "dayAndTime": "le {{day}} à {{time}}",
       "stamp": "{{day}}, {{time}}",
@@ -4796,7 +4799,6 @@
       "5": "vendredi",
       "6": "samedi"
     },
-    "clockTime": "{{hour}} h {{minute}}",
     "duration": {
       "s_one": "{{count}} seconde",
       "s_other": "{{count}} secondes",
@@ -4887,6 +4889,7 @@
     "detailNone": "Choisissez une ligne de la liste : son détail s’affiche ici.",
     "detailFailed": "Ce détail n’a pas pu être lu.",
     "panelWithdrawn": "Vos droits ont changé : ce panneau n'est plus accessible.",
+    "pageWithdrawn": "Vos droits ont changé : cette page n'est plus accessible.",
     "panelSubjectGone": "Ce panneau s’est fermé : ce qu’il montrait n’est plus en cours, ou n’existe plus.",
     "journeyOver": "Ce n’est plus en cours : c’est arrivé au bout, ou quelqu’un l’a réglé.",
     "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",

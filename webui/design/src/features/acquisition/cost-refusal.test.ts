@@ -83,7 +83,7 @@ describe("the word of a search that kept nothing", () => {
     });
 
   it.each([
-    [{ language: 3 }, "hors profil"], // french-ok: the rendered word, asserted
+    [{ language: 3 }, "aucune en français"], // french-ok: the rendered word, asserted
     // The profile refused none of these: their sentence never named it.
     [{ over_size: 2, seeders: 1 }, "rien qui corresponde"], // french-ok: the rendered word, asserted
     [{ title: 3 }, "rien qui corresponde"], // french-ok: the rendered word, asserted
