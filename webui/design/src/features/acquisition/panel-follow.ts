@@ -344,6 +344,16 @@ function askedOf(facts: FollowFacts, rights: Rights, cache: PanelCache): CardAct
 }
 
 /**
+ * Whether the medium's card is past its filing: what Plex still checks is in the library already.
+ *
+ * @param facts What is true about the medium.
+ * @returns True once « rangé » is passed.
+ */
+function filed(facts: FollowFacts): boolean {
+  return facts.drawn?.card.ladder?.some((rung) => rung.rung === "shelved" && rung.state === "done") === true;
+}
+
+/**
  * What the medium's card says of where it stands, whole: the card itself holds a line or two of it.
  *
  * @param facts What is true about the medium.
@@ -573,8 +583,8 @@ function followPanel(
       facts.isFollowed && setAside ? { type: "note", text: setAside } : null,
       // A TRACKER THAT DID NOT ANSWER THE SEARCH THAT CHOSE: the release is taken all the same, and it is said.
       unanswered ? { type: "note", text: unanswered } : null,
-      // A FILM'S FOLLOW UNDER A REPLACEMENT SAYS SO: the copy in place stays until the new one is filed.
-      follow.replacing === true ? { type: "note", text: translate("panels.follow.replacing") } : null,
+      // A FILM'S FOLLOW UNDER A REPLACEMENT SAYS SO: the copy in place stays until the new one is filed, then it is gone.
+      follow.replacing === true ? { type: "note", text: translate(filed(facts) ? "panels.journey.replaced" : "panels.follow.replacing") } : null,
       // WHAT IT ALONE CHANGES IN THE PROFILE, in full: its card says « Profil adapté ».
       follow.profileOverride === undefined ? null : { type: "note",
         text: translate("panels.follow.profileOverride", { changes: overrideWords(follow.profileOverride, i18next.t) }) },

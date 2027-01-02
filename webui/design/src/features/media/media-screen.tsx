@@ -295,9 +295,11 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const acquisitionPanel = shown !== null && (shown.journeyId != null || shown.acquisitionId != null)
     ? cardPanelAddress(shown) : null;
   // A FILM HELD WHOSE REPLACEMENT THE ACCOUNT ASKS leads to its card too: asked again, it would be refused.
+  // FILED, Plex still checks it: no act stood there any more, and its journey was reached from nowhere on the sheet.
+  const replacement = liveCard ?? checkedFilm;
   const replacing = isFilm === true && owns && asksReplacement(follow, rights) ? {
-    panel: liveCard !== null && (liveCard.journeyId != null || liveCard.acquisitionId != null) ? cardPanelAddress(liveCard) : null,
-    moves: acquisitionStanding(liveCard, follow)?.moving === true,
+    panel: replacement !== null && (replacement.journeyId != null || replacement.acquisitionId != null) ? cardPanelAddress(replacement) : null,
+    moves: acquisitionStanding(replacement, follow)?.moving === true,
   } : null;
   // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
   // the route's own plumbing and tells a reader nothing; the title is what the tap carried

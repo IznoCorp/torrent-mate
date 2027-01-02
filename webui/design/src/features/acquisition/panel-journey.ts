@@ -614,8 +614,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.releaseCost === undefined || !heldRights().holds("library.details") ? [] : [{
         type: "note" as const, text: takenInWords(own.releaseCost),
       }]),
-      // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL, from the ask to the filing: the copy in place stays until then.
-      ...(own?.replacing === true ? [{ type: "note" as const, text: translate("panels.journey.replacing") }] : []),
+      // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL: until the filing the copy in place stays, and from then on it is gone.
+      ...(own?.replacing === true ? [{
+        type: "note" as const, text: translate(filedDone(stages) ? "panels.journey.replaced" : "panels.journey.replacing"),
+      }] : []),
       ...(own?.subtitlesAccepted === true
         ? [{ type: "note" as const, text: translate("panels.follow.subtitlesAccepted") }] : []),
       // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.

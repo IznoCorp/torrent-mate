@@ -5438,6 +5438,7 @@
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
       "replacing": "Cette acquisition remplace la version en place : elle reste dans la médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "replaced": "Cette acquisition a pris la place de la version que la médiathèque possédait.",
       "takenFree": "Téléchargement gratuit : le tracker ne le compte pas.",
       "takenCounted": "Le tracker compte {{size}} pour ce téléchargement.",
       "takenUncounted": "Le tracker ne dit pas s'il compte ce téléchargement."

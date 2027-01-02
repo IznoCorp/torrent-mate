@@ -5438,6 +5438,7 @@
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
       "replacing": "This acquisition replaces the version in place: it stays in the library until the new one is filed.",
+      "replaced": "This acquisition took the place of the version the library held.",
       "takenFree": "Free download: the tracker does not count it.",
       "takenCounted": "The tracker counts {{size}} for this download.",
       "takenUncounted": "The tracker does not say whether it counts this download."

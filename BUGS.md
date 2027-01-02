@@ -31,8 +31,7 @@ Nothing known.
 
 Nothing is lost by it: it comes late, or shows nowhere.
 
-- A film a provider lists twice with another first day and another text is shown twice in the title search (« Les
-  Misérables », 1992): nothing says for sure that the two are one (2026-12-30).
+Nothing known.
 
 ## 6. Not defects: not built
 
