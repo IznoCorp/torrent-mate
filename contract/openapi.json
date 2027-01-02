@@ -17565,9 +17565,10 @@
               "client_silent",
               "client_short",
               "disk_away",
+              "unsettled",
               "unread"
             ],
-            "description": "`waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: more than a tenth of the torrents that still owe are not in it, so it is not whole yet; `disk_away`: a library disk is not there; `unread`: something else, which the log names"
+            "description": "`waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: more than a tenth of the torrents that still owe are not in it, so it is not whole yet; `disk_away`: a library disk is not there; `unsettled`: the client is still checking a torrent whose files are in the library, or the video of one taken in archives is found nowhere in it; `unread`: something else, which the log names"
           },
           "disk": {
             "type": [

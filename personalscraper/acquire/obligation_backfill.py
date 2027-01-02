@@ -159,7 +159,7 @@ def obligation_row(
     )
 
 
-def _recorded(store: AcquireStore, item: TorrentItem) -> bool:
+def recorded_already(store: AcquireStore, item: TorrentItem) -> bool:
     """Say whether *item* needs no back-filled row.
 
     Args:
@@ -240,7 +240,7 @@ def backfill_obligations(
     held: set[str] = set()
     for item in completed or ():
         held.add(item.hash.lower())
-        if _recorded(store, item):
+        if recorded_already(store, item):
             continue
         path = filed.get(item.hash.lower(), (None, None))[0]
         row = held_row(item, tracker_of=tracker_of, economies=economies, dispatched_path=path)
@@ -323,7 +323,7 @@ def _place_by_files(
         info_hash = item.hash.lower()
         rowed = info_hash in pathless
         try:
-            if not rowed and (_recorded(store, item) or store.provenance.knows(info_hash)):
+            if not rowed and (recorded_already(store, item) or store.provenance.knows(info_hash)):
                 continue
             videos = {size for name, size in client.list_files(item.hash) if is_filed_video(PurePosixPath(name))}
             found = folders_holding(videos) if videos else {}

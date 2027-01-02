@@ -42,8 +42,10 @@ COMPARED_KEY: Final = "client_compared"
 HELD_KEY: Final = "client_comparison_held"
 
 #: ``waiting``: no sweep has tried yet; ``client_silent``: the client did not answer; ``client_short``: it holds
-#: too few of the torrents that owe; ``disk_away``: a library disk cannot be read; ``unread``: else, in the log.
-HeldCause = Literal["waiting", "client_silent", "client_short", "disk_away", "unread"]
+#: too few of the torrents that owe; ``disk_away``: a library disk cannot be read;
+#: ``unsettled``: a torrent is still being checked, or its archives' video is found nowhere; ``unread``: else, which
+#: the log names.
+HeldCause = Literal["waiting", "client_silent", "client_short", "disk_away", "unsettled", "unread"]
 
 
 @dataclass(frozen=True)

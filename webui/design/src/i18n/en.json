@@ -1949,6 +1949,7 @@
         "client_silent": "The torrent client does not answer. It is read again every hour.",
         "client_short": "The torrent client holds only {{present}} of the {{owed}} torrents that must still be seeded. To put back in the client.",
         "disk_away": "{{disk}} is not there: what it holds cannot be read. To plug back in.",
+        "unsettled": "A torrent is still being checked in the client, or the video of a torrent taken in archives is found nowhere. Read again every hour; the log names the torrents.",
         "unread": "What the torrents must still seed could not be read. Tried again every hour."
       },
       "tmpOrphans": "Temporary entries",

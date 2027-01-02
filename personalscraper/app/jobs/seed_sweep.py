@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.entry_tracker import EntryTracker
-from personalscraper.acquire.obligation_backfill import BackfillClient, is_filed_video
+from personalscraper.acquire.obligation_backfill import is_filed_video
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, ObligationSweepReport, sweep_obligations
 from personalscraper.acquire.ratio_cost import UploadReading
-from personalscraper.acquire.restored_store import DiskAway, client_short, place_again
+from personalscraper.acquire.restored_store import DiskAway, RestoredClient, client_short, place_again
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.api.torrent import scoped
@@ -191,8 +191,8 @@ def _videos_below(category: Path) -> Iterator[Path]:
             yield from (Path(folder) / name for name in files if is_filed_video(PurePosixPath(name)))
 
 
-def _folders_on_disks(config: Config) -> Callable[[Collection[int]], dict[int, set[Path]]]:
-    """Give the reading of where the library's disks hold videos of exact sizes, read on the disks themselves.
+def _videos_on_disks(config: Config) -> Callable[[], dict[Path, set[int]]]:
+    """Give the reading of the videos of each media folder, by their sizes, read on the disks themselves.
 
     For a store put back from a backup: the index may be as old as the store, and knows no file filed since.
 
@@ -203,8 +203,8 @@ def _folders_on_disks(config: Config) -> Callable[[Collection[int]], dict[int, s
         The reading: it raises ``OSError`` when a disk is away or a folder cannot be listed, which places nothing.
     """
 
-    def read(sizes: Collection[int]) -> dict[int, set[Path]]:
-        found: dict[int, set[Path]] = {}
+    def read() -> dict[Path, set[int]]:
+        found: dict[Path, set[int]] = {}
         names = sorted({config.category(one).folder_name for one in config.all_category_ids})
         for disk in config.disks:
             if not disk.path.is_dir() or (names_a_volume(str(disk.path)) and not is_mounted(disk.path)):
@@ -212,14 +212,20 @@ def _folders_on_disks(config: Config) -> Callable[[Collection[int]], dict[int, s
             for category in names:
                 for video in _videos_below(disk.path / category):
                     place = media_folder_of(video.parent.relative_to(disk.path))
-                    if len(place.parts) == MEDIA_FOLDER_DEPTH and (size := video.stat().st_size) in sizes:
-                        found.setdefault(size, set()).add(disk.path / place)
+                    if len(place.parts) == MEDIA_FOLDER_DEPTH:
+                        found.setdefault(disk.path / place, set()).add(video.stat().st_size)
         return found
 
     return read
 
 
-def _settle_comparison(config: Config, store: AcquireStore, client: BackfillClient) -> None:
+def _settle_comparison(
+    config: Config,
+    store: AcquireStore,
+    client: RestoredClient,
+    client_is_whole: bool,
+    on_refusal: Callable[[str], None] | None,
+) -> None:
     """Record that the client was read against this store, one put back from a backup being looked through first.
 
     Until then every deleter refuses (:mod:`personalscraper.acquire.client_comparison`). Fail-soft: what cannot be
@@ -229,11 +235,17 @@ def _settle_comparison(config: Config, store: AcquireStore, client: BackfillClie
         config: Loaded configuration.
         store: The acquire store, just swept.
         client: The torrent client.
+        client_is_whole: A person said to go on without the torrents that are not settled.
+        on_refusal: Told why deletions stay refused, in words.
     """
     try:
         if not store.compared:
             placed = place_again(
-                store, client, scope=config.torrent.active_scope(), folders_holding=_folders_on_disks(config)
+                store,
+                client,
+                scope=config.torrent.active_scope(),
+                tracker_of=EntryTracker(config).of,
+                library=_videos_on_disks(config),
             )
             # Filed already: the restored journal of the ingest does not know it, and would take it in again.
             ingested = IngestTracker(tracker_file(config.paths.data_dir))
@@ -244,6 +256,12 @@ def _settle_comparison(config: Config, store: AcquireStore, client: BackfillClie
                 away = placed.disk_away
                 store.hold_comparison(ComparisonHeld("disk_away", disk=away) if away else ComparisonHeld("unread"))
                 log.error("seed_sweep_store_not_compared", consequence="every deletion is refused until a whole pass")
+                return
+            if placed.unsettled and not client_is_whole:
+                store.hold_comparison(ComparisonHeld("unsettled"))
+                log.error("seed_sweep_store_not_compared", unsettled=placed.unsettled)
+                if on_refusal is not None:
+                    on_refusal(t("cli_acquisition.seed.sweep.unsettled", torrents=placed.unsettled))
                 return
             log.info("seed_sweep_store_compared", filed=len(placed.filed))
         store.mark_compared()
@@ -295,7 +313,7 @@ def _may_sweep(
 def _sweep(
     config: Config,
     store: AcquireStore,
-    client: BackfillClient,
+    client: RestoredClient,
     event_bus: EventBus,
     *,
     client_is_whole: bool,
@@ -329,7 +347,7 @@ def _sweep(
         folders_holding=_folders_holding(config),
     )
     if not report.client_error and not report.backfill_error:
-        _settle_comparison(config, store, client)
+        _settle_comparison(config, store, client, client_is_whole, on_refusal)
     return report
 
 

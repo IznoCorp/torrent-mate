@@ -43,6 +43,7 @@ class _Client:
         files: What the torrent holds; ``None`` does not answer.
         tags: Its tags, which name its tracker.
         held: Whether it holds the torrent; ``None`` does not answer.
+        checking: Whether it is still checking the torrent, which is then no completed one.
     """
 
     def __init__(self) -> None:
@@ -50,6 +51,7 @@ class _Client:
         self.files: list[tuple[str, int]] | None = list(_PACK)
         self.tags = ["c411"]
         self.held: bool | None = True
+        self.checking = False
 
     def get_completed(self) -> list[TorrentItem]:
         """List it.
@@ -62,6 +64,27 @@ class _Client:
         """
         if self.held is None:
             raise ConnectionError("away")
+        return [] if self.checking else self._listed()
+
+    def get_all_hashes(self) -> set[str]:
+        """List the hash of it, in any state.
+
+        Returns:
+            It.
+        """
+        return {one.hash for one in self._listed()}
+
+    def _listed(self) -> list[TorrentItem]:
+        """List it, in any state.
+
+        Returns:
+            It.
+
+        Raises:
+            ConnectionError: The client does not answer.
+        """
+        if self.held is None:
+            raise ConnectionError("away")
         if not self.held:
             return []
         added = datetime.fromtimestamp(time.time() - 7_200)
@@ -70,8 +93,8 @@ class _Client:
                 hash=_HASH,
                 name="Beyond.S04",
                 size_bytes=5_100_000_003,
-                progress=1.0,
-                state="uploading",
+                progress=0.2 if self.checking else 1.0,
+                state="checkingUP" if self.checking else "uploading",
                 tags=self.tags,
                 added_on=added,
             )
@@ -86,7 +109,7 @@ class _Client:
         Returns:
             It, when it is among them.
         """
-        return self.get_completed() if _HASH in hashes else []
+        return self._listed() if _HASH in hashes else []
 
     def list_files(self, info_hash: str) -> list[tuple[str, int]]:
         """List its files.

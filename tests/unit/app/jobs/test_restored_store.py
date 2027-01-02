@@ -24,7 +24,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, _Veto
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
-from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _filed, _World
+from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _PACK, _filed, _World
 
 
 def _backed_up(world: _World, into: Path) -> None:
@@ -234,6 +234,135 @@ def test_a_torrent_nobody_expects_back_holds_no_deletion(world: _World, tmp_path
     world.sweep()
 
     assert world.store.comparison_held is None
+
+
+def test_a_torrent_still_being_checked_frees_nothing(world: _World, tmp_path: Path) -> None:
+    """The supervisor asks the sweep a minute after its start: the client is then checking what it was given back."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held = True
+    held, other = _filed(world)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+    world.client.checking = True
+
+    world.sweep()
+
+    assert world.store.comparison_held == ComparisonHeld("unsettled")
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(held)
+
+    world.client.checking = False
+    world.sweep()
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_torrent_checked_that_the_store_knows_to_owe_holds_its_folder_alone(world: _World, tmp_path: Path) -> None:
+    """Its obligation is there, and its folder found: nothing waits for the end of the check."""
+    held, other = _owing(world, tmp_path / "kept")
+    with closing(sqlite3.connect(world.store.db_path)) as conn:
+        conn.execute("UPDATE seed_obligation SET dispatched_path = NULL")
+        conn.commit()
+    world.client.checking = True
+
+    world.sweep()
+
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_torrent_still_downloading_holds_nothing(world: _World, tmp_path: Path) -> None:
+    """None of its files is in the library."""
+    _backed_up(world, tmp_path / "kept")
+    _restored(world, tmp_path / "kept", "acquire.db")
+    world.client.held = world.client.checking = True
+
+    world.sweep()
+
+    assert world.store.comparison_held is None
+
+
+#: A release in archives: a video of 2,500,000,001 bytes, stored in three volumes with their headers.
+_VOLUMES = [
+    ("Beyond.S04E01/beyond.rar", 1_000_000_000),
+    ("Beyond.S04E01/beyond.r00", 1_000_000_000),
+    ("Beyond.S04E01/beyond.r01", 500_100_000),
+    ("Beyond.S04E01/Sample/beyond-sample.mkv", 20_000_000),
+]
+
+
+def test_a_release_taken_in_archives_is_found_by_what_they_weigh(world: _World, tmp_path: Path) -> None:
+    """Its video was unpacked in the staging: no file of the torrent is in the library."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held, world.client.files = True, _VOLUMES
+    held = world.file("series/L'Au-delà (2022)/Saison 04/S04E01 - L'arrivée.mkv", _PACK[0][1])
+    other = world.file("series/Else (2019)/Saison 04/S04E01 - Other.mkv", 1_500_000_009)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+
+    world.sweep()
+
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_release_in_archives_of_another_weight_is_found_by_its_name(world: _World, tmp_path: Path) -> None:
+    """Several videos in one set weigh what none does."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held, world.client.files = True, _VOLUMES
+    held = world.file("series/Beyond (2022)/Saison 04/S04E01 - One.mkv", 1_200_000_000)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+
+    world.sweep()
+
+    assert isinstance(world.ask(held), _Veto)
+
+
+def test_a_release_in_archives_found_nowhere_waits_for_a_person(world: _World, tmp_path: Path) -> None:
+    """Under another title and another weight, it may be any folder: none is free before someone says so."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held, world.client.files = True, _VOLUMES
+    folder = world.file("series/L'Au-delà (2022)/Saison 04/S04E01 - L'arrivée.mkv", 1_200_000_000)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+
+    world.sweep()
+    assert world.store.comparison_held == ComparisonHeld("unsettled")
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(folder)
+
+    world.sweep(client_is_whole=True)
+    assert world.store.comparison_held is None
+
+
+def test_an_episode_moved_to_another_folder_since_the_backup_is_found_there(world: _World, tmp_path: Path) -> None:
+    """The folder the restored row names still stands with the other episode: it does not hold the whole torrent."""
+    first, other = _owing(world, tmp_path / "kept")
+    moved = world.disk / "series" / "Elsewhere (2020)" / "Saison 01"
+    moved.mkdir(parents=True)
+    (first / "Saison 04" / "S04E02 - La peur.mkv").rename(moved / "S01E01 - Moved.mkv")
+
+    world.sweep()
+
+    assert isinstance(world.ask(moved.parent), _Veto)
+    assert isinstance(world.ask(first), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_torrent_whose_tracker_cannot_be_told_is_not_free(world: _World, tmp_path: Path) -> None:
+    """The live store kept it through its provenance, which the backup does not know."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held, world.client.tags = True, []
+    held, other = _filed(world)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+
+    world.sweep()
+
+    assert world.store.comparison_held is None
+    answer = None
+    try:
+        answer = world.ask(held)
+    except ObligationsUnreadable:
+        pass
+    assert answer is not ALLOW
+    assert world.ask(other) is ALLOW
 
 
 def test_a_disk_that_is_away_frees_nothing(world: _World, tmp_path: Path) -> None:

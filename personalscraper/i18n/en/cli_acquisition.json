@@ -75,6 +75,7 @@
       "client_is_whole_help": "After a restore: say that the client will hold no more than it does now. The torrents that owe and are not in it are then counted as gone, and their obligations as broken.",
       "client_silent": "The torrent client did not answer: nothing was swept, and every deletion stays refused.",
       "client_short": "The client holds {{present}} of the {{owed}} torrents that still owe their seeding: nothing was swept, and every deletion stays refused. Put them back in the client, then run this again; if they will not come back, add --client-is-whole.",
+      "unsettled": "{{torrents}} torrent(s) to settle: still being checked in the client, or in archives whose video is found nowhere in the library (the log names them). Every deletion stays refused. Wait for the check to end, then run this again; to go on without them, add --client-is-whole.",
       "silent_help": "Settle the obligations and tell nobody: no push, no live stream, no tracker read. Refused while a supervisor holds its lease.",
       "supervisor_running": "A supervisor holds its lease: the silent sweep is refused, nothing was swept. Stop the supervisor first.",
       "lease_unreadable": "The supervisor's state cannot be read right now: the silent sweep is refused, nothing was swept. Retry in a moment."
