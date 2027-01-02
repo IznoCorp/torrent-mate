@@ -175,13 +175,16 @@ of its own over the list. Only a medium is followed from there, never a person n
 ### Lecture
 
 What plays on Plex now, on which device and how it is sent, and the history of what was watched. Reading who watches what asks
-the right `playback.view`, which the Admin holds and others do not unless it is given to them.
+the right `playback.view`, which the Admin holds and others do not unless it is given to them. Without it, « Lecture » is
+the remote control alone: nobody's playbacks, nobody's history, not even one's own.
 
 The remote control commands the televisions from a phone, for who holds `playback.command` (the household and the Admin by
 default): play, pause, seek, stop, volume, language and subtitles, the next episode, a queue of what comes after, and « Lire
-sur » from a medium's sheet. A button a television cannot obey is not drawn; ending a playback asks `playback.stop`. It is on
-unless `playback.remote` is switched off, and `playback.remote_devices` names the devices that may be commanded
-([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)). Still missing: no command has been given to a real television.
+sur » from a medium's sheet. It lists the Plex players found on the Plex server's local network, and says so under it: one
+that is elsewhere cannot be commanded. A button a television cannot obey is not drawn; ending a playback asks
+`playback.stop`. It is on unless `playback.remote` is switched off, and `playback.remote_devices` narrows the devices that may
+be commanded ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)). Still missing: no command has been given to a real
+television.
 
 ### Trackers
 

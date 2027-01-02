@@ -90,7 +90,6 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.PLAYBACK_ENDED: "This playback has ended.",
     RefusalCode.PLAYBACK_PLEX_AWAY: "The Plex server is not answering.",
     RefusalCode.REMOTE_OFF: "The remote is off.",
-    RefusalCode.REMOTE_OUTDATED: "The television's Plex application is too old to take commands.",
     RefusalCode.REMOTE_DEVICE_GONE: "The device is not there any more.",
     RefusalCode.REMOTE_NOT_LISTED: "This device is not commanded here.",
     RefusalCode.REMOTE_MOVED: "What was expected has changed.",

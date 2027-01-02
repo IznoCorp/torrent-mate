@@ -502,7 +502,7 @@
       "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
       "web.port": "Le port sur lequel le serveur web écoute, de 1 à 65535. Le changer demande un redémarrage, et que le proxy pointe sur le nouveau port.",
       "pipeline.tunnels.max_parallel": "Le nombre de médias traités en même temps, du téléchargement terminé au rangement. Au moins 1 ; les autres attendent leur tour.",
-      "playback.remote": "Commander les lecteurs Plex. À activer une fois l'essai sur un vrai appareil réussi.",
+      "playback.remote": "Commander les télés où Plex est ouvert.",
       "playback.remote_devices": "Identifiants Plex des appareils commandables. Vide : tous en production, aucun ailleurs.",
       "playback.record": "Noter ce qui se lit sur le serveur Plex, et reprendre l'historique qu'il tient.",
       "playback.keep_days": "Nombre de jours gardés. Vide : sans limite.",
@@ -660,6 +660,7 @@
   "screens": {
     "playback": {
       "remote": {
+        "network": "Lecteurs Plex cherchés sur le réseau local du serveur. Ceux qui sont ailleurs ne peuvent pas être commandés.",
         "msg": {
           "notAnswered": "La télé n'a pas répondu. Rien n'a changé ici.",
           "retry": "Réessayer",
@@ -759,9 +760,6 @@
           "silent": "Éteinte, ou Plex fermé dessus",
           "plays": "Joue {{title}}",
           "ready": "Prête, rien ne joue",
-          "outdated": "Application Plex {{version}} : il faut la version {{required}} ou plus récente.",
-          "outdatedUnknown": "Son application Plex est trop ancienne.",
-          "outdatedMore": "Rien d'autre à faire : elle apparaîtra d'elle-même.",
           "missing": "Une télé manque ?",
           "missingOpen": "Allumez-la et ouvrez Plex dessus. Si elle n'apparaît toujours pas, ouvrez dans Plex, sur la télé : Réglages, Avancé, « Autoriser le contrôle à distance ».",
           "missingPhones": "Les téléphones, les tablettes et les navigateurs ne se commandent pas à distance.",
@@ -836,10 +834,7 @@
           "idleBody": "La télé est prête. Choisissez un titre, il démarrera dessus.",
           "library": "Ouvrir la médiathèque",
           "recent": "Lancés récemment depuis cet appareil",
-          "outdatedTitle": "{{device}} ne se commande pas encore",
-          "outdatedHas": "Son application Plex est en version {{version}}.",
-          "outdatedNeeds": "Il faut la version {{required}} ou plus récente.",
-          "none": "Aucune télé à commander pour le moment."
+          "none": "Aucun lecteur Plex trouvé pour le moment."
         },
         "cards": {
           "title": "Télécommande",
@@ -887,7 +882,6 @@
         }
       },
       "devicesSubject": "les appareils",
-      "noDevice": "Aucun appareil ne peut être commandé pour le moment.",
       "tabNow": "En cours",
       "tabHistory": "Historique",
       "nowSubject": "les lectures en cours",
@@ -6589,10 +6583,10 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
-      "seasons": "Ce sont les séries de la médiathèque dont vous avez vu des épisodes et dont une nouvelle saison sort dans le mois ou est sortie depuis moins de deux ans, et que vous ne suivez pas. Suivez-en une, et la saison arrivera. Touchez « Pas intéressé », et la série ne sera plus proposée ici : vous pourrez toujours la suivre depuis sa fiche.",
+      "seasons": "Ce sont des séries de la médiathèque que vous ne suivez pas, et dont une nouvelle saison sort dans le mois ou est sortie depuis moins de six mois. Suivez-en une, et la saison arrivera. Touchez « Pas intéressé », et la série ne sera plus proposée ici : vous pourrez toujours la suivre depuis sa fiche.",
       "watchlist": "Ce sont les titres que vous avez ajoutés sur Plex à votre liste « à regarder plus tard ». Elle est relue régulièrement, et elle n'est montrée qu'à vous. Rien n'est téléchargé sans votre geste, et rien n'est modifié chez Plex.",
-      "from": "Ces titres ressemblent à ce que vous suivez, à ce que vous avez regardé sur Plex et à ce que contient la médiathèque.",
-      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez, à ce que vous avez regardé sur Plex et à ce que contient la médiathèque.",
+      "from": "Ces titres sont choisis pour vous.",
+      "fromSource": "{{provider}} propose ces titres, choisis pour vous.",
       "rebuilt": "La liste est refaite {{schedule}}.",
       "notRebuilt": "La liste n'est pas refaite automatiquement : sa tâche est désactivée.",
       "leaves": "Un titre quitte la liste quand vous le suivez, quand il arrive dans la médiathèque, ou quand vous touchez « Pas intéressé »."
@@ -6616,6 +6610,9 @@
       "new_season": {
         "ahead": "La saison {{season}} arrive le {{date}}.",
         "out": "La saison {{season}} est sortie le {{date}}."
+      },
+      "for_you": {
+        "unnamed": "Pourrait vous plaire."
       },
       "popular_now": {
         "unnamed": "Populaire en ce moment."
@@ -6784,8 +6781,7 @@
       "moved": "La lecture a changé entre-temps : rien n'a été envoyé.",
       "not_accepted": "L'appareil n'a pas pris la commande.",
       "no_answer": "L'appareil n'a pas répondu à temps.",
-      "episode_needed": "On ne sait pas qui regarde : choisissez un épisode.",
-      "outdated": "L'application Plex de la télé est trop ancienne : rien n'a été envoyé."
+      "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
     },
     "ratio": {
       "off": "RWK est éteint : rien n'a été mis en file.",

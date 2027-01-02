@@ -502,8 +502,8 @@
       "thresholds.circuit_breaker_cooldown": "The time, in seconds, before asking it again.",
       "web.port": "The port the web server listens on, from 1 to 65535. Changing it needs a restart, and the proxy pointed at the new port.",
       "pipeline.tunnels.max_parallel": "How many media are processed at once, from the finished download to the filing. At least 1; the others wait their turn.",
-      "playback.remote": "Command the Plex players. Turn on once the trial on a real device has passed.",
-      "playback.remote_devices": "Plex identifiers of the devices that may be commanded. Empty: all in production, none elsewhere.",
+      "playback.remote": "Command the televisions where Plex is open.",
+      "playback.remote_devices": "Plex identifiers of the devices that may be commanded. Empty: every one Plex announces.",
       "playback.record": "Record what plays on the Plex server, and take the history it holds.",
       "playback.keep_days": "Days kept. Empty: no limit.",
       "ingest.min_ratio": "The ratio a torrent must reach before it is ingested. 0: no wait.",
@@ -660,6 +660,7 @@
   "screens": {
     "playback": {
       "remote": {
+        "network": "Plex players are looked for on the server's local network. Those elsewhere cannot be commanded.",
         "msg": {
           "notAnswered": "The television did not answer. Nothing changed here.",
           "retry": "Try again",
@@ -759,9 +760,6 @@
           "silent": "Off, or Plex closed on it",
           "plays": "Playing {{title}}",
           "ready": "Ready, nothing playing",
-          "outdated": "Plex app {{version}}: version {{required}} or newer is needed.",
-          "outdatedUnknown": "Its Plex app is too old.",
-          "outdatedMore": "Nothing else to do: it will appear by itself.",
           "missing": "A television is missing?",
           "missingOpen": "Turn it on and open Plex on it. If it still does not appear, open in Plex on the television: Settings, Advanced, « Allow remote control ».",
           "missingPhones": "Phones, tablets and browsers cannot be commanded.",
@@ -836,10 +834,7 @@
           "idleBody": "The television is ready. Pick a title, it will start there.",
           "library": "Open the library",
           "recent": "Started lately from this device",
-          "outdatedTitle": "{{device}} cannot be commanded yet",
-          "outdatedHas": "Its Plex app is at version {{version}}.",
-          "outdatedNeeds": "Version {{required}} or newer is needed.",
-          "none": "No television to command for now."
+          "none": "No Plex player found right now."
         },
         "cards": {
           "title": "Remote",
@@ -887,7 +882,6 @@
         }
       },
       "devicesSubject": "the devices",
-      "noDevice": "No device can be controlled right now.",
       "tabNow": "Now playing",
       "tabHistory": "History",
       "nowSubject": "what is playing",
@@ -6589,10 +6583,10 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
-      "seasons": "These are the series of the library you have seen episodes of, with a new season that starts within a month or came out less than two years ago, and that you do not follow. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
+      "seasons": "These are series of the library you do not follow, with a new season that starts within a month or came out less than six months ago. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
       "watchlist": "These are the titles you added to your Plex watchlist. It is read again regularly, and shown to you alone. Nothing is downloaded until you ask, and nothing is changed at Plex.",
-      "from": "These titles resemble what you follow, what you watched on Plex and what the library holds.",
-      "fromSource": "{{provider}} suggests these titles because they resemble what you follow, what you watched on Plex and what the library holds.",
+      "from": "These titles are chosen for you.",
+      "fromSource": "{{provider}} suggests these titles, chosen for you.",
       "rebuilt": "The list is rebuilt {{schedule}}.",
       "notRebuilt": "The list is not rebuilt on its own: its job is off.",
       "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
@@ -6616,6 +6610,9 @@
       "new_season": {
         "ahead": "Season {{season}} starts on {{date}}.",
         "out": "Season {{season}} came out on {{date}}."
+      },
+      "for_you": {
+        "unnamed": "You might like it."
       },
       "popular_now": {
         "unnamed": "Popular right now."
@@ -6784,8 +6781,7 @@
       "moved": "The playback changed meanwhile: nothing was sent.",
       "not_accepted": "The device did not take the command.",
       "no_answer": "The device did not answer in time.",
-      "episode_needed": "Who is watching is not known: choose an episode.",
-      "outdated": "The television's Plex application is too old: nothing was sent."
+      "episode_needed": "Who is watching is not known: choose an episode."
     },
     "ratio": {
       "off": "RWK is off: nothing was queued.",

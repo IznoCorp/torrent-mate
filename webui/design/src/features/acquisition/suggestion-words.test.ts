@@ -67,6 +67,15 @@ describe("a suggestion's reason", () => {
     },
   );
 
+  // « On ne montre pas qu'il y a enregistrement de leur historique de lecture ! », the operator, 2027-01-02. french-ok: his words
+  it("says nothing of a viewing to who may not see viewings, in a card nor in what the lists are", () => {
+    for (const language of ["fr", "en"]) {
+      const words = ["discover.reason.for_you.unnamed", "discover.about.from", "discover.about.fromSource", "discover.about.seasons"]
+        .map((key) => i18next.t(key, { lng: language, provider: "TMDB" })).join(" ");
+      expect(words).not.toMatch(/regard|visionn|\bvue?s?\b|watch|seen|viewed|Plex/i);
+    }
+  });
+
   it("says which season is new, and whether it is out or still to come", () => {
     const why = (airsOn: string): Reason => ({ code: "new_season", titles: [], count: null, season: 4, airsOn });
     expect(whole(why("2020-03-05"))).toBe(i18next.t("discover.reason.new_season.out", { season: 4, date: dateLabel("2020-03-05") }));
