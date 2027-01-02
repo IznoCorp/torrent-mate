@@ -56,12 +56,14 @@ export const tilePoster = cva(
     "[&>img]:relative [&>img]:grid [&>img]:place-items-center [&>img]:w-full [&>img]:h-full " +
     "[&>img]:object-cover [&>img]:overflow-hidden " +
     "[&>img]:[background:linear-gradient(to_bottom_right,color-mix(in_oklab,var(--color-primary)_50%,transparent),var(--color-card),var(--color-muted))]",
-  { variants: { muted: { true: "opacity-[0.42]" } } },
+  // MUTED, THE PICTURE ALONE DIMS. Where it is missing, its title is written there: it keeps its ink, on a ground
+  // that loses the mark's colour instead.
+  { variants: { muted: { true: "[&>img]:opacity-[0.42] [&>.pfall]:[background:var(--color-muted)]" } } },
 );
 
 /** The title, whole: it wraps under the poster rather than being cut (§ 12). */
 export const tileTitle = cva("nm block text-2 mt-2 [overflow-wrap:anywhere]", {
-  variants: { muted: { true: "opacity-[0.55]" } },
+  variants: { muted: { true: "text-muted-foreground" } },
 });
 
 /** The line under the title, on one line, its figures aligned. */
