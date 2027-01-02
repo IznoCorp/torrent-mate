@@ -4,7 +4,9 @@
 // of the tone over the card). A media sheet's fact value paints its chip's word muted, whatever the chip's tone: on
 // the success and warning grounds it read 4.46 and 4.22.
 import { describe, expect, it } from "vitest";
+import { accountBody, sessionRow } from "../features/account/variants";
 import { connectionNotice } from "../ui/variants/layout";
+import { tilePoster, tileTitle } from "../ui/variants/tile";
 // @ts-expect-error -- this project types no Node module; vitest runs in Node, and a CSS import reads empty here.
 import { readFileSync } from "node:fs";
 
@@ -80,6 +82,24 @@ describe.each([["dark", dark], ["light", light]])("in the %s theme", (_, theme) 
 
   it("the title written where a poster is missing reads at 4.5:1 halfway up its ground", () => {
     expect(between(token("poster-word", theme), tint(token("primary", theme), 0.25, token("card", theme)))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+/* A DIMMED WORD IS A COLOUR NOBODY CHOSE: what is set back takes the muted word's tone, and a picture alone is dimmed. */
+describe("what is set back", () => {
+  it.each([
+    ["a paused follow's title", tileTitle({ muted: true })],
+    ["a paused follow's poster, where its title is written when it is missing", tilePoster({ muted: true })],
+    ["a cut account", accountBody({ cut: true })],
+    ["a session being ended", sessionRow({ state: "ending" })],
+    ["a session whose end is kept", sessionRow({ state: "held" })],
+  ])("never dims a word: %s", (_, classes) => {
+    expect(classes.split(" ").filter((one) => one.includes("opacity-") && !one.startsWith("[&>img]:"))).toEqual([]);
+  });
+
+  it("writes a missing poster's title at 4.5:1 on the muted ground of a paused follow", () => {
+    for (const theme of [dark, light])
+      expect(between(token("poster-word", theme), token("muted", theme))).toBeGreaterThanOrEqual(4.5);
   });
 });
 
