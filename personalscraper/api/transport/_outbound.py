@@ -6,7 +6,9 @@ never this machine, its private network or a link-local address. The hosts the o
 are the exception: they may live on the local network.
 
 :class:`PublicOnlyAdapter` does this at the ``requests`` adapter, which every hop of a redirect goes
-through, so each one is judged as the first address is.
+through, so each one is judged as the first address is. The name is judged before anything is
+asked, and the address really connected to is judged again before a byte is sent: a name may
+answer differently from one resolution to the next.
 """
 
 from __future__ import annotations
@@ -14,12 +16,14 @@ from __future__ import annotations
 import ipaddress
 import socket
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any, Final
 
 import requests
 from requests.adapters import HTTPAdapter
-from urllib3.exceptions import LocationParseError
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import HTTPError, LocationParseError
 from urllib3.util import parse_url
 
 #: The resolver, by a name of its own so a test answers it without the network.
@@ -27,6 +31,11 @@ _resolve = socket.getaddrinfo
 
 #: The prefix under which a NAT64 gateway reads an IPv4 address in an IPv6 one.
 _NAT64: Final = ipaddress.ip_network("64:ff9b::/96")
+
+#: IPv6 forms that carry an IPv4 address and that no public host is reached by: compatible, translated, 6to4, Teredo.
+_IPV4_CARRIERS: Final = tuple(
+    ipaddress.ip_network(one) for one in ("::/96", "::ffff:0:0:0/96", "2002::/16", "2001::/32")
+)
 
 #: The bytes read at a time from a body that has a ceiling.
 _CHUNK: Final = 65536
@@ -38,6 +47,10 @@ class OutboundRefused(requests.exceptions.InvalidURL):
     A ``RequestException`` and a ``ValueError``: every caller that takes a failed download or a
     malformed address takes this one too.
     """
+
+
+class _PeerRefused(Exception):
+    """The address connected to is refused. No ``OSError``: ``urllib3`` must neither retry nor reword it."""
 
 
 def _is_public(address: str) -> bool:
@@ -55,6 +68,8 @@ def _is_public(address: str) -> bool:
             ip = ip.ipv4_mapped
         elif ip in _NAT64:
             ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        elif ip.is_site_local or any(ip in carrier for carrier in _IPV4_CARRIERS):
+            return False
     return ip.is_global and not ip.is_multicast
 
 
@@ -73,7 +88,7 @@ def check_address(url: str, trusted_hosts: Collection[str] = ()) -> None:
     parsed = parse_url(url)
     if parsed.scheme not in ("http", "https") or not parsed.host:
         raise OutboundRefused("address refused: only http and https are asked")
-    host = parsed.host.strip("[]").lower()
+    host = _host_name(parsed.host)
     if host in trusted_hosts:
         return
     try:
@@ -82,6 +97,81 @@ def check_address(url: str, trusted_hosts: Collection[str] = ()) -> None:
         raise requests.exceptions.ConnectionError(f"{host}: the name does not resolve") from exc
     if not found or not all(_is_public(str(one[4][0])) for one in found):
         raise OutboundRefused(f"address refused: {host} is not on the public Internet")
+
+
+def _host_name(host: str) -> str:
+    """Write a host as the trusted ones are written.
+
+    Args:
+        host: A host, an IPv6 address bracketed or not.
+
+    Returns:
+        It, bare and in lower case.
+    """
+    return host.strip("[]").lower()
+
+
+def _judged_pools(trusted: Collection[str]) -> Mapping[str, type[HTTPConnectionPool]]:
+    """Build the pools whose connections judge the address they reached.
+
+    Args:
+        trusted: The hosts connected to wherever they are.
+
+    Returns:
+        The pool of each scheme.
+    """
+
+    def judge(host: str, sock: socket.socket) -> socket.socket:
+        """Keep a fresh connection only when its other end may be asked.
+
+        Args:
+            host: The name asked.
+            sock: The connection, on which nothing was sent yet.
+
+        Returns:
+            It.
+
+        Raises:
+            _PeerRefused: Its other end is not on the public Internet.
+        """
+        if _host_name(host) not in trusted and not _is_public(str(sock.getpeername()[0])):
+            sock.close()
+            raise _PeerRefused(f"address refused: {host} is not on the public Internet")
+        return sock
+
+    class JudgedConnection(HTTPConnection):
+        """An HTTP connection to a judged address."""
+
+        def _new_conn(self) -> socket.socket:
+            """Connect, then judge the other end.
+
+            Returns:
+                The connection.
+            """
+            return judge(self.host, super()._new_conn())
+
+    class JudgedSecureConnection(HTTPSConnection):
+        """An HTTPS connection to an address judged before the handshake."""
+
+        def _new_conn(self) -> socket.socket:
+            """Connect, then judge the other end.
+
+            Returns:
+                The connection.
+            """
+            return judge(self.host, super()._new_conn())
+
+    class JudgedPool(HTTPConnectionPool):
+        """The HTTP pool of judged connections."""
+
+        ConnectionCls = JudgedConnection
+
+    class JudgedSecurePool(HTTPSConnectionPool):
+        """The HTTPS pool of judged connections."""
+
+        ConnectionCls = JudgedSecureConnection
+
+    return {"http": JudgedPool, "https": JudgedSecurePool}
 
 
 class PublicOnlyAdapter(HTTPAdapter):
@@ -101,7 +191,8 @@ class PublicOnlyAdapter(HTTPAdapter):
         except LocationParseError:
             # An address nobody can read trusts no host: its own requests fail, and never what builds the client.
             host = None
-        self._trusted = frozenset({host.strip("[]").lower()}) if host else frozenset[str]()
+        self._trusted = frozenset({_host_name(host)}) if host else frozenset[str]()
+        self.poolmanager.pool_classes_by_scheme = dict(_judged_pools(self._trusted))
         self._max_bytes = max_bytes
         self._deadline_s = deadline_s
 
@@ -133,9 +224,12 @@ class PublicOnlyAdapter(HTTPAdapter):
         """
         check_address(request.url or "", self._trusted)
         bounded = self._max_bytes is not None and not stream
-        response = super().send(
-            request, stream=stream or bounded, timeout=timeout, verify=verify, cert=cert, proxies=proxies
-        )
+        try:
+            response = super().send(
+                request, stream=stream or bounded, timeout=timeout, verify=verify, cert=cert, proxies=proxies
+            )
+        except _PeerRefused as exc:
+            raise OutboundRefused(str(exc)) from exc
         if bounded:
             self._read(response)
         return response
@@ -148,16 +242,20 @@ class PublicOnlyAdapter(HTTPAdapter):
 
         Raises:
             OutboundRefused: The body passes the ceiling or the deadline.
+            requests.exceptions.ConnectionError: The connection broke, or stayed silent past its read timeout.
         """
         ends = None if self._deadline_s is None else time.monotonic() + self._deadline_s
         body = bytearray()
         try:
-            for chunk in response.iter_content(chunk_size=_CHUNK):
+            # ``read1`` gives what has arrived: a full chunk waited for would let a slow sender past the deadline.
+            while chunk := response.raw.read1(_CHUNK, decode_content=True):
                 body.extend(chunk)
                 if self._max_bytes is not None and len(body) > self._max_bytes:
                     raise OutboundRefused(f"answer refused: heavier than {self._max_bytes} bytes")
                 if ends is not None and time.monotonic() > ends:
                     raise OutboundRefused("answer refused: slower than the time it may take")
+        except HTTPError as exc:
+            raise requests.exceptions.ConnectionError(f"the answer broke off: {exc}") from exc
         finally:
             response.close()
         # What ``Response.content`` answers once read: ``requests`` offers no other way to hand a body back.

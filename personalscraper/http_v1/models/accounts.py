@@ -33,7 +33,7 @@ class AccountSummaryModel(ContractModel):
 
     id: str
     name: str
-    email: EmailText
+    email: str
     role: RoleModel
     sign_in_kind: SignInKind
     sign_in_allowed: bool

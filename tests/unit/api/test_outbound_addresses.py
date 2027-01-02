@@ -5,7 +5,12 @@ Names are resolved by a double: no test here reaches the network.
 
 from __future__ import annotations
 
+import gzip
 import socket
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +93,10 @@ def _transport(base_url: str) -> HttpTransport:
         "http://[64:ff9b::7f00:1]/x",
         "http://0.0.0.0/x",
         "http://100.64.0.1/x",
+        "http://[::7f00:1]/x",
+        "http://[::ffff:0:7f00:1]/x",
+        "http://[fec0::1]/x",
+        "http://[2002:7f00:1::]/x",
     ],
 )
 @responses.activate
@@ -156,3 +165,92 @@ def test_an_unreadable_configured_address_trusts_no_host_and_breaks_nothing() ->
 
     with pytest.raises(requests.exceptions.RequestException):
         session.get("http://[not-an-address")
+
+
+@contextmanager
+def _a_server(answer: Callable[[socket.socket], None]) -> Iterator[int]:
+    """Serve one connection on this machine.
+
+    Args:
+        answer: What writes the answer once the request has arrived.
+
+    Yields:
+        The port.
+    """
+    with socket.create_server(("127.0.0.1", 0)) as door:
+        door.settimeout(5)
+
+        def serve() -> None:
+            """Take the one connection, and answer if something was asked."""
+            try:
+                taken, _ = door.accept()
+                with taken:
+                    if taken.recv(4096):
+                        answer(taken)
+            except OSError:
+                return
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        yield door.getsockname()[1]
+        thread.join(5)
+
+
+def test_the_address_connected_to_is_judged_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name that answers otherwise at the connection is sent nothing."""
+    asked: list[bool] = []
+    with _a_server(lambda _taken: asked.append(True)) as port:
+        real = socket.getaddrinfo
+        monkeypatch.setattr(socket, "getaddrinfo", lambda _host, *rest, **named: real("127.0.0.1", *rest, **named))
+        session = requests.Session()
+        _outbound.guard_session(session)
+
+        with pytest.raises(_outbound.OutboundRefused, match="refused"):
+            session.get(f"http://public.example:{port}/x", timeout=5)
+
+    assert asked == []
+
+
+def test_an_answer_sent_drop_by_drop_ends_at_its_deadline() -> None:
+    """The time is counted as the bytes come, not once a whole chunk has."""
+
+    def drip(taken: socket.socket) -> None:
+        """Send a body one byte at a time.
+
+        Args:
+            taken: The connection.
+        """
+        taken.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\n")
+        for _ in range(40):
+            taken.sendall(b"x")
+            time.sleep(0.1)
+
+    with _a_server(drip) as port:
+        session = requests.Session()
+        _outbound.guard_session(session, trusted_url="http://127.0.0.1", max_bytes=1024, deadline_s=0.3)
+        began = time.monotonic()
+
+        with pytest.raises(_outbound.OutboundRefused, match="slower"):
+            session.get(f"http://127.0.0.1:{port}/x", timeout=5)
+
+        assert time.monotonic() - began < 2
+
+
+def test_a_compressed_answer_is_read_whole() -> None:
+    """A body is handed back decoded, and counted so."""
+    body = gzip.compress(b"poster" * 50_000)
+
+    def send(taken: socket.socket) -> None:
+        """Send the compressed body.
+
+        Args:
+            taken: The connection.
+        """
+        head = f"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {len(body)}\r\n\r\n"
+        taken.sendall(head.encode() + body)
+
+    with _a_server(send) as port:
+        session = requests.Session()
+        _outbound.guard_session(session, trusted_url="http://127.0.0.1", max_bytes=1_000_000, deadline_s=5)
+
+        assert session.get(f"http://127.0.0.1:{port}/x", timeout=5).content == b"poster" * 50_000

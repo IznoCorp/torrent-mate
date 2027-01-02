@@ -253,6 +253,7 @@ NOT_OWNED: dict[str, tuple[str, str]] = {
     "deleteAccount": ("accountId", _INSTANCE),
     "resetAccountPassword": ("accountId password", _INSTANCE),
     "setAccountAccess": ("accountId signInAllowed", _INSTANCE),
+    "setAccountSharedProfile": ("accountId profileId shared", _INSTANCE),
     "createRole": ("name rights", _INSTANCE),
     "updateRole": ("name rights roleId seenName", _INSTANCE),
     "deleteRole": ("roleId", _INSTANCE),
