@@ -67,6 +67,10 @@ export function createQueryClient(): QueryClient {
         // three attempts late — so a named error state would render its
         // skeleton for as long as the retries took.
         retry: false,
+        // ASKED WHATEVER THE BROWSER SAYS OF ITS NETWORK. By default a read is put on hold while the browser says it
+        // has none: a sheet never read kept its grey places and a search its grey count for as long as the network
+        // was away, with no word. Asked, it fails at once, is said, and is asked again at the return.
+        networkMode: "always",
         // NO REFRESH ON FOCUS: `lib/foreground-refresh.ts` decides when a return refreshes.
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
@@ -337,7 +341,8 @@ export function signedInId(): string | undefined {
  */
 export async function askWhoIsSignedIn(): Promise<string> {
   const path = `${SERVER_BASE}/auth/me`;
-  const answer = await globalThis.fetch(path);
+  // WITH A READ'S DEADLINE: the queue waits on this, and a question a network swallows held it for ever.
+  const answer = await globalThis.fetch(path, { signal: AbortSignal.timeout(ANSWER_DEADLINE_MS) });
   if (!answer.ok) throw await failureOf(answer, `GET ${path}`);
   return (await answer.json() as { id: string }).id;
 }

@@ -239,30 +239,33 @@ export function NoticesList({ landed }: { landed: boolean }): ReactElement {
     ...(sent.includes("acquisition.arrived") ? ["replaced"] : []),
     ...(sent.some((type) => !type.startsWith("system.") && type !== "account.sign_in") ? ["elsewhere"] : [])];
   const notices = useNotices();
-  const [marking, setMarking] = useState<"rest" | "marking" | "failed" | "held">("rest");
+  const [marking, setMarking] = useState<"rest" | "marking" | "failed">("rest");
+  // THE NEWEST NOTICE A HELD MARK COVERS: once those are read, one raised since can be marked in its turn.
+  const [heldUpTo, setHeldUpTo] = useState(0);
   const list = notices.data?.notices ?? [];
   const facts = useStateFacts(list);
   const unread = list.filter((one) => one.readAt === undefined);
+  const held = unread.some((one) => one.id <= heldUpTo);
   const state = notices.isError ? "failed"
     : notices.data === undefined ? "loading"
       : list.length === 0 ? "empty"
         : marking === "marking" ? "marking"
           : marking === "failed" ? "mark-failed"
-            : marking === "held" && unread.length > 0 ? "held"
+            : held ? "held"
               : "list";
   // THE NEWEST NOTICE THE ACCOUNT SAW: one raised after it has a higher id and stays unread.
   const newest = Math.max(0, ...list.map((one) => one.id));
 
   async function markAll(): Promise<void> {
     // ONE WRITE AT A TIME: a press while one is asked or held queues nothing more.
-    if (marking === "marking" || marking === "held") return;
+    if (marking === "marking" || held) return;
     setMarking("marking");
     try {
       const answer = await send("POST", "/api/v1/notices/read", { upTo: newest });
+      setMarking("rest");
       // HELD offline: the mark is not done and is not shown as done; a refetch would only put the
       // unread marks back over it, so none is asked and the button stays off.
-      if (answer === HELD) return setMarking("held");
-      setMarking("rest");
+      if (answer === HELD) return setHeldUpTo(newest);
       await client.invalidateQueries({ queryKey: NOTICES_KEY });
     } catch {
       setMarking("failed");
