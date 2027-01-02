@@ -203,8 +203,17 @@ def test_without_a_temporary_token_nothing_is_started(server: FakePlex) -> None:
 
 
 def test_ending_a_playback_names_its_session(server: FakePlex) -> None:
-    """The reason goes to the screen."""
+    """Posted, as Plex documents it; the reason goes to the screen."""
+    server.raw("/status/sessions/terminate", method="POST")
+
+    assert _remote(server).end_playback(_TV, "sess-1", "Dinner") is Sent.ACCEPTED
+    [asked] = server.asked("/status/sessions/terminate")
+    assert (asked.method, asked.query) == ("POST", {"sessionId": "sess-1", "reason": "Dinner"})
+
+
+def test_a_server_that_takes_no_post_is_asked_the_old_way(server: FakePlex) -> None:
+    """``python-plexapi`` sends a GET: what it sends still works where a POST does not."""
     server.raw("/status/sessions/terminate")
 
     assert _remote(server).end_playback(_TV, "sess-1", "Dinner") is Sent.ACCEPTED
-    assert server.asked("/status/sessions/terminate")[0].query == {"sessionId": "sess-1", "reason": "Dinner"}
+    assert [one.method for one in server.asked("/status/sessions/terminate")] == ["POST", "GET"]

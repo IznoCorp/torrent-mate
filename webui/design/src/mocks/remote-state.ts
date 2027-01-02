@@ -46,6 +46,8 @@ export const remoteDials = {
   moved: false,
   /** A start is taken and never made. */
   stuck: false,
+  /** The server does not stop the playback that was moved. */
+  both: false,
 };
 
 const fresh = (): Television[] => (structuredClone(SEED.televisions) as unknown as Omit<Television, "version" | "shuffled" | "at">[])

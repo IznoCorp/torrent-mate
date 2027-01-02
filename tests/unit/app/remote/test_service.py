@@ -88,7 +88,7 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakePlex]:
         fake.raw(_POLL, _timeline())
         for command in ("play", "pause", "stop", "skipNext", "seekTo", "setStreams", "refreshPlayQueue", "playMedia"):
             fake.raw(f"{_PLAYER}/{command}")
-        fake.raw("/status/sessions/terminate")
+        fake.raw("/status/sessions/terminate", method="POST")
         queue = {
             "playQueueID": 5,
             "playQueueVersion": 2,

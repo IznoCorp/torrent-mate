@@ -14,6 +14,8 @@ from personalscraper.http_v1.contract import PROBLEM_RESPONSES, SQLITE_MAX_INTEG
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.library import MediaRefModel
 from personalscraper.http_v1.models.remote import (
+    ContinuePlaybackAnswer,
+    ContinuePlaybackRequest,
     RemoteAnswer,
     RemoteCommandRequest,
     RemoteDeviceModel,
@@ -190,6 +192,39 @@ def play_on_device(
         position_ms=body.position_ms,
     )
     return RemoteTaken()
+
+
+@router.post(
+    "/remote/devices/{deviceId}/continue",
+    operation_id="continuePlayback",
+    response_model=ContinuePlaybackAnswer,
+    status_code=200,
+    responses=_RESPONSES,
+)
+def continue_playback(
+    device_id: _Device, body: ContinuePlaybackRequest, signed_in: _Signed, app_services: _Services
+) -> ContinuePlaybackAnswer:
+    """Start on this device what another plays, then end it there.
+
+    Args:
+        device_id: The device it goes to.
+        body: The device it comes from and what the person was looking at.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Whether the first one was ended.
+    """
+    outcome = app_services.remote.continue_on(
+        signed_in,
+        device_id,
+        body.from_device,
+        message=body.message,
+        expects=body.expects,
+        play_id=body.play_id,
+        replaces=body.replaces,
+    )
+    return ContinuePlaybackAnswer(outcome=outcome)
 
 
 @router.post(

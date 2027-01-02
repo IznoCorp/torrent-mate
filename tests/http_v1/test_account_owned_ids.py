@@ -268,6 +268,7 @@ NOT_OWNED: dict[str, tuple[str, str]] = {
     "playOnDevice": ("deviceId episode kind medium order positionMs replaces scope season", _INSTANCE),
     "changeRemoteQueue": ("act after deviceId episode expectsVersion item items medium on season", _INSTANCE),
     "stopPlayback": ("message playId", _INSTANCE),
+    "continuePlayback": ("deviceId expects fromDevice message playId replaces", _INSTANCE),
 }
 
 

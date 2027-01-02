@@ -97,6 +97,7 @@ class RefusalCode(StrEnum):
     REMOTE_NOT_LISTED = "remote.not_listed"
     REMOTE_MOVED = "remote.moved"
     REMOTE_NOT_ACCEPTED = "remote.not_accepted"
+    REMOTE_NOT_STARTED = "remote.not_started"
     REMOTE_NO_ANSWER = "remote.no_answer"
     REMOTE_EPISODE_NEEDED = "remote.episode_needed"
     MEDIA_AMBIGUOUS = "media.ambiguous"

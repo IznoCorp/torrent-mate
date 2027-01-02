@@ -1160,6 +1160,88 @@
         "title": "ContinueAsk",
         "type": "object"
       },
+      "ContinuePlaybackAnswer": {
+        "additionalProperties": false,
+        "description": "What came of moving a playback.\n\nAttributes:\n    outcome: ``moved``, or ``both`` when the first one could not be ended.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "moved",
+              "both"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ContinuePlaybackAnswer",
+        "type": "object"
+      },
+      "ContinuePlaybackRequest": {
+        "additionalProperties": false,
+        "description": "What goes from one device to another.\n\nAttributes:\n    from_device: The device that plays it.\n    message: The word shown on its screen when it is ended.\n    expects: ``now.item`` of that device, when the person read its remote.\n    play_id: The playback the person was looking at, when they read it among what plays.\n    replaces: ``now.item`` of the device it goes to, when it already plays something.",
+        "properties": {
+          "expects": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expects"
+          },
+          "fromDevice": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Fromdevice",
+            "type": "integer"
+          },
+          "message": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "playId": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playid"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          }
+        },
+        "required": [
+          "fromDevice",
+          "message"
+        ],
+        "title": "ContinuePlaybackRequest",
+        "type": "object"
+      },
       "CopiesModel": {
         "additionalProperties": false,
         "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing\n        of it is named, and it is not theirs to remove.\n    staying: While other journeys use the folder, the files an act leaves there because nobody can say whose they\n        are, by path below it; null when the whole folder goes.\n    journeys: The journeys that end with it: every one of the folder's, or the one asked for whose files go alone;\n        null when nothing is named.",
@@ -12779,6 +12861,7 @@
           "remote.not_listed",
           "remote.moved",
           "remote.not_accepted",
+          "remote.not_started",
           "remote.no_answer",
           "remote.episode_needed",
           "media.ambiguous",
@@ -35017,6 +35100,141 @@
           }
         },
         "summary": "Command Remote"
+      }
+    },
+    "/remote/devices/{deviceId}/continue": {
+      "post": {
+        "description": "Start on this device what another plays, then end it there.\n\nArgs:\n    device_id: The device it goes to.\n    body: The device it comes from and what the person was looking at.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the first one was ended.",
+        "operationId": "continuePlayback",
+        "parameters": [
+          {
+            "description": "the device",
+            "in": "path",
+            "name": "deviceId",
+            "required": true,
+            "schema": {
+              "description": "the device",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Deviceid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinuePlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinuePlaybackAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Continue Playback"
       }
     },
     "/remote/devices/{deviceId}/play": {

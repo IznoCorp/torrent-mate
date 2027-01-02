@@ -39,7 +39,9 @@ HISTORY_PAGE: Final = 1000
 #: Plex's number of a show among the kinds of its library.
 _SHOWS: Final = "2"
 #: The stream types of a part that a player may switch between.
-_TRACK_KINDS: Final = {2: "audio", 3: "subtitle"}
+_AUDIO: Final = 2
+_SUBTITLE: Final = 3
+_TRACK_KINDS: Final = {_AUDIO: "audio", _SUBTITLE: "subtitle"}
 #: The markers told apart; another Plex adds is left out.
 _MARKERS: Final = frozenset({"intro", "credits"})
 
@@ -97,6 +99,8 @@ class PlexSession:
         reason: Why it is converted: ``video_format``, ``audio_format``, ``subtitles_burned``, ``unknown``.
         resolution_to: The resolution sent when the video is converted.
         kbps: The rate sent.
+        audio_id: The audio stream played; ``None`` when not said.
+        subtitle_id: The subtitle stream shown, 0 for none; ``None`` when not said.
     """
 
     session_key: str
@@ -124,6 +128,8 @@ class PlexSession:
     reason: str | None
     resolution_to: str | None
     kbps: int | None
+    audio_id: int | None = None
+    subtitle_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -635,6 +641,9 @@ def _session(entry: dict[str, Any]) -> PlexSession | None:
     delivery, reason = _delivery(entry)
     local = player.get("local")
     height = _number(_part(entry, "TranscodeSession"), "height")
+    parts = _entries(sent, "Part")
+    streams = _entries(parts[0], "Stream") if parts else []
+    shown = {_number(one, "streamType"): _number(one, "id") for one in streams if one.get("selected") in (True, 1, "1")}
     return PlexSession(
         session_key=session_key,
         rating_key=rating_key,
@@ -661,6 +670,9 @@ def _session(entry: dict[str, Any]) -> PlexSession | None:
         reason=reason,
         resolution_to=str(height) if height and reason == "video_format" else None,
         kbps=_number(sent, "bitrate"),
+        audio_id=shown.get(_AUDIO),
+        # Streams listed and none of them a subtitle chosen: none is shown.
+        subtitle_id=(shown.get(_SUBTITLE) or 0) if streams else None,
     )
 
 

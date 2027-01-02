@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icon";
 import { Switch } from "../../ui/switch";
 import { actionButton, option, optionMark } from "../../ui/variants";
 import { Picture } from "./remote-picture";
+import { continueOn, decodeSource, encodeSource, openContinue, useContinueTargets, type Source } from "./continue-on";
 import { showKey, useShowEpisodes, useShownSeason } from "./remote-lists";
 import { remoteDevicesQuery, remoteQuery } from "./remote-queries";
 import {
@@ -218,8 +219,13 @@ function MoreChoices({ remote }: { remote: Remote }): ReactElement {
   const played = remote.played;
   const film = played?.kind === "movie";
   const stopAfter = Boolean(remote.queue?.stopAfter);
+  const elsewhere = useContinueTargets(remote.device.id).length > 0;
   return (
     <Column>
+      {elsewhere && now && played ? (
+        <PanelAct label={t("screens.playback.remote.continue.act")} part="remote/continue" onClick={() =>
+          openContinue({ deviceId: remote.device.id, name: remote.device.name, title: titleOf(played), expects: now.item })} />
+      ) : null}
       {played?.medium ? <PanelAct label={t(`${say}see`)} part="remote/see" onClick={() => closeThenApply(() => openSheet(played))} /> : null}
       {now && remote.controls.includes("seek") ? (
         <PanelAct label={t(`${say}restart`)} part="remote/restart" onClick={() => closeThenApply(() =>
@@ -399,14 +405,48 @@ function Busy({ remote, offer }: { remote: Remote; offer: Offer }): ReactElement
   );
 }
 
+/** « Continuer sur… »: one tap moves the playback; a player that already plays is asked about first. */
+function ContinueOn({ source }: { source: Source }): ReactElement {
+  const { t } = useTranslation();
+  const targets = useContinueTargets(source.deviceId);
+  return (
+    <>
+      <Column label={t(`${say}televisions`)}>
+        {targets.map((one) => (
+          <Radio key={one.device.id} part="remote/device-choice" checked={false} label={one.device.name} hint={deviceWords(one)}
+            onClick={() => (one.playing
+              ? void panel.produce("remote", `continuebusy:${one.device.id}:${encodeSource(source)}`)
+              : closeThenApply(() => void continueOn(one.device, source, null)))} />
+        ))}
+      </Column>
+      <p className="m-0 pt-5 text-3 leading-[1.5] text-muted-foreground">
+        {t("screens.playback.remote.continue.hint", { from: source.name })}
+      </p>
+    </>
+  );
+}
+
+/** The player chosen to go on already plays: replace, or another. */
+function ContinueBusy({ remote, source }: { remote: Remote; source: Source }): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <Column>
+      <PanelAct label={t(`${say}replace`, { title: source.title })} part="remote/replace" onClick={() =>
+        closeThenApply(() => void continueOn(remote.device, source, remote.now?.item))} />
+      <PanelAct label={t(`${say}other`)} part="remote/other" onClick={() => openContinue(source)} />
+    </Column>
+  );
+}
+
 /** One panel of the remote, drawn from what is read now. */
 function RemoteBlock({ view, deviceId, argument }: { view: string; deviceId: number; argument: string }): ReactElement | null {
-  const needsRemote = !["devices", "playon", "add", "sheetepisode"].includes(view);
+  const needsRemote = !["devices", "playon", "add", "sheetepisode", "continueon"].includes(view);
   const { remote, at } = useRemote(needsRemote ? deviceId : null);
   useTranslation();
   useEngineDrawing();
   if (view === "devices") return <Devices chosen={deviceId} />;
   if (view === "playon" || view === "add") return <PlayOn offer={decodeOffer(argument)} chosen={deviceId} add={view === "add"} />;
+  if (view === "continueon") return <ContinueOn source={decodeSource(argument)} />;
   if (view === "sheetepisode") return <SheetEpisode offer={decodeOffer(argument)} deviceId={deviceId} />;
   if (!remote) return null;
   if (view === "season") return <Seasons remote={remote} />;
@@ -414,6 +454,7 @@ function RemoteBlock({ view, deviceId, argument }: { view: string; deviceId: num
   if (view === "volume") return <Volume remote={remote} />;
   if (view === "queue") return <QueueItem remote={remote} item={argument} />;
   if (view === "episode") return <EpisodeChoice remote={remote} argument={argument} />;
+  if (view === "continuebusy") return <ContinueBusy remote={remote} source={decodeSource(argument)} />;
   if (view === "busy") return <Busy remote={remote} offer={decodeOffer(argument)} />;
   return <MoreChoices remote={remote} />;
 }
@@ -436,6 +477,8 @@ registerProducer("remote", {
       subtitles: () => i18next.t(`${say}subtitles`), volume: () => i18next.t(`${say}volume`),
       playon: () => i18next.t(`${say}playOnTitle`), add: () => i18next.t(`${say}addTitle`),
       busy: () => i18next.t(`${say}busy`, { device: name }),
+      continueon: () => i18next.t("screens.playback.remote.continue.act"),
+      continuebusy: () => i18next.t(`${say}busy`, { device: name }),
       more: () => (remote?.played ? titleOf(remote.played) : name),
       queue: () => {
         const played = remote?.queue?.items.find((one) => one.item === argument)?.played;

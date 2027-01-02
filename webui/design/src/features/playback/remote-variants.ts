@@ -89,7 +89,7 @@ export const trackHint = cva("col-span-3 col-start-1 m-0 self-center text-center
 export const platePlace = cva("relative h-0");
 
 export const plate = cva(
-  "absolute left-0 right-0 bottom-[54px] flex items-center gap-4 min-h-[46px] py-2 pl-6 pr-2 rounded-4 border "
+  "absolute left-0 right-0 bottom-[70px] flex items-center gap-4 min-h-[46px] py-2 pl-6 pr-2 rounded-4 border "
     + "border-border bg-popover text-4 shadow-lg [&_svg]:w-[17px] [&_svg]:h-[17px]",
   { variants: { tone: { plain: "", warn: "text-warning-text", danger: "text-danger-text" } }, defaultVariants: { tone: "plain" } },
 );

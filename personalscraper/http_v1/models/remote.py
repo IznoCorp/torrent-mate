@@ -356,6 +356,34 @@ class StopPlaybackRequest(ContractModel):
     message: Annotated[SearchText, Field(min_length=1, max_length=200)]
 
 
+class ContinuePlaybackRequest(ContractModel):
+    """What goes from one device to another.
+
+    Attributes:
+        from_device: The device that plays it.
+        message: The word shown on its screen when it is ended.
+        expects: ``now.item`` of that device, when the person read its remote.
+        play_id: The playback the person was looking at, when they read it among what plays.
+        replaces: ``now.item`` of the device it goes to, when it already plays something.
+    """
+
+    from_device: Annotated[int, Field(ge=1, le=SQLITE_MAX_INTEGER)]
+    message: Annotated[SearchText, Field(min_length=1, max_length=200)]
+    expects: _Name | None = None
+    play_id: _Name | None = None
+    replaces: _Name | None = None
+
+
+class ContinuePlaybackAnswer(ContractModel):
+    """What came of moving a playback.
+
+    Attributes:
+        outcome: ``moved``, or ``both`` when the first one could not be ended.
+    """
+
+    outcome: Literal["moved", "both"]
+
+
 class RemoteTaken(ContractModel):
     """Plex took the act; the device's state says what came of it.
 
