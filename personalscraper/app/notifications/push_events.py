@@ -1399,13 +1399,27 @@ class PushRelay:
         told = [self._clock() if isinstance(at, bool) or not isinstance(at, (int, float)) else at for at in kept if at]
         return min(told) if told else None
 
+    def _join_outage(self, breaker: str, service: str) -> None:
+        """Remember a breaker opening in an outage already told, as open since the push that told it.
+
+        Args:
+            breaker: The breaker's name.
+            service: Its service's id.
+        """
+        memory, key, told_at = self._memory, _breaker_entry(breaker), self._told_at(service)
+        if memory is None:
+            self._down[breaker] = self._clock() if told_at is None else told_at
+        elif told_at is not None and memory.recall(key) is None:
+            # Held until the push it repeats may be said again, never longer.
+            memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
+
     def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
         """Push ``system.service_down``, once for an outage.
 
         A failed probe re-opens a breaker at every cooldown, and every other process that calls the service
         trips its own breaker: neither pushes the one outage again. Nor does another breaker of the same service
         (``tvdb-bootstrap`` beside ``tvdb``), whose push would say the same words: it is remembered as open beside
-        the first, so that the outage ends with the last of them.
+        the first, so that the outage ends with the last of them. A disk the health check found gone is known too.
 
         Args:
             event: The trip.
@@ -1415,12 +1429,7 @@ class PushRelay:
             return
         service, memory, key = _service_of(breaker), self._memory, _breaker_entry(breaker)
         if self._outage_told(service):
-            told_at = self._told_at(service)
-            if memory is None:
-                self._down[breaker] = self._clock() if told_at is None else told_at
-            elif told_at is not None and memory.recall(key) is None:
-                # Held until the push it repeats may be said again, never longer.
-                memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
+            self._join_outage(breaker, service)
             return
         disk = self._disk_of(breaker)
         if f"disk:{disk}" in self._found_standing():

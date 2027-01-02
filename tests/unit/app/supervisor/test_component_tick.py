@@ -128,6 +128,20 @@ def test_the_loop_ticks_the_to_handle_watch_under_the_lease_alone(store: AppStor
     assert ticks == [1000.0]
 
 
+def test_the_loop_ticks_the_arrivals_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
+    """What waits for Plex is told by the one supervisor that holds the lease."""
+    ticks: list[float] = []
+    turns = iter((False, False, True))
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.attach_arrivals(ticks.append)
+
+    supervisor.tick_arrivals()
+    assert ticks == []
+    supervisor.run(lambda: next(turns), sleep=lambda _s: None)
+
+    assert ticks == [1000.0]
+
+
 def test_the_loop_reads_the_downloads_every_ten_seconds_and_keeps_the_watch_cadence(
     store: AppStore, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:

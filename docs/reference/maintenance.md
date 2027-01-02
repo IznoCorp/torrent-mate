@@ -523,6 +523,23 @@ folder's stays kept (`names_another`): correct the folder first; so does a file 
 Both acts wait their turn behind a run or another work on the folder. The folder moved to another disk, or gone, is refused
 (`quarantine.folder_gone`). A place whose record cannot be read is listed and cannot be given back.
 
+## The push of an arrival
+
+A filing that puts a medium, or an episode, in the library is announced once (`acquisition.arrived`), to who asked for it
+and to who reads every acquisition. « … est disponible » waits for Plex: the journey that filed it ends on a check that
+Plex shows it, and the supervisor reads how that check stands each minute (`app/notifications/arrivals.py`,
+`PushRelay.tell_arrivals`); nothing more is asked of Plex. The announcement says instead that the medium is filed and not seen
+in Plex yet (`acquisition.arrived.filed`) when Plex does not answer, when it shows another title, when half an hour went by,
+or at once for a pass over the whole staging, which checks nothing in Plex. A medium deleted meanwhile is not announced.
+
+What waits is kept in the environment's push memory (`app.pushed.json` beside `app.db`): a supervisor stopped and started
+again announces it, and announces nothing twice. A push that may have left as the process died is sent again in the
+former's place, without ringing. The episodes one filing brings make one push, once Plex shows them all.
+
+Obligations met in one pass make one push that counts them, those released another; one alone keeps its name, and a
+breached one is always named. They are told once none followed for thirty seconds, or as the process that swept ends. A
+process killed within these seconds does not tell them: « Trackers » shows them all the same.
+
 ## The push of « À traiter »
 
 `app/notifications/to_handle.py` (`ToHandleWatch`, run by the supervisor) pushes `acquisition.to_handle` when an item waits for a
