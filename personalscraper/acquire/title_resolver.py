@@ -1,8 +1,8 @@
 """Fail-soft series title resolver for the acquire lobe (Follow D1).
 
 Resolves a canonical human-readable title for a :class:`~personalscraper.core.identity.MediaRef`
-by calling the first available ``TvDetailsProvider`` in the metadata
-``provider_registry`` chain.  Any failure (network, auth, circuit-open,
+by asking TVDB, as the ``TvDetailsProvider`` chain of the metadata
+``provider_registry`` holds it: a TVDB id is never handed to another source.  Any failure (network, auth, circuit-open,
 not-found, unexpected exception) falls back gracefully — a metadata hiccup
 must **never** block a follow.
 
@@ -44,10 +44,10 @@ def resolve_series_title(
 ) -> str:
     """Resolve the canonical title for a TV series via the provider registry.
 
-    Calls the first available ``TvDetailsProvider`` in the chain with the
-    ``tvdb_id`` from *media_ref*.  Any error (``ApiError``, ``CircuitOpenError``,
-    or any unexpected exception) is caught and logged; the function always
-    returns a non-empty string.
+    Asks the chain's TVDB provider, and no other, for the ``tvdb_id`` of *media_ref*;
+    with TVDB away (its circuit open, or not configured) nobody is asked.  Any
+    error (``ApiError``, ``CircuitOpenError``, or any unexpected exception) is
+    caught and logged; the function always returns a non-empty string.
 
     Args:
         media_ref: Provider-ID key; ``tvdb_id`` is used for the lookup (primary).
@@ -64,11 +64,11 @@ def resolve_series_title(
     placeholder = media_ref.name
 
     if provider_id is not None:
-        providers = registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
-        if providers:
+        chain = registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
+        tvdb = next((p for p in chain if getattr(p, "provider_name", None) == "tvdb"), None)
+        if tvdb is not None:
             try:
-                provider = cast(TvDetailsProvider, providers[0])
-                details = provider.get_tv(provider_id)
+                details = cast(TvDetailsProvider, tvdb).get_tv(provider_id)
                 title = getattr(details, "title", None)
                 if title:
                     return str(title)
@@ -90,7 +90,7 @@ def resolve_series_title(
                     error=str(exc),
                 )
         else:
-            log.debug("acquire.title_resolver.no_tv_provider_in_chain")
+            log.warning("acquire.title_resolver.source_away", tvdb_id=provider_id)
 
     # Fall back: user-supplied title > placeholder.
     if fallback_title:
