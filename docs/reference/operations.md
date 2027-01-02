@@ -515,7 +515,9 @@ The code before 062 refuses a store at 062. To go back to it, the two apps stopp
 wrote beside the store (`<acquire store>.pre-migration-62.bak`), remove the store's `-wal` and `-shm` files, then start the
 previous code. What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
 obligations): go back the same day or repair forward. A torrent grabbed in between stays in the
-client with no obligation the restored store knows: list the client against the store before anything is deleted.
+client with no obligation the restored store knows: every deletion is refused until a sweep has read the client against it
+([Back from a backup](#back-from-a-backup)). The code before that guard has none: there, list the client against the
+store before anything is deleted.
 
 ## The backups
 
@@ -539,9 +541,53 @@ newest daily into a temporary folder, compares each file with the manifest (size
 table), says whether every store of production's data folder is in it, and deletes what it extracted. Given a path, it checks
 that archive: the weekly copy's too.
 
-**Restoring data.** Stop the environment's supervisor, then its web. Check the archive, extract it (`tar -xzf`), set the
-current store aside **with its `-wal` and `-shm`**, put the archive's `v1/<store>` in its place, start the web, then the
-supervisor. A store of an older version migrates at that boot.
+**When a night brings no backup.** The snapshot says its own failures. One that never ran says nothing, so production's
+health check looks for the newest daily: older than 36 hours, or shorter than `INDEX.tsv` says, it reaches the Admins
+like any other service down.
+
+### Back from a backup
+
+The stores are then a day old, and the files, the torrent client and Plex are of today. **Until the first sweep has read
+the client against the restored store, every deletion is refused**: a torrent taken since the backup may owe seeding that
+the store has forgotten. In this order, with the environment's variables set (`PERSONALSCRAPER_ENV`,
+`PERSONALSCRAPER_CONFIG`, `PERSONALSCRAPER_ENV_FILE`):
+
+1. Stop the supervisor, then the web.
+2. Check the archive (`scripts/tm_snapshot_check.py <archive>`), then extract it (`tar -xzf`).
+3. Set the current store aside, out of the data folder, **with its `-wal`, its `-shm` and any `<store>.corrupt-*`**: while a
+   quarantined file is there, the store is refused whatever stands in its place. Leave the rest of the folder.
+4. Copy the archive's `v1/<store>` in its place. With every store lost, copy all of `v1/`, `.tm-environment` included (a
+   hidden file, which `*` leaves out), into an empty data folder.
+5. Every library disk mounted and the client answering with its torrents:
+   `personalscraper library-index --mode full`, **then** `personalscraper seed sweep --silent`. The first finds what was
+   filed since, so that nothing filed is fetched again. The second writes the missing obligations, finds each torrent's
+   folder and marks as ingested what is filed already. It logs `seed_sweep_store_compared` once deletions are
+   possible again; `seed_sweep_store_not_compared` means that a disk is away or that the client gave nothing it can
+   trust: mend that, and run it again.
+6. Start the web, then the supervisor. A store of an older version migrates when it is first opened. The supervisor asks
+   the sweep itself a minute after its start when step 5 was left out, but it may then search before the index is read.
+
+Lost for good: what people did between the backup and the loss (follows, requests, settings of their accounts, answers given,
+the journal of that day). The index and the obligations come back from the disks and the client.
+
+| What is lost | What to do | Measured on a small made-up library |
+| --- | --- | --- |
+| One store | the steps above; for `library.db` alone, step 5's index is enough | seconds, plus the full scan |
+| Every store | the steps above, step 4 with all of `v1/` | seconds, plus the full scan |
+| The settings or the secrets | « The secrets » below: restore, then put each file at its path; no store to touch | seconds, once the private key is at hand |
+| The whole machine | [`INSTALLATION.md`](INSTALLATION.md), the secrets, the disks, the torrent client **with its torrents**, then the steps above, step 4 with all of `v1/` | as above, plus the installation |
+| A library disk | nothing at once: see below | |
+
+**A library disk that is away or dead.** Nothing is concluded from it: its titles stay owned, nothing of it is deleted, asked
+again or proposed, and each scan ends unfinished (exit 4). An empty disk mounted in its place is refused the same way, since
+its identity is another. Once the former one will not come back, say so:
+`personalscraper library-index --mode full --disk <id> --replaced` (with `--dry-run` first). From then on its files are
+looked for, and counted as gone after `indexer.scan.n_strikes_for_softdelete` full scans (3): **the episodes of followed shows are then asked again**, so pause the
+follows that should not be before it.
+
+**What no backup of this repository holds**, to keep by other means: the torrent client's own state (its torrents and where
+each one's files are: without it nothing seeds again), the media themselves, the LaunchAgents, the reverse proxy's and the
+tunnel's settings, and Plex's own library. Redis holds nothing that must survive.
 
 ### The secrets
 

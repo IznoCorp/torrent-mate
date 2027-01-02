@@ -185,9 +185,10 @@ run that must finish. The scheduled scans are jobs of the supervisor's catalogue
 
 ## Indexer cold-rebuild playbook
 
-Use it after: `library.db` is corrupt (`library-status` fails with `IndexerCorruptError`); a disk was replaced and its
-volume identity changed; the database was lost with the data folder; an unclean unmount left the index inconsistent with
-the disks.
+Use it after: `library.db` is corrupt (`library-status` fails with `IndexerCorruptError`) and no backup of it is at hand;
+the database was lost with the data folder; an unclean unmount left the index inconsistent with the disks. **Every disk
+must be mounted**: a fresh index holds no title of a disk that is away, and followed shows would be asked again. For a disk that
+was replaced, see « One disk » below.
 
 The database is `library.db` in `paths.data_dir`, with the environment's suffix outside production
 (`library-staging.db`, `library-dev.db`); `indexer.db_path` overrides it.
@@ -200,7 +201,7 @@ personalscraper library-index --rebuild
 personalscraper library-status
 ```
 
-The quarantined database is renamed `<db_path>.corrupt-<unix_ts>`.
+Only a corrupt database is set aside, renamed `<db_path>.corrupt-<unix_ts>`; a sound one is kept and scanned as it is.
 
 **Manual path**, if `--rebuild` itself fails: move the database aside, run `personalscraper library-index --mode full`,
 then `personalscraper library-status`.
@@ -210,8 +211,9 @@ then `personalscraper library-status`.
 `personalscraper library-doctor`. Dispatch's post-maintenance runs the same relink after a move.
 
 **One disk.** When only one disk changed, scope the scan: `personalscraper library-index --mode full --disk <id>`
-(forces `max_workers=1`, so a neighbouring disk sees no parallel I/O). If the old row still holds a stale volume
-identity, the scanner logs `indexer.disk.uuid_changed` and updates it; no manual SQL. Add `--budget <seconds>` to cap a
+(forces `max_workers=1`, so a neighbouring disk sees no parallel I/O). A disk replaced by another is refused, whatever
+it holds, until it is said: add `--replaced`, which takes the new identity
+([Back from a backup](operations.md#back-from-a-backup)). Add `--budget <seconds>` to cap a
 session; the next invocation resumes from the checkpoint.
 
 To rotate cold rebuilds over several disks, do one at a time: unmount the others to spare the bus, rebuild, read
@@ -244,13 +246,15 @@ restart the supervisor.
 **Recovery, by hand.**
 
 1. Move `acquire-<env>.db.corrupt-<unix_ts>` out of the data directory (keep it for forensics), together with the
-   corrupt file's leftover `acquire-<env>.db-wal` and `acquire-<env>.db-shm`; or restore a backup as
-   `acquire-<env>.db`, then move the quarantine file and those leftovers away.
-2. Restart the environment's supervisor with PM2 (`pm2 restart <supervisor app>`): exit code 78 is in its
+   corrupt file's leftover `acquire-<env>.db-wal` and `acquire-<env>.db-shm`.
+2. Put the newest backup in its place and follow « Back from a backup »
+   ([`operations.md`](operations.md#back-from-a-backup)).
+3. Restart the environment's supervisor with PM2 (`pm2 restart <supervisor app>`): exit code 78 is in its
    `stop_exit_codes`. The web needs no restart: each call opens the store anew.
 
 Moving the quarantine file away WITHOUT restoring a backup lets the next open create an empty store, which holds no
-seed obligation and answers ALLOW to every deleter again: that gesture is then the operator's conscious choice.
+seed obligation: every deleter is refused until a sweep has read the client against it and written what its torrents
+owe. What only the store knew (the follows, the requests, a break already stamped) is lost.
 
 ## Memory pressure during scans
 

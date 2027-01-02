@@ -5,6 +5,7 @@ The real sweep over real stores under ``tmp_path``, its client a stand-in; every
 
 from __future__ import annotations
 
+import ast
 import shutil
 import sqlite3
 from contextlib import closing
@@ -14,6 +15,7 @@ import pytest
 
 from personalscraper.acquire.delete_authority import StrictDeletePermit
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.jobs.seed_sweep import awaits_comparison
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, _Veto
@@ -223,3 +225,35 @@ def test_the_permit_of_the_screens_refuses_as_well(world: _World, tmp_path: Path
 
     with pytest.raises(ObligationsUnreadable):
         permit.may_delete(world.disk / "series")
+
+
+def test_the_supervisor_asks_the_sweep_of_a_restored_store_at_its_start(
+    world: _World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else every deletion would stay refused until the next hour's pass; and a sound store asks nothing."""
+    acquire = world.config.acquire.model_copy(update={"db_path": tmp_path / "acquire.db"})
+    config = world.config.model_copy(update={"acquire": acquire})
+    monkeypatch.setattr(type(config.torrent), "client_off", lambda _self: False)
+    assert not awaits_comparison(config)
+    _backed_up(world, tmp_path / "kept")
+
+    _restored(world, tmp_path / "kept", "acquire.db")
+
+    assert awaits_comparison(config)
+
+
+def test_every_deleter_says_whether_it_awaits_the_client() -> None:
+    """A builder that says nothing would let a restored store free what it forgot."""
+    root = Path(__file__).parents[4] / "personalscraper"
+    silent = []
+    for source in root.rglob("*.py"):
+        text = source.read_text(encoding="utf-8")
+        if source.name == "delete_authority.py" or not ("DeletePermit(" in text or "build_delete_authority(" in text):
+            continue
+        for node in ast.walk(ast.parse(text)):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id in {"StrictDeletePermit", "DeleteAuthority", "build_delete_authority"}:
+                if "awaits_client" not in {one.arg for one in node.keywords}:
+                    silent.append(f"{source.relative_to(root)}:{node.lineno}")
+    assert silent == []
