@@ -202,6 +202,18 @@ describe("the seasons of the show that plays", () => {
   });
 });
 
+describe("the head of the remote", () => {
+  const head = () => drawn(createElement(RemoteView, { device: LIVING, layout: "screen" }), read(ON))
+    .match(/<button[^>]*data-part="remote\/head"[^>]*>/)![0];
+
+  it("leads to the sheet of what plays for an account that reads sheets, and nowhere for another", () => {
+    ui.rights = ["playback.command", "library.read"];
+    expect(head()).toContain("data-playback-sheet=");
+    ui.rights = ["playback.command"];
+    expect(head()).not.toMatch(/data-playback-sheet=|aria-label=/);
+  });
+});
+
 describe("the strip at the foot of a page", () => {
   it("bears what else stands there: the notice of a lost connection starts at its top", () => {
     const html = drawn(createElement(RemoteStrip), read(ON));
