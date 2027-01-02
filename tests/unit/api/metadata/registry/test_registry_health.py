@@ -114,7 +114,11 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
 
 def test_a_failing_provider_goes_after_the_others_and_comes_back(build_registry: Any, clock: list[float]) -> None:
-    """Made to fail, it is tried last; answering again, it takes its place back."""
+    """Made to fail, it is tried last; answering again, it takes its place back.
+
+    Design: docs/reference/architecture.md#health-and-order
+    Contract: a provider answering badly is tried after the others and takes its place back.
+    """
     first, second = _Provider("first"), _Provider("second")
     registry = _registry(build_registry, first, second)
 
@@ -196,7 +200,11 @@ def test_a_few_failures_are_not_enough(build_registry: Any) -> None:
     [(MovieDetailsProvider, "tmdb"), (TvDetailsProvider, "tvdb"), (EpisodeFetcher, "tvdb")],
 )
 def test_the_provider_that_names_a_medium_keeps_its_place(build_registry: Any, capability: type, lead: str) -> None:
-    """TVDB first for shows, TMDB first for films, however badly they answer: no other id is written in theirs."""
+    """TVDB first for shows, TMDB first for films, however badly they answer: no other id is written in theirs.
+
+    Design: docs/reference/architecture.md#health-and-order
+    Contract: the provider that names a medium of a chain is never moved behind another for its health.
+    """
     named, other = _Provider(lead), _Provider("other")
     registry = _registry(build_registry, named, other)
     named.silent()
