@@ -116,7 +116,7 @@ operations and the server serves them all. This is what a person can do on `deve
 - Read and pilot the runs and schedules in Système, and pause the filing.
 - Change the settings from Réglages, told of a restart only when one is owed.
 - Receive a push: a filing, an item that waits for a hand (« À traiter »), an obligation broken, a job
-  that fails.
+  that fails. From 22:00 to 8:30 only three emergencies ring; the rest arrives grouped at 8:30.
 
 ## 3. The journeys
 
