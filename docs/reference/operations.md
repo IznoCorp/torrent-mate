@@ -74,7 +74,7 @@ Details that matter when operating them:
   and `PERSONALSCRAPER_PM2_SUPERVISOR=torrentmate-supervisor-dev` in its own environment
   (`pm2 restart torrentmate-v1-dev --update-env` with both set, then `pm2 save`).
 - **Dev's supervisor** is declared beside the design host, in `webui/ecosystem.design.config.cjs`, since it runs from the
-  working checkout tm-design serves: `pm2 start webui/ecosystem.design.config.cjs --only torrentmate-supervisor-dev`, then
+  worktree tm-design serves and its own environment: `pm2 start webui/ecosystem.design.config.cjs --only torrentmate-supervisor-dev`, then
   `pm2 save`. Started any other way it loses `treekill: false`, and kills its workers at the next restart: `pm2 jlist` must
   read `treekill: false`. The follower that serves `develop` deletes and starts it again at each change of the package.
 - **No scheduler app.** There is no PM2 cron and no `schedule` or `watch` app in v1: the supervisor fires the scheduled
