@@ -15,7 +15,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from personalscraper.acquire import unplaced_obligations
 from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.delete_authority import StrictDeletePermit
 from personalscraper.acquire.domain import SeedObligation
@@ -555,13 +554,12 @@ def test_releases_in_archives_read_each_folder_once(
         folders[folder] = {1}
     read: list[Path] = []
     walked: list[Path] = []
-    read_roots, walk = unplaced_obligations.read_nfo_roots, os.walk
-    monkeypatch.setattr(unplaced_obligations, "read_nfo_roots", lambda path: read.append(path) or read_roots(path))
+    read_bytes, walk = Path.read_bytes, os.walk
+    monkeypatch.setattr(Path, "read_bytes", lambda path: read.append(path) or read_bytes(path))
     monkeypatch.setattr(os, "walk", lambda path, **kw: walked.append(path) or walk(path, **kw))
 
     found = place_again(world.store, _ArchiveClient(4), scope=None, library=lambda: folders)
 
     assert found.whole and found.unsettled == 4
-    # Its sheet is read to tell the film's kind, and once more for its ids.
-    assert len(read) == 2 * len(folders)
+    assert sorted(read) == sorted(folder / f"{folder.name.removesuffix(' (2020)')}.nfo" for folder in folders)
     assert sorted(walked) == sorted(folders)

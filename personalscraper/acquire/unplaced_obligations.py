@@ -28,7 +28,13 @@ from personalscraper.core.letters import without_accents
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import exists_in_any_form
 from personalscraper.naming_patterns import release_key
-from personalscraper.nfo_utils import glob_nfo_candidates, nfo_metadata_from_root, parse_title_year, read_nfo_roots
+from personalscraper.nfo_utils import (
+    glob_nfo_candidates,
+    nfo_metadata_from_root,
+    parse_title_year,
+    read_nfo_roots,
+    sheets_read_once,
+)
 
 __all__ = ["FolderReadings", "TorrentTraces", "may_be_filed_in"]
 
@@ -115,7 +121,8 @@ class FolderReadings:
             As :func:`_identity`.
         """
         if path not in self._identities:
-            self._identities[path] = _identity((path, *path.parents)[:_LEVELS])
+            with sheets_read_once():  # its kind, then its ids: one sheet
+                self._identities[path] = _identity((path, *path.parents)[:_LEVELS])
         return self._identities[path]
 
     def names(self, path: Path) -> tuple[str, ...]:
