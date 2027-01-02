@@ -24,7 +24,7 @@ import { actionButton } from "../../ui/variants";
 import { theirsWords } from "./discover-cards";
 import { mountDeck } from "./discover-feed";
 import { suggestions, suggestionsQuery } from "./queries";
-import { factsLine, reasonPieces } from "./suggestion-words";
+import { factsLine, reasonPieces, skipWord } from "./suggestion-words";
 import {
   deckActs, deckColumn, deckColumnFoot, deckColumnHead, deckColumnLine, deckColumnMore, deckColumnOpener,
   deckColumnRead, deckColumnSheetLine, deckColumnTitle, deckMeta, deckReason, deckTitle,
@@ -227,7 +227,7 @@ export function DeckColumn({ suggestion, sheet, pending, error, retry, depth, ab
  * @param props.top The suggestion on top, or undefined when the pile holds none.
  * @returns The two buttons, or nothing without a card.
  */
-export function DeckActs({ top }: { top: string | undefined }): ReactElement | null {
+export function DeckActs({ top }: { top: Suggestion | undefined }): ReactElement | null {
   const { t } = useTranslation();
   const shown = top !== undefined;
   // THE PILE LEAVES THEM THEIR ROOM: it was measured before they stood under it.
@@ -235,11 +235,11 @@ export function DeckActs({ top }: { top: string | undefined }): ReactElement | n
   if (top === undefined) return null;
   return (
     <div className={deckActs()} data-part="deck/acts">
-      <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-deck-pass={top}>
+      <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-deck-pass={top.id}>
         <Icon paths={icons.right} />
-        {t("discover.skip")}
+        {skipWord(top)}
       </button>
-      <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-deck-drop={top}>
+      <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-deck-drop={top.id}>
         <Icon paths={icons.x} />
         {t("discover.notInterested")}
       </button>
@@ -262,7 +262,7 @@ export function DeckColumns({ about }: { about: AboutSheet }): ReactElement {
   const sheets = useQueries({ queries: cards.map((card) => card.query) });
   return (
     <>
-      <DeckActs top={slots.find((slot) => slot.depth === "0")?.id} />
+      <DeckActs top={cards.find(({ slot }) => slot.depth === "0")?.suggestion} />
       {cards.map(({ slot, suggestion, query }, at) => {
         const read = sheets[at];
         return createPortal(

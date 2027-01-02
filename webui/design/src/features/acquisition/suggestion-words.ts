@@ -30,6 +30,17 @@ export function kindWord(kind: Suggestion["kind"]): string {
 }
 
 /**
+ * The word of the act that puts a card back in the pile without refusing it. A show seen whose new season is proposed
+ * is answered « Plus tard » (the operator, 2027-01-02); the card comes round again either way.
+ *
+ * @param suggestion The card.
+ * @returns The word.
+ */
+export function skipWord(suggestion: Pick<Suggestion, "why">): string {
+  return i18next.t(suggestion.why.code === "new_season" ? "discover.later" : "discover.skip");
+}
+
+/**
  * A card's facts: its year and its kind, or its kind alone when no year is known; then what already stands of a
  * title of the reader's Plex watchlist (held, followed, requested).
  *

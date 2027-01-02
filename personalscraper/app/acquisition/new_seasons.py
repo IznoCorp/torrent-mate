@@ -3,9 +3,9 @@
 A SHOW THAT LACKS EPISODES NEVER ASKS BECAUSE OF THEM: a hole, an older season, the end of the last one, two episodes in
 one file, all stand at or before the last season held. Only a season AFTER it is new.
 
-:func:`season_to_propose` says which season, and its four constants are the only settings: one announced is proposed a
-month before it starts, not sooner. WHO IT IS PROPOSED TO is said where an account's list is read
-(``Suggestions._seasons``): the accounts that watch the show, and nobody else.
+THE RULE IS THREE FIGURES, kept because it agrees with 132 of the 146 answers two people gave on the 73 shows
+concerned: the season is out since six months at most, or starts within a month (:func:`season_to_propose`); the
+account watched three episodes at least, and a tenth of what the library holds (:func:`is_watched`).
 """
 
 from __future__ import annotations
@@ -27,22 +27,21 @@ if TYPE_CHECKING:
     from personalscraper.indexer.episode_files import EpisodeFile
     from personalscraper.indexer.library_view import IndexItem
 
-__all__ = ["NewSeason", "NewSeasons", "season_to_propose"]
+__all__ = ["NewSeason", "NewSeasons", "is_watched", "season_to_propose"]
 
 log = get_logger("app.acquisition.new_seasons")
 
-#: For how long a season out is still new (judged by the operator on 73 shows, 2027-01-02, as the next ones are).
-NEW_FOR: Final = timedelta(days=730)
+#: For how long a season out is still new.
+NEW_FOR: Final = timedelta(days=180)
 
 #: How long before its first episode an announced season is proposed (the operator, 2027-01-02: « 1 mois avant »).
 AHEAD: Final = timedelta(days=30)
 
-#: The share of the last season held that says the show is kept up, not merely tried: a few episodes may be missing, or
-#: two be in one file.
-KEPT_UP: Final = 0.65
+#: How many episodes an account watched of a show it watches: fewer, it tried it.
+WATCHED_EPISODES: Final = 3
 
-#: The share of the seasons up to the last one held that says so too.
-SEASONS_KEPT: Final = 0.5
+#: The share of the episodes held it watched: below, it saw a few of a long show in passing.
+WATCHED_SHARE: Final = 0.1
 
 #: How long one reading of the library is served again, in seconds.
 _KEPT_S: Final = 300.0
@@ -61,6 +60,7 @@ class NewSeason:
         season: The first season after the last one held.
         airs_on: When it starts, or started.
         known_as: Every provider id of the show.
+        held: How many of its episodes the library holds, specials left out.
     """
 
     provider: str
@@ -71,6 +71,7 @@ class NewSeason:
     season: int
     airs_on: date
     known_as: tuple[tuple[str, str], ...]
+    held: int
 
 
 def season_to_propose(
@@ -85,30 +86,34 @@ def season_to_propose(
 
     Returns:
         The first season after the last one held, and its first day; ``None`` when no later season starts within
-        :data:`AHEAD` or is out lately, or when the show is not kept up.
+        :data:`AHEAD` or is out lately.
     """
-    kept = {(season, episode) for season, episode in held if season > 0}
-    if not kept:
+    last = max((season for season, _ in held), default=0)
+    if last <= 0:
         return None
-    last = max(season for season, _ in kept)
-    dated = [(season, episode, day) for season, episode, day in listed if season > 0 and day is not None]
     starts: dict[int, date] = {}
-    for season, _, day in dated:
-        if season > last:
+    for season, _, day in listed:
+        if season > last and day is not None:
             starts[season] = min(day, starts.get(season, day))
     # One too far ahead does not count, nor does it bring back an older one that nobody took.
     starts = {season: day for season, day in starts.items() if day <= today + AHEAD}
     if not starts or max(starts.values()) < today - NEW_FOR:
         return None
-    aired = {(season, episode) for season, episode, day in dated if season <= last and day <= today}
-    of_last = {one for one in aired if one[0] == last}
-    seasons = {season for season, _ in aired}
-    if len(of_last & kept) < KEPT_UP * len(of_last):
-        return None
-    if len({season for season, _ in kept} & seasons) < SEASONS_KEPT * len(seasons):
-        return None
     first = min(starts)
     return first, starts[first]
+
+
+def is_watched(watched: int, held: int) -> bool:
+    """Say whether an account watches a show, by the episodes it saw of those the library holds.
+
+    Args:
+        watched: How many episodes it saw.
+        held: How many the library holds.
+
+    Returns:
+        Whether its next season is for this account.
+    """
+    return watched >= WATCHED_EPISODES and watched >= WATCHED_SHARE * held
 
 
 class _Reader(Protocol):
@@ -186,8 +191,9 @@ class NewSeasons:
                     by_key.setdefault(key, []).append(show)
             for (provider, provider_id), rows in by_key.items():
                 listed = store.catalogue.episodes(provider, provider_id) or []
+                episodes = {one for row in rows for one in held.get(row.item_id, ()) if one[0] > 0}
                 season = season_to_propose(
-                    {one for row in rows for one in held.get(row.item_id, ())},
+                    episodes,
                     ((one.season, one.episode, one.air_date) for one in listed),
                     today,
                 )
@@ -203,5 +209,6 @@ class NewSeasons:
                     season=season[0],
                     airs_on=season[1],
                     known_as=tuple((name, str(value)) for name, value in row.ids.items()),
+                    held=len(episodes),
                 )
         return tuple(sorted(found.values(), key=lambda one: (one.airs_on, one.title), reverse=True))

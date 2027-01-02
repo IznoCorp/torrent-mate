@@ -17,9 +17,7 @@ import pytest
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.acquire.viewed_seeds import SeedWeight
-from personalscraper.acquire.viewed_suggestions import ViewedSeed
-from personalscraper.app.acquisition.new_seasons import NewSeasons, season_to_propose
+from personalscraper.app.acquisition.new_seasons import NewSeasons, is_watched, season_to_propose
 from personalscraper.app.acquisition.suggestions import Suggestions
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
@@ -69,34 +67,25 @@ _LATELY = date(2026, 11, 2)
             None,
             id="an-old-one-waits-for-the-next",
         ),
-        # TWO EPISODES IN ONE FILE, or one missing: the show is kept up, and what it lacks is not what is proposed.
+        # WHAT THE LIBRARY LACKS OF IT SAYS NOTHING: two episodes in one file, or most of a season missing.
         pytest.param(
-            _held(1, 9), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), (2, _LATELY), id="one-short"
+            _held(1, 3), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), (2, _LATELY), id="a-few-held"
         ),
         pytest.param(
-            _held(1, 7),
-            _season(1, 10, _THREE_YEARS_AGO) + _season(2, 8, _TWO_YEARS_AGO),
-            (2, _TWO_YEARS_AGO),
-            id="set-on-73-shows",
+            _held(1, 10),
+            _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2026, 7, 6)),
+            (2, date(2026, 7, 6)),
+            id="out-six-months-ago",
         ),
-        pytest.param(_held(1, 6), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), None, id="too-many-missing"),
-        pytest.param(_held(1, 3), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), None, id="merely-tried"),
+        pytest.param(
+            _held(1, 10), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, date(2026, 7, 5)), None, id="out-a-day-more"
+        ),
         pytest.param(_held(1, 9), _season(1, 10, _LATELY), None, id="a-hole-is-no-season"),
         pytest.param(
             _held(3, 10),
             _season(1, 10, date(2019, 1, 2)) + _season(2, 10, date(2020, 1, 2)) + _season(3, 10, _TWO_YEARS_AGO),
             None,
             id="an-older-season-is-not-new",
-        ),
-        pytest.param(
-            _held(4, 10),
-            _season(1, 10, date(2019, 1, 2))
-            + _season(2, 10, date(2020, 1, 2))
-            + _season(3, 10, date(2021, 1, 2))
-            + _season(4, 10, _TWO_YEARS_AGO)
-            + _season(5, 10, _LATELY),
-            None,
-            id="one-season-in-four",
         ),
         pytest.param(
             _held(1, 10), _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _THREE_YEARS_AGO), None, id="out-long-ago"
@@ -109,8 +98,17 @@ _LATELY = date(2026, 11, 2)
 def test_which_season_is_proposed(
     held: set[tuple[int, int]], listed: list[tuple[int, int, date | None]], expected: tuple[int, date] | None
 ) -> None:
-    """A season after the last one held, about to start or lately out, of a show that is kept up."""
+    """A season after the last one held, about to start or lately out."""
     assert season_to_propose(held, listed, _TODAY) == expected
+
+
+@pytest.mark.parametrize(
+    ("seen", "held", "expected"),
+    [(3, 10, True), (2, 10, False), (3, 30, True), (3, 31, False), (19, 800, False), (41, 330, True), (0, 0, False)],
+)
+def test_who_watches_a_show(seen: int, held: int, expected: bool) -> None:
+    """Three episodes at least, and a tenth of what the library holds: a few seen of a long show are no answer."""
+    assert is_watched(seen, held) is expected
 
 
 class _Index:
@@ -163,8 +161,7 @@ def acquire(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 def _service(
     tmp_path: Path,
     rejections: _Rejections,
-    watched: dict[str, list[ViewedSeed]] | None = None,
-    seen: dict[str, set[str]] | None = None,
+    seen: dict[str, dict[str, int]] | None = None,
 ) -> Suggestions:
     """The service; every account has seen both shows unless told otherwise."""
 
@@ -180,8 +177,9 @@ def _service(
         owner=lambda: "account-a",
         bus=EventBus(),
         new_seasons=NewSeasons(open_index=lambda: nullcontext(_Index()), open_store=open_store).read,
-        viewed=lambda actor, _store: (watched or {}).get(actor.account_id, []),
-        seen=lambda actor: {"show:tvdb:1", "show:tvdb:2"} if seen is None else seen.get(actor.account_id, set()),
+        episodes_seen=lambda actor: (
+            {"show:tvdb:1": 10, "show:tvdb:2": 10} if seen is None else seen.get(actor.account_id, {})
+        ),
     )
 
 
@@ -232,8 +230,8 @@ def test_a_library_that_cannot_be_read_proposes_nothing(tmp_path: Path, acquire:
 
 def test_a_season_is_proposed_to_who_watches_the_show_alone(tmp_path: Path, acquire: ConcreteAcquireStore) -> None:
     """By any id of the show, and each account by its own viewings; nobody saw the first show, nobody is told of it."""
-    watching = ViewedSeed(MediaRef(tmdb_id=102), "show", SeedWeight.PART, time.time(), "Show 2")
-    service = _service(tmp_path, _Rejections({}), {"account-a": [watching]}, {"account-c": {"show:tvdb:2"}})
+    seen = {"account-a": {"show:tmdb:102": 3}, "account-b": {"show:tvdb:2": 2}, "account-c": {"show:tvdb:2": 10}}
+    service = _service(tmp_path, _Rejections({}), seen)
 
     def read(account: str) -> list[str]:
         return [card.provider_id for card in service.read(_actor(account), None, apart="seasons").items]
