@@ -835,12 +835,15 @@ def test_the_sheet_says_what_it_could_not_read_and_reads_it_again(
     page = signed_in_page
     down = json.dumps({"status": 500, "title": "x", "detail": "x", "code": "internal", "params": {}})
 
+    asked: list[str] = []
+
     def refused(route: Route) -> None:
         """Answer as a server that failed.
 
         Args:
             route: What was asked.
         """
+        asked.append(route.request.url.split("/api/v1")[1])
         route.fulfill(status=500, content_type="application/problem+json", body=down)
 
     beside = ("**/api/v1/decisions/", "**/api/v1/acquisition/followed*", "**/api/v1/acquisition/to-handle*")
@@ -854,6 +857,12 @@ def test_the_sheet_says_what_it_could_not_read_and_reads_it_again(
     unread.locator(_CORRECT).wait_for()
     assert page.locator('[data-part="surface-error"]').count() == 2, "the decisions', and one for the two others"
 
+    # THE MENU'S BADGES READ THE QUEUE AFTER THE PAGE, once more where it was refused: they have asked too.
+    for _ in range(50):
+        if asked.count("/acquisition/to-handle") > 1:
+            break
+        page.wait_for_timeout(100)
+    assert asked.count("/acquisition/to-handle") == 2
     for address in beside:
         page.unroute(address)
     unread.locator('[data-part="surface-error/retry"]').click()
