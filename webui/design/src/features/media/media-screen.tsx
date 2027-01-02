@@ -201,6 +201,9 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
     .sort((slice, index) => index[0] - slice[0]);
   // A SHOW NOBODY FOLLOWS PRINTS THE SEASONS READ'S TALLY, the server's « Incomplets » figure (row 801).
   const { owned: own, aired, percent: pct } = seasonTally(sorted, followedTitle !== null ? null : catalogue?.tally);
+  // OVER AND HELD WHOLE: the server refuses its follow, nothing being left to bring.
+  const isOver = sheet?.status === "ended" || sheet?.status === "canceled";
+  const nothingToFollow = isOver && aired != null && aired > 0 && own >= aired;
   // WHAT IS HELD AND THE FIGURES ABOVE DO NOT COUNT (row 754), read from the seasons read whichever way the rows were drawn.
   const apart = apartOf(catalogue);
   // A suggestion is NOT in the library: the sheet must say so and offer to
@@ -459,7 +462,7 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
 
           <div className={sheetColumn()} data-part="media/aside">
           <div className={sheetPart({ waits: inFlight || heldInFlight })} data-part="media/acts">
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={shown !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
+          <MediaDetails nothingToFollow={nothingToFollow} title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} follow={follow} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={shown !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} replacing={replacing} journeys={isFilm === false ? showJourneys : null} answeredBy={answeredBy} />
 
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
               S1, § 13): found here by the medium's provider ids and its kind. BELOW THE FACTS AND THE ACTS: the engine

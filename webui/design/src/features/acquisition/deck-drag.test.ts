@@ -3,6 +3,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const thrown = vi.hoisted(() => vi.fn());
+const press = vi.hoisted(() => ({ answered: false }));
+vi.mock("../../lib/press-arbitration", async (original) => ({ ...(await original<object>()), pressAnswered: () => press.answered }));
 const heard = vi.hoisted(() => {
   class Element_ {}
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
@@ -64,6 +66,13 @@ describe("the click after a drag on a deck card", () => {
 
   it("throws nothing when the browser takes the gesture back", () => {
     gesture(160, 4, "pointercancel");
+    expect(thrown).not.toHaveBeenCalled();
+  });
+
+  it("throws nothing once the finger that stayed has opened the card's panel", () => {
+    press.answered = true;
+    gesture(160, 4);
+    press.answered = false;
     expect(thrown).not.toHaveBeenCalled();
   });
 });

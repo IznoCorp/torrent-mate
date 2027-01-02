@@ -44,9 +44,12 @@ export function PlaybackRow({ playback, now, selected }: { playback: Schemas["Pl
 /** What a history row says under its title. */
 function rowSub(row: Row, t: ReturnType<typeof useTranslation>["t"]): string {
   const first = row.viewings[0];
-  const count = row.viewings.length;
+  if (row.viewings.length === 1) return subOf(first.played);
+  const codes = [...new Set(row.viewings.map((one) => codeOf(one.played.season, one.played.episode)).filter(Boolean))].sort();
+  // EPISODES ARE COUNTED, not viewings: one started twice is one. Where a number is not known, each viewing counts.
+  const numbered = row.viewings.every((one) => codeOf(one.played.season, one.played.episode));
+  const count = numbered ? codes.length : row.viewings.length;
   if (count === 1) return subOf(first.played);
-  const codes = row.viewings.map((one) => codeOf(one.played.season, one.played.episode)).filter(Boolean).sort();
   const seasons = new Set(row.viewings.map((one) => one.played.season));
   if (row.marked) {
     return seasons.size === 1 && first.played.season != null

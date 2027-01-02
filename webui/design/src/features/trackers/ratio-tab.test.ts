@@ -96,12 +96,13 @@ describe("an account that may not change a setting", () => {
 describe("what each tracker holds", () => {
   it("adds up its torrents, what they sent and what still owes", () => {
     const yields = [
-      { infoHash: kept[0].infoHash, recent: { uploadedBytes: 7 * GIB } },
-      { infoHash: kept[1].infoHash, recent: null },
+      { infoHash: kept[0].infoHash, uploadedBytes: 7 * GIB, recent: { uploadedBytes: 5 * GIB } },
+      // TAKEN AN HOUR AGO, it has no day of readings: what its own card says it sent counts all the same.
+      { infoHash: kept[1].infoHash, uploadedBytes: GIB, recent: null },
     ] as unknown as TorrentYield[];
     expect(holdingOf(kept, yields)).toEqual({
       held: `2 torrents · ${sizeOf(5 * GIB)}`,
-      sent: say("sent", { count: 1, size: sizeOf(7 * GIB) }),
+      sent: say("sent", { count: 2, size: sizeOf(8 * GIB) }),
       owed: say("owed", { count: 1 }),
     });
   });

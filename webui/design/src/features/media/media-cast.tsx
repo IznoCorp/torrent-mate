@@ -9,7 +9,7 @@ import type { MediaSheetFields } from "./sheet-fields";
 import { factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { castCaption, castFigure, castList, castPortrait, linkNames, linkRow, noInfo, sheetHeadingPlace, sheetPanelPlace } from "./variants";
 import { initials } from "../../lib/titles";
-import { roleWords } from "./role-words";
+import { roleWords } from "../../lib/role-words";
 import { SheetCompanies } from "./sheet-companies";
 import { SheetNameLink } from "./sheet-link";
 

@@ -67,3 +67,17 @@ describe("the technical facts of a sheet", () => {
     expect(details({ prov: {}, inFlight: true }).match(/data-part="key-value"/g)).toHaveLength(1);
   });
 });
+
+describe("« Relancer le suivi » on a show held", () => {
+  const relaunch = `>${i18next.t("screens.media.relaunchVerb", { lng: "fr" })}<`;
+  const show = { isFilm: false, prov: { tvdb: 7 } };
+  beforeEach(async () => {
+    await i18next.changeLanguage("fr");
+    account.rights = ["library.read", "acquisition.request", "acquisition.follow"];
+  });
+
+  it("is offered while something may still come, never where the server could only refuse it", () => {
+    expect(details(show).replace(/\s*</g, "<")).toContain(relaunch.slice(1));
+    expect(details({ ...show, nothingToFollow: true })).not.toContain(relaunch.slice(1, -1));
+  });
+});

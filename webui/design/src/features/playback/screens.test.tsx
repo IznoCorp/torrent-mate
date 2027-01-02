@@ -114,6 +114,23 @@ describe("when nothing plays", () => {
     expect(html).toContain('data-part="playback/latest"');
   });
 
+  it("recalls three rows, an evening of one show being one of them, whole", () => {
+    const sitting = Array.from({ length: 19 }, (_, at) => ({
+      ...GONE, id: 100 - at, startedAt: 2_000_000 - at * 1300, endedAt: 2_001_200 - at * 1300, played: { ...GONE.played, episode: 30 - at },
+    }));
+    const films = [1, 2, 3].map((id) => ({ ...GONE, id, endedAt: 1_000_000 - id * 90_000, played: { kind: "movie" as const, title: `Film ${id}` } }));
+    const html = drawn(createElement(PlayingTab), [
+      [playbacksQuery.queryKey, { plex: "heard", playbacks: [] }], [latestQuery.queryKey, { total: 22, viewings: [...sitting, ...films] }],
+    ]);
+    expect(html).toContain(i18next.t("screens.playback.run", { count: 19, from: "S02E12", to: "E30" }));
+    expect(html.match(/data-viewing=/g)).toHaveLength(3);
+  });
+
+  it("counts an episode started twice once", () => {
+    const twice = { marked: false, viewings: [2, 1].map((id) => ({ ...GONE, id })) };
+    expect(drawn(createElement(ViewingRow, { row: twice }))).not.toContain(" à la suite"); // french-ok: the words asserted
+  });
+
   it("never says nobody watches when Plex is not heard", () => {
     const html = now({ plex: "away", heardAt: 0 });
     expect(html).not.toContain("Personne ne regarde");

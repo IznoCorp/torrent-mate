@@ -3,6 +3,7 @@
 // Its own file because it is its own subject: nothing else in the shell reads
 // or writes a scroll offset, and nothing here knows what a route or a panel is.
 import { history } from "./history-bridge";
+import { places, type KeptPlaces } from "./kept-places";
 import { walk } from "./page-switch";
 
 /* ── SCROLL FOLLOWS THE HISTORY ENTRY ─────────────────────────────────────
@@ -107,17 +108,19 @@ function activePort(): HTMLElement | null {
   ) ?? document.getElementById("port");
 }
 
-function restoreScroll(y: number, token: number): void {
+function restoreScroll(y: number, token: number, until = 0): void {
   // The router commits its re-render on its own schedule, so the port of the
   // screen being restored does not exist yet at subscription time. A bounded
   // retry over a few frames is what waits for it without polling forever.
   // Enough frames for a query to land and its rows to be drawn.
   let framesLeft = 30;
+  // A DOCUMENT JUST LOADED has the application and its first reads to wait for, which no count of frames tells.
+  const mayWait = () => --framesLeft > 0 || performance.now() < until;
   const attempt = () => {
     if (token !== restoreToken) return;
     const port = activePort();
     if (!port) {
-      if (--framesLeft > 0) requestAnimationFrame(attempt);
+      if (mayWait()) requestAnimationFrame(attempt);
       return;
     }
     port.scrollTop = y;
@@ -127,8 +130,7 @@ function restoreScroll(y: number, token: number): void {
     // whole before the first frame, because it came from a fixture; the same
     // bounded retry the port itself needs is what waits for it now. Measured:
     // a walk back landed at 177 px where it had left at 300.
-    if (port.scrollTop < y && framesLeft > 0) {
-      framesLeft -= 1;
+    if (port.scrollTop < y && mayWait()) {
       requestAnimationFrame(attempt);
       return;
     }
@@ -203,6 +205,35 @@ function passOverEntry(): void {
   restoreToken += 1;
 }
 
+/** How long a list may take to be drawn again after a reload, in milliseconds. */
+const RELOADED_WITHIN = 8_000;
+
+/** Reads every place remembered, the page shown's own included. */
+function readPlaces(): KeptPlaces {
+  const port = activePort();
+  const at = new Map(scrollPositions);
+  if (pageKey && port) at.set(pageKey, port.scrollTop);
+  return { at: [...at], page: pageKey };
+}
+
+/**
+ * Takes the places back in the document the reload made: the page shown comes back where it was read, and those under it
+ * on the way back. The reader's own hand stops it.
+ *
+ * @param kept What `readPlaces` told before the reload.
+ */
+function adoptPlaces(kept: KeptPlaces): void {
+  for (const [key, y] of kept.at) scrollPositions.set(key, y);
+  const y = pageKey !== null && pageKey === kept.page ? scrollPositions.get(pageKey) : undefined;
+  if (!y) return;
+  const token = restoreToken;
+  const theirs = () => {
+    if (token === restoreToken) restoreToken += 1;
+  };
+  for (const hand of ["pointerdown", "wheel", "keydown"]) globalThis.addEventListener(hand, theirs, { once: true, passive: true });
+  restoreScroll(y, token, performance.now() + RELOADED_WITHIN);
+}
+
 /**
  * Starts remembering and restoring the scroll offset per history entry.
  *
@@ -214,6 +245,8 @@ export function installScrollRestoration(): void {
   const bootKey = entryKey(history.location.state);
   pageKey = isLayer(history.location.state) ? null : bootKey;
   walk.passOverEntry = passOverEntry;
+  places.read = readPlaces;
+  places.adopt = adoptPlaces;
   history.subscribe(({ action, location }) => {
     const nextKey = entryKey(location.state);
     const returning = action.type === "BACK" || action.type === "FORWARD" || action.type === "GO";

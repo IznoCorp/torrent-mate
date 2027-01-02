@@ -7,8 +7,10 @@ import { MEDIUM_VIEWINGS_KEY, PLAYBACK_NOW_KEY, REMOTE_KEY, VIEWINGS_KEY } from 
 
 /** The history's page. */
 export const PAGE_SIZE = 50;
-/** How many viewings « En cours » recalls when nothing plays. */
+/** How many rows « En cours » recalls when nothing plays. */
 export const LATEST = 3;
+/** How many viewings are read for them: an evening of one show is one row, which three viewings cut short. */
+const LATEST_READ = 50;
 
 const DAY = 86_400;
 const HALF_DAY = DAY / 2;
@@ -76,7 +78,7 @@ export const viewingsQuery = (filters: Filters) => infiniteQueryOptions({
 /** The latest viewings, for an « En cours » where nothing plays. */
 export const latestQuery = queryOptions({
   queryKey: [...VIEWINGS_KEY, "latest"] as const,
-  queryFn: () => read<Page>(VIEWINGS_KEY[0], new URLSearchParams({ limit: String(LATEST) })),
+  queryFn: () => read<Page>(VIEWINGS_KEY[0], new URLSearchParams({ limit: String(LATEST_READ) })),
 });
 
 /**
