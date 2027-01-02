@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -428,6 +428,25 @@ class TunnelRepository:
             (info_hash,),
         ).fetchone()
         return self._tunnel(row)
+
+    @serialised
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Read the tunnel of each torrent of a list, in as many statements as one alone takes.
+
+        Args:
+            hashes: The torrents' hashes.
+
+        Returns:
+            Hash → the tunnel :meth:`by_hash` answers; a torrent with none is absent.
+        """
+        latest: dict[str, tuple[Any, ...]] = {}
+        for info_hash, *row in self._conn.execute(
+            f"SELECT info_hash, {_COLUMNS} FROM tunnel WHERE info_hash IN (SELECT value FROM json_each(?))"  # noqa: S608 — fixed names
+            " ORDER BY state = 'closed', created_at DESC, rowid DESC",
+            (json.dumps(sorted(set(hashes))),),
+        ):
+            latest.setdefault(info_hash, tuple(row))
+        return dict(zip(latest, self._built(list(latest.values())), strict=True))
 
     @serialised
     def by_staging_path(self, staging_path: str) -> Tunnel | None:

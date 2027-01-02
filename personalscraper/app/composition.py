@@ -1409,6 +1409,17 @@ class _AppTunnels:
         """
         return self._app_store.tunnels.by_hash(info_hash)
 
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Return the tunnel of each torrent of a list.
+
+        Args:
+            hashes: The torrents' hashes.
+
+        Returns:
+            Hash → its tunnel; a torrent with none is absent.
+        """
+        return self._app_store.tunnels.by_hashes(hashes)
+
     def filed_by(self, tunnel_id: TunnelId) -> list[FiledRelease]:
         """Return the records in place that carry a tunnel.
 

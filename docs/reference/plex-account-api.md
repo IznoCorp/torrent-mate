@@ -159,7 +159,8 @@ The hourly `plex-watchlist-refresh` job (`app/acquisition/plex_watchlist.py`) re
 token into `app.db` (`plex_watchlist`, migration 054). It is a list of its own beside the suggestions, read by its account
 alone: none of its titles is a suggestion and the deck leaves them out; a title the library holds or a follow asks for is
 said so and served last. Nothing is written to Plex, followed nor downloaded. A 401, a cut account or a forgotten token
-empties the list; no answer keeps the last one. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
+empties the list; no answer keeps the last one. A 401 is also told to its account in the application, once for that token
+(`account.plex.refused`): signing in again by Plex repairs it. An environment with no `PLEX_TOKEN_KEYS` keeps no token and reads none.
 
 ## People of the server and accounts
 

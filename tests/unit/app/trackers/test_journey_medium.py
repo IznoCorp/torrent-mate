@@ -115,6 +115,16 @@ class _World:
         (row,) = ObligationsRead(self.stores.open, economies={}, corrected=corrected).read()
         return row.title
 
+    def owed_all(self) -> list[str | None]:
+        """Read the title of every obligation but the world's own.
+
+        Returns:
+            Them.
+        """
+        corrected = CorrectedMediaRead(self.tunnels, lambda _folder, key: key)
+        rows = ObligationsRead(self.stores.open, economies={}, corrected=corrected).read()
+        return [row.title for row in rows if row.info_hash != HASH_A]
+
     def pushed(self) -> str | None:
         """Ask the title of a push about it, as a process composes the relay.
 
@@ -198,3 +208,53 @@ def test_a_journey_another_filing_ended_with_no_medium_is_named_by_what_was_reco
     assert (row.title, row.ids) == ("Harbour Lights", MediaRef(tvdb_id=465690))
     assert world.owed() == "Harbour Lights S02E06"
     assert world.pushed() == "Harbour Lights S02E06"
+
+
+def test_a_year_of_obligations_is_read_in_as_many_statements_as_a_week(world: _World) -> None:
+    """Each obligation read its torrent's journey apart: half a second for a year of them, and more each month."""
+
+    def statements() -> int:
+        """Count what one read of every obligation asks of ``app.db``.
+
+        Returns:
+            How many statements.
+        """
+        said: list[str] = []
+        world.tunnels._conn.set_trace_callback(said.append)
+        world.owed_all()
+        world.tunnels._conn.set_trace_callback(None)
+        return len(said)
+
+    def torrents(numbers: range) -> None:
+        """Owe the sharing of some torrents, each with its journey.
+
+        Args:
+            numbers: Their numbers.
+        """
+        for number in numbers:
+            info_hash = f"{number:040x}"
+            world.journey(id=TunnelId(f"t-{number}"), info_hash=info_hash)
+            world.stores.obligation(info_hash)
+
+    torrents(range(1, 4))
+    few = statements()
+    torrents(range(4, 40))
+
+    assert world.owed_all() == ["Harbour Lights S02E06"] * 39
+    assert statements() == few
+
+
+def test_the_journeys_of_several_torrents_are_each_the_one_read_alone(world: _World) -> None:
+    """Of a torrent that came back, the journey still open, else the last closed; a torrent with none is left out."""
+    closed = {"state": TunnelState.CLOSED, "closed_at": NOW}
+    back, twice, unknown = "b" * 40, "c" * 40, "d" * 40
+    world.journey(id=TunnelId("b-1"), info_hash=back, created_at=NOW + 50, **closed)
+    world.journey(id=TunnelId("b-2"), info_hash=back, created_at=NOW)
+    world.journey(id=TunnelId("c-1"), info_hash=twice, created_at=NOW, **closed)
+    world.journey(id=TunnelId("c-2"), info_hash=twice, created_at=NOW + 50, **closed)
+
+    found = world.tunnels.by_hashes([back, twice, unknown])
+
+    assert {info_hash: tunnel.id for info_hash, tunnel in found.items()} == {back: "b-2", twice: "c-2"}
+    for info_hash, tunnel in found.items():
+        assert world.tunnels.by_hash(info_hash) == tunnel
