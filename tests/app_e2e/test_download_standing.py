@@ -29,7 +29,7 @@ _STATES: Final = [
     ("running", {"state": "running", "progress": 0.42}, "· 42"),
     ("moved", {"state": "running", "progress": 0.57}, "· 57"),
     ("paused", {"state": "paused", "progress": 0.57}, "paused in qBittorrent"),
-    ("still", {"state": "still", "progress": 0.57, "since": time.time() - 900}, "Standing still since"),
+    ("still", {"state": "still", "progress": 0.57, "since": time.time() - 900}, "Stalled since"),
     ("silent", {"state": "running", "progress": 0.57, "knownAt": time.time() - 300}, "qBittorrent silent since"),
     ("removed", {"state": "removed", "progress": 0.57, "since": time.time() - 60}, "removed from qBittorrent"),
 ]

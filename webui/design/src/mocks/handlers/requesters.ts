@@ -16,6 +16,7 @@ import {
 } from "../identity";
 import { acquisitionStands, followForKey, titlesOfKey } from "../follow-key";
 import { refused, type MockRoute } from "../router";
+import { mockState } from "../state";
 import { oneOffRequest } from "./one-off-drop";
 import { POST, GET, PUT, field, route, text } from "./shared";
 import type { components } from "../../contract/types";
@@ -24,7 +25,18 @@ import type { Right } from "../../lib/rights";
 type Schemas = components["schemas"];
 
 // The quality floors, lowest first: the highest a right-holding requester set wins.
-const FLOORS = ["720p", "1080p", "2160p"];
+const FLOORS = ["any", "720p", "1080p", "2160p"];
+
+/**
+ * One setting of the acquisition, as the layer holds it now.
+ *
+ * @param key Its dotted key.
+ * @returns What it holds.
+ */
+function settingHeld(key: string): unknown {
+  return mockState().settings.flatMap((topic) => topic.settings).find((one) => one.key === key)?.raw;
+}
+
 const FORBIDDEN = 403;
 // The status a paused follow carries — the generic pause's own.
 const PAUSED = "disabled";
@@ -68,10 +80,12 @@ function settingsOf(title: string): Pick<Schemas["Follow"], "ownQuality" | "qual
   const holders = (right: Right) => asked
     .map((one) => one.id)
     .filter((id) => rightsOfAccount(id).holds(right));
-  const floors = holders("acquisition.quality.own")
-    .map((id) => preferences[id]?.quality)
-    .filter((floor): floor is string => typeof floor === "string");
-  const quality = floors.sort((left, right) => FLOORS.indexOf(right) - FLOORS.indexOf(left))[0] ?? null;
+  const choosing = holders("acquisition.quality.own").map((id) => preferences[id]?.quality);
+  const floors = choosing.filter((floor): floor is string => typeof floor === "string");
+  const highest = floors.sort((left, right) => FLOORS.indexOf(right) - FLOORS.indexOf(left))[0] ?? null;
+  // WHO CHOSE NONE COUNTS FOR THE GENERAL PROFILE'S: as high, it is the one that applies.
+  const general = floors.length < choosing.length ? FLOORS.indexOf(String(settingHeld("acquire.min_resolution"))) : -1;
+  const quality = highest !== null && general >= FLOORS.indexOf(highest) ? null : highest;
   const pausers = holders("acquisition.pause.own");
   const own = preferences[signedInId()] ?? {};
   // WHO ELSE FOLLOWS IT AND HAS NOT PAUSED IT: while there is one, the caller's pause stops nothing.
@@ -172,6 +186,14 @@ export function requesterRoutes(): MockRoute[] {
       return moved === undefined ? refused(FORBIDDEN, NOT_THEIRS, "acquisition.not_requester")
         : { requesters: moved };
     }),
+    route("readGeneralProfile", GET, "/acquisition/general-profile", () => ({
+      minResolution: settingHeld("acquire.min_resolution"),
+      audio: settingHeld("acquire.accepted_audio"),
+      sources: settingHeld("acquire.accepted_sources"),
+      codecs: settingHeld("acquire.accepted_codecs"),
+      preferredSource: settingHeld("acquire.preferred_source"),
+      preferredCodec: settingHeld("acquire.preferred_codec"),
+    })),
     route("readJoinedProfile", GET, "/acquisition/followed/{followedId}/profile", (request) => {
       const key = request.parameters.followedId;
       const standing = followForKey(key) ?? oneOffRequest(key);

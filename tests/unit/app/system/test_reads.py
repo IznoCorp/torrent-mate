@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import threading
 from collections.abc import Iterator
@@ -352,9 +353,7 @@ def test_a_disk_under_its_floor_is_nearly_full_and_an_unmounted_one_offline(
         lambda disk: SimpleNamespace(is_mounted=disk.path != third.path, free_space_gb=0.0),
     )
     monkeypatch.setattr(reads, "is_mounted", lambda path: True)
-    monkeypatch.setattr(
-        reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=free[path], total=1000 * _GIB, used=0)
-    )
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=free[path], total=1000 * _GIB, used=0))
 
     disks = _reads(config, store, clock).disks()
 
@@ -385,9 +384,7 @@ def test_each_disk_serves_the_floor_its_state_was_decided_against(
         lambda disk: SimpleNamespace(is_mounted=disk.path != third.path, free_space_gb=0.0),
     )
     monkeypatch.setattr(reads, "is_mounted", lambda path: True)
-    monkeypatch.setattr(
-        reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=free[path], total=1000 * _GIB, used=0)
-    )
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=free[path], total=1000 * _GIB, used=0))
 
     disks = _reads(config, store, clock).disks()
 
@@ -408,7 +405,7 @@ def test_a_staging_whose_volume_is_not_mounted_is_offline(
     """A folder left on the system disk under an unmounted volume's name is not that volume: no figure."""
     monkeypatch.setattr(reads, "get_disk_status", lambda disk: SimpleNamespace(is_mounted=False, free_space_gb=0.0))
     monkeypatch.setattr(reads, "is_mounted", lambda path: False)
-    monkeypatch.setattr(reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=1, total=2, used=0))
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=1, total=2, used=0))
     paths = config.paths.model_copy(update={"staging_dir": Path("/Volumes/Absent/staging")})
 
     staging = _reads(config.model_copy(update={"paths": paths}), store, clock).disks()[-1]

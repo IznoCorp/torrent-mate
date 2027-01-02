@@ -27,7 +27,7 @@ describe("the tile of a listed title", () => {
       expect(html.match(/data-part="poster\/held"/g)).toHaveLength(1);
       expect(html).not.toMatch(/<button|tile\/badge|1\/3/);
     }
-    expect(tile({ state: "held" })).toContain('role="img" aria-label="held"');
+    expect(tile({ state: "held" })).toContain('role="img" aria-label="in library"');
     expect(tile({ kind: "show", state: "partial", heldSeasons: 1, totalSeasons: 3 })).toContain('aria-label="1 season of 3"');
   });
 
@@ -67,6 +67,6 @@ describe("the card of a listed title", () => {
     const html = titleCardMarkup(icons, aTitle({ state: "held" }), none, true);
     expect(html).toContain("data-mediasheet");
     expect(html).toContain('data-panel="media:movie:tmdb:1"');
-    expect(html).toContain(">held<");
+    expect(html).toContain(">in library<");
   });
 });

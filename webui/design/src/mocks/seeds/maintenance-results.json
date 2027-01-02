@@ -341,6 +341,30 @@
       "pending_depth": 0
     }
   },
+  "library-fix-nfo-language": {
+    "outcome": "success",
+    "facts": {
+      "apply": false,
+      "texts_to_rewrite": 5,
+      "texts_left": 1,
+      "shows_compared": 42,
+      "shows_without_tvdb_id": 3,
+      "shows_not_read": 1,
+      "nfo_groups": [
+        {
+          "title": "La Lanterne de papier (2019)",
+          "notes": [
+            "tvshow.nfo : à réécrire (titre, résumé)",
+            "Saison 01/S01E01 - La Mèche.nfo : à réécrire (titre, titre de la série, résumé)",
+            "Saison 01/S01E02 - L'Huile.nfo : laissé tel quel, texte d'une personne (résumé)"
+          ]
+        }
+      ]
+    },
+    "lines": [
+      "Non lu : Les Heures bleues (2021) (le catalogue n'a pas répondu)"
+    ]
+  },
   "library-name-subtitles": {
     "outcome": "success",
     "facts": {

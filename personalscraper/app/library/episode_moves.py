@@ -35,6 +35,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import Final, Protocol, cast
 
 from personalscraper.app.library.listing import on_a_mounted_volume
+from personalscraper.core import disk_space
 from personalscraper.core.filing_port import FiledRecords
 from personalscraper.core.media_types import SIDE_FILE_EXTENSIONS, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import after_prefix, fold_text
@@ -717,7 +718,8 @@ def _carry_across(source: Path, dest: Path) -> None:
     part = part_of(dest)
     part.unlink(missing_ok=True)
     try:
-        shutil.copyfile(source, part)
+        with disk_space.filing_promise(dest.parent, os.lstat(source).st_size, landing=(part,)):
+            shutil.copyfile(source, part)
         was = os.lstat(source)
         os.utime(part, ns=(was.st_atime_ns, was.st_mtime_ns))
         with part.open("rb+") as handle:

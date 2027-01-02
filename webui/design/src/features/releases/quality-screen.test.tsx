@@ -1,8 +1,8 @@
-// The quality screen draws what the server holds — a follow's floor, the default profile's audio — and nothing else.
+// The quality screen draws what the server holds — a follow's choices, the general profile — and nothing else.
 //
 // WHAT THIS HOLDS. The screen drew a floor, three audio tracks and two locks over the browser's own state, and its
 // « Enregistrer » carried a sentence (« Profil enregistré ») and no act (BUGS.md, settings, old rows 651 and 859). A
-// follow's screen now holds its floor alone, the default profile its accepted audio alone, each read from the
+// follow's screen holds what the follow changes, the general profile every part of it, each read from the
 // server's answer; a medium nothing can be sent for has no control. The sentences are written out here, not read back
 // from the catalogue.
 import { createElement } from "react";
@@ -21,15 +21,13 @@ const held = vi.hoisted(() => ({
   request: false,
   // Why the follows were not read, when their read is refused.
   failure: undefined as unknown,
-  audio: { identifier: "acquire:acquire.accepted_audio", value: ["VF"] } as {
-    identifier: string;
-    value: string[];
-  } | null,
+  // The general profile, as its settings hold it; null when they could not be read.
+  general: undefined as Record<string, unknown> | null | undefined,
   rights: true,
   // Whether the account asked for the follow; one that did not still settles it when it pilots every acquisition.
   requester: true,
   own: true,
-  pending: undefined as { value: unknown } | undefined,
+  pending: {} as Record<string, { value: unknown }>,
   waiting: 0,
   // What a save made without network still carries for the follow.
   unsent: undefined as object | undefined,
@@ -65,14 +63,18 @@ vi.mock("../../lib/own-quality", () => ({
     read: held.failure === undefined,
     ...(held.failure === undefined ? {} : { failure: held.failure }),
   }),
-  useAcceptedAudio: () => held.audio,
+  useGeneralProfile: () => ({ data: held.general ?? undefined, isError: held.general === null }),
+  useGeneralSettings: () => (held.general ? {
+    value: held.general,
+    identifiers: Object.fromEntries(Object.keys(held.general).map((part) => [part, part])),
+  } : held.general),
   useHeldProfile: () => [held.unsent, async () => undefined],
   saveProfile: vi.fn(),
-  saveAcceptedAudio: vi.fn(),
+  saveGeneralProfile: vi.fn(),
 }));
 vi.mock("../../lib/pending-edits-door", () => ({
   pendingEdits: () => ({
-    pending: () => held.pending,
+    pending: (identifier: string) => held.pending[identifier],
     waiting: () => held.waiting,
     file: vi.fn(),
     save: vi.fn(),
@@ -128,6 +130,12 @@ const checked = (html: string, attribute: string) =>
     ),
   ].map((match) => match[1]);
 
+/** The general profile as the operator set it on 2027-01-02. */
+const GENERAL = {
+  minResolution: "1080p", audio: ["VF"], sources: ["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"], codecs: ["x265", "x264"],
+  preferredSource: "ranking", preferredCodec: "x265",
+};
+
 const DUNE = {
   title: "Dune",
   kind: "movie",
@@ -141,11 +149,11 @@ beforeEach(() => {
   held.follow = undefined;
   held.ambiguous = false;
   held.request = false;
-  held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
+  held.general = GENERAL;
   held.rights = true;
   held.requester = true;
   held.own = true;
-  held.pending = undefined;
+  held.pending = {};
   held.waiting = 0;
   held.unsent = undefined;
   releases.data = [];
@@ -379,27 +387,42 @@ describe("the address of a title about to be added", () => {
   });
 });
 
-describe("the quality screen opened on the global profile", () => {
-  it("names the profile « profil par défaut », not its id", async () => {
+describe("the quality screen opened on the general profile", () => {
+  /** The options that cannot be changed, by the attribute that names each. */
+  const locked = (html: string, attribute: string) =>
+    [...html.matchAll(new RegExp(`<button[^>]*disabled=""[^>]*${attribute}="([^"]*)"`, "g"))].map((match) => match[1]);
+  const unsaved = /<button[^>]*data-save-profile=""[^>]*disabled=""/;
+
+  it("is named, and holds for every follow", async () => {
     route.name = "global";
     const { note, text } = await readQualityScreen();
-    expect(note).toBe("Profil par défaut"); // french-ok: the header's name for the global profile, a title
-    expect(text).toContain("tous les suivis"); // french-ok: the global profile's scope line
-    expect(text).not.toContain("ce suivi seulement"); // french-ok: the per-follow scope line it must not show
+    expect(note).toBe(i18next.t("screens.profile.generalHeading"));
+    expect(text).toContain(i18next.t("screens.profile.scopeAllFollows"));
+    expect(text).not.toContain(i18next.t("screens.profile.scopeThisFollow"));
   });
 
-  it("draws the accepted audio the configuration holds, and no control the server cannot store", async () => {
+  it("offers every part: resolution, sources, codecs, what comes first, audio", async () => {
     route.name = "global";
-    held.audio = {
-      identifier: "acquire:acquire.accepted_audio",
-      value: ["VF", "VOSTFR"],
-    };
     const { html } = await readQualityScreen();
 
-    expect(checked(html, "data-qaud")).toEqual(["VF", "VOSTFR"]);
-    // NO FLOOR AND NO LOCK: the default profile has no such field on the server.
-    expect(html).not.toContain("data-qres");
-    expect(html).not.toContain("data-qflag");
+    expect(checked(html, "data-qres")).toEqual(["1080p"]);
+    // ITS OWN PAGE FOLLOWS NOTHING: « comme le profil général » is a title's choice alone.
+    expect(html).not.toContain('data-qres=""');
+    expect(checked(html, "data-qkeep")).toEqual([
+      "sources:BluRay", "sources:WEB-DL", "sources:WEBRip", "sources:HDTV", "sources:DVDRip", "codecs:x265", "codecs:x264",
+    ]);
+    expect(checked(html, "data-qfirst")).toEqual(["source:", "codec:x265"]);
+    // WHAT IS NOT ACCEPTED CANNOT COME FIRST.
+    expect(html).not.toContain('data-qfirst="codec:AV1"');
+    expect(checked(html, "data-qaud")).toEqual(["VF"]);
+  });
+
+  it("keeps one value at least in each list", async () => {
+    route.name = "global";
+    held.general = { ...GENERAL, codecs: ["x265"] };
+    const { html } = await readQualityScreen();
+    expect(locked(html, "data-qaud")).toEqual(["VF"]);
+    expect(locked(html, "data-qkeep")).toEqual(["codecs:x265"]);
   });
 
   it("draws what each audio choice accepts on as many lines as it takes", async () => {
@@ -411,57 +434,81 @@ describe("the quality screen opened on the global profile", () => {
     expect(label).not.toContain("whitespace-nowrap");
   });
 
-  it("draws the edit waiting to be saved, and offers the save only then", async () => {
+  it("draws the edits waiting to be saved, and offers the save only then", async () => {
     route.name = "global";
-    const idle = (await readQualityScreen()).html;
-    expect(idle).toMatch(/<button[^>]*data-save-profile=""[^>]*disabled=""/);
+    expect((await readQualityScreen()).html).toMatch(unsaved);
 
-    held.pending = { value: ["VO"] };
+    held.pending = { minResolution: { value: "720p" }, audio: { value: ["VO"] } };
+    held.waiting = 2;
     const { html } = await readQualityScreen();
+    expect(checked(html, "data-qres")).toEqual(["720p"]);
     expect(checked(html, "data-qaud")).toEqual(["VO"]);
-    expect(html).not.toMatch(
-      /<button[^>]*data-save-profile=""[^>]*disabled=""/,
-    );
+    expect(html).not.toMatch(unsaved);
+    expect(html).not.toContain('data-part="profile/others"');
   });
 
-  it("draws no control for a role that does not write the configuration", async () => {
+  it("says how many other settings the same press writes", async () => {
+    route.name = "global";
+    held.pending = { audio: { value: ["VF", "VO"] } };
+    held.waiting = 3;
+    expect((await readQualityScreen()).text).toContain(i18next.t("screens.profile.othersToo", { count: 2 }));
+  });
+
+  it("is said, with no control, to a role that does not write the configuration", async () => {
     route.name = "global";
     held.rights = false;
     const { html, text } = await readQualityScreen();
 
-    expect(html).not.toContain("data-qaud");
+    expect(html).not.toMatch(/data-q(aud|res|keep|first)/);
     expect(html).not.toContain("data-save-profile");
-    expect(text).toContain("Pistes acceptées : VF."); // french-ok: the read-only line
+    expect(text).toContain("1080p ou mieux · VF · toutes les sources · x265, x264 · x265 d'abord"); // french-ok: generalWords
+  });
+
+  it("says it could not be read, and offers to ask again", async () => {
+    route.name = "global";
+    held.general = null;
+    const { text } = await readQualityScreen();
+    expect(text).toContain(i18next.t("screens.profile.generalSubject"));
+    expect(text).toContain(i18next.t("surfaces.error.retry"));
   });
 });
 
-describe("« Enregistrer » on the global profile, beside other settings waiting", () => {
-  it("says how many other settings the same press writes", async () => {
-    route.name = "global";
-    held.pending = { value: ["VF", "VO"] };
-    held.waiting = 3;
-    const { text, html } = await readQualityScreen();
-    expect(html).toContain('data-part="profile/others"');
-    expect(text).toContain(i18next.t("screens.profile.othersToo", { count: 2 }));
+describe("a title beside the general profile", () => {
+  it("says what the general profile is, and that it changes this title alone", async () => {
+    route.name = "tmdb:438631";
+    held.follow = { ...DUNE, ownQuality: null, quality: null };
+    const { html, text } = await readQualityScreen();
+
+    expect(html).toMatch(/data-part="profile\/general">1080p ou mieux/); // french-ok: screens.profile.orBetter
+    expect(checked(html, "data-qres")).toEqual([""]);
+    expect(text).toContain("Comme le profil général1080p ou mieux"); // french-ok: the option, and what it stands for
+    expect(text).toContain("Ce que vous changez ici ne vaut que pour ce suivi"); // french-ok: his words
+    expect(html).toMatch(/data-part="profile\/changes">rien</); // french-ok: screens.profile.changesNothing
   });
 
-  it("says nothing of it when the audio is the only edit waiting", async () => {
-    route.name = "global";
-    held.pending = { value: ["VF", "VO"] };
-    held.waiting = 1;
-    expect((await readQualityScreen()).html).not.toContain('data-part="profile/others"');
+  it("leads who reads the settings to the general profile, and nobody else", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    expect((await readQualityScreen()).html).toContain('data-profile="global"');
+    held.rights = false;
+    expect((await readQualityScreen()).html).not.toContain('data-profile="global"');
   });
-});
 
-describe("the hint under « no floor of mine »", () => {
-  it("is no longer than the hints that hold on one line at 320 px", async () => {
-    // The label's hint is drawn on one line and clipped past it: a hint longer than the floors' own is cut on
-    // a narrow phone, where it read « Le profil par défaut, ou le plancher d'un… ».
-    await i18next.changeLanguage("fr");
-    const longest = Math.max(
-      ...["hint720", "hint1080", "hint2160"].map((key) => i18next.t(`screens.profile.${key}`).length),
-    );
-    expect(i18next.t("screens.profile.noFloorHint").length).toBeLessThanOrEqual(longest);
+  it("counts the candidates the general resolution keeps where nobody chose one", async () => {
+    route.name = "tmdb:438631";
+    held.follow = { ...DUNE, ownQuality: null, quality: null };
+    releases.data = [{ resolution: "1080p" }, { resolution: "720p" }];
+    expect((await readQualityScreen()).text).toContain("1 sur 2"); // french-ok: the rendered fraction
+    held.follow = { ...DUNE, ownQuality: "any", quality: "any" };
+    expect((await readQualityScreen()).text).toContain("2 sur 2"); // french-ok: the rendered fraction
+  });
+
+  it("knows whether a resolution moves the one in force", async () => {
+    const { floorMoves } = await import("./quality-screen");
+    // Alone, whatever is chosen applies; under another's higher one, only a higher one does.
+    expect(floorMoves("720p", { ownQuality: null, quality: null }, "1080p")).toBe(true);
+    expect(floorMoves(null, { ownQuality: "720p", quality: "2160p" }, "1080p")).toBe(false);
+    expect(floorMoves("2160p", { ownQuality: null, quality: "1080p" }, "720p")).toBe(true);
   });
 });
 
@@ -482,7 +529,7 @@ describe("the quality screen opened on a follow", () => {
     const { html, text } = await readQualityScreen();
 
     expect(checked(html, "data-qres")).toEqual(["1080p"]);
-    expect(text).toContain("En vigueur : 2160p"); // french-ok: the floor in force
+    expect(text).toContain("Résolution en vigueur\u00a0: 2160p"); // french-ok: the floor in force
   });
 
   it("draws no audio track and no lock: a follow stores a floor alone", async () => {
@@ -541,7 +588,7 @@ describe("the quality screen opened on a follow", () => {
 
     expect(html).not.toContain("data-qres");
     expect(html).not.toContain("data-save-profile");
-    expect(text).toContain("de plancher à régler"); // french-ok: the reason no floor is offered
+    expect(text).toContain("de qualité à régler"); // french-ok: the reason no floor is offered
   });
 
 });
@@ -569,8 +616,8 @@ describe("the quality screen's count of kept candidates", () => {
     route.name = "tmdb:438631";
     held.follow = DUNE;
     releases.data = [
-      { resolution: "1080p", language: "VF" },
-      { resolution: "720p", language: "VO" },
+      { resolution: "2160p", language: "VF" },
+      { resolution: "1080p", language: "VO" },
     ];
     const { text } = await readQualityScreen();
     expect(text).toContain(`${LABEL}1 sur 2`); // french-ok: the rendered fraction
@@ -590,13 +637,13 @@ describe("the quality screen's count of kept candidates", () => {
 // défaut », « Candidats retenus par ce profil » stayed empty for ever, and the scope and the rule note spoke of a
 // follow that does not exist.
 describe("the quality screen opened on a key no follow carries", () => {
-  it("names no default profile, and says nothing of a follow that does not exist", async () => {
+  it("names no general profile, and says nothing of a follow that does not exist", async () => {
     route.name = "tvdb:1";
     held.follow = undefined;
     releases.data = undefined;
     const { note, text } = await readQualityScreen();
     expect(note).toBe(i18next.t("screens.profile.unknownMedium"));
-    expect(note).not.toBe(i18next.t("screens.profile.defaultProfile"));
+    expect(note).not.toBe(i18next.t("screens.profile.generalHeading"));
     expect(text).toContain(i18next.t("screens.profile.notFollowed"));
     expect(text).not.toContain(i18next.t("screens.profile.scopeThisFollow"));
     expect(text).not.toContain(i18next.t("screens.profile.candidatesKept"));
@@ -617,7 +664,7 @@ describe("« Enregistrer », while its write is out", () => {
   /** The save action's markup. */
   async function action(saving: boolean): Promise<string> {
     await i18next.changeLanguage("fr");
-    const { SaveAction } = await import("./quality-screen");
+    const { SaveAction } = await import("./save-action");
     return renderToStaticMarkup(createElement(SaveAction, { offered: true, saving, outcome: null, onSave: () => undefined }));
   }
 
@@ -670,19 +717,6 @@ describe("the quality screen over a read that failed", () => {
       expect(text).toContain(i18next.t("surfaces.error.retry"));
     } finally {
       held.failure = undefined;
-    }
-  });
-
-  it("says the audio setting could not be read, and offers to ask again", async () => {
-    route.name = "global";
-    const kept = held.audio;
-    held.audio = null;
-    try {
-      const { text } = await readQualityScreen();
-      expect(text).toContain(i18next.t("screens.profile.audioSubject"));
-      expect(text).toContain(i18next.t("surfaces.error.retry"));
-    } finally {
-      held.audio = kept;
     }
   });
 });

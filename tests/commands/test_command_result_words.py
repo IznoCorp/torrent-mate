@@ -47,6 +47,7 @@ PRINTED = [
     LIBRARY / "audit.py",
     LIBRARY / "maintenance.py",
     LIBRARY / "keep_best_copy.py",
+    LIBRARY / "fix_nfo_language.py",
     LIBRARY / "name_subtitles.py",
     LIBRARY / "recategorize.py",
     LIBRARY / "doctor.py",

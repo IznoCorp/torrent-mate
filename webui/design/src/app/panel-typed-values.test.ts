@@ -67,7 +67,7 @@ vi.mock("../lib/verbs", () => ({
 }));
 vi.mock("../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/account")>()),
-  heldRights: () => ({ known: true, forbidden: [], holds: () => true }),
+  heldRights: () => ({ known: true, forbidden: [], holds: () => true, holdsAny: () => true }),
 }));
 vi.mock("../lib/store-access", () => ({
   useUiState: () => ({}), useStoreContent: () => 0,

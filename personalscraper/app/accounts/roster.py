@@ -187,6 +187,8 @@ class RosterService:
                 account.id, except_id=None, now=now, because=SessionEndReason.PASSWORD_RESET
             )
         log.info("account_password_reset", account_id=account.id, sessions_revoked=revoked, by=actor.account_id)
+        # ITS OPEN TABS ARE TOLD NOW: the event reaches no revoked session, and each is closed as it is delivered.
+        self._bus.emit(OwnAccountMoved(account_ids=(account.id,)))
 
     @requires("setAccountAccess")
     def set_account_access(self, actor: Actor, account_id: str, *, allowed: bool) -> AccountSummaryView:

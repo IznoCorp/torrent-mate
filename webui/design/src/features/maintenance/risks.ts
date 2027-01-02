@@ -21,6 +21,7 @@ const PIP: Record<string, string> = {
   ro: "success",
   write: "info",
   destructive: "danger",
+  rewrite: "danger",
 };
 
 /**

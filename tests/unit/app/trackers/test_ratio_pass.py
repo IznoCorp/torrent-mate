@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import shutil
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -31,6 +32,7 @@ from personalscraper.conf.models.api_config import (
 )
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.rwk import RwkConfig, RwkTracker, RwkTrackerConfig
+from personalscraper.core import disk_space
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests.fixtures.torrent_scope import PRODUCTION
@@ -680,3 +682,30 @@ def test_a_take_stopped_right_after_the_client_has_it_counts_in_the_day(
 
     assert [one["hash"] for one in world.client.added] == [f"{1:040x}"]
     assert reasons(world) == ["batch_reached"]
+
+
+@pytest.mark.parametrize("ahead", ["filing", "download"])
+def test_what_is_under_way_takes_the_room_before_a_ratio_release(world: World, ahead: str) -> None:
+    """A filing, or a download under way, goes before RWK: its room is not RWK's, and a filing ignores RWK's."""
+    world.trackers["v3x"] = Listing([release(1)])
+    world.free = 100 * GIB
+    if ahead == "download":
+        world.client.hold("e" * 40, 90 * GIB, [])
+        world.client.items[-1] = replace(world.client.items[-1], progress=0.0, state="downloading")
+        world.runner().run("r1", by_hand=False)
+    else:
+        with disk_space.filing_promise(world.folder, 90 * GIB, landing=()):
+            world.runner().run("r1", by_hand=False)
+
+    assert reasons(world) == ["floor_reached"]
+    assert world.client.added == []
+
+
+def test_a_ratio_download_under_way_takes_nothing_from_a_filing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The filing of a real medium counts on the room RWK's own torrents have still to write."""
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: disk_space.DiskUsage(200 * GIB, 100 * GIB, 100 * GIB))
+    world.client.hold("e" * 40, 90 * GIB, ["rwk-prod"])
+    world.client.items[-1] = replace(world.client.items[-1], progress=0.0, state="downloading")
+
+    assert disk_space.free_for_module(world.folder, world.client.every_torrent()) == 10 * GIB
+    assert disk_space.free_for_filing(world.folder) == 100 * GIB

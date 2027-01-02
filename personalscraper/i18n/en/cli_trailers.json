@@ -23,7 +23,7 @@
     "all_ok": "All {{existing}} trailers verified OK."
   },
   "vertical": {
-    "help": "Move the vertical trailers out of their folders: no trailer rather than a vertical one.\n\nA trial unless --apply is given. Each one the index reads as vertical is read again from its file, rotation included; a doubt keeps it. A removed trailer is kept on its disk, where it can be given back or deleted. The hourly job asks for a trailer again where none is left.",
+    "help": "Move the vertical trailers out of their folders: no trailer rather than a vertical one.\n\nA dry run unless --apply is given. Each one the index reads as vertical is read again from its file, rotation included; a doubt keeps it. A removed trailer is kept on its disk, where it can be given back or deleted. The hourly job asks for a trailer again where none is left.",
     "apply_help": "Move them; without it nothing is written.",
     "would_remove": "would remove",
     "removed": "removed",

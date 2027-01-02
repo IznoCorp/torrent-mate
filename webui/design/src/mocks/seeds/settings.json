@@ -687,6 +687,85 @@
       },
       {
         "file": "acquire",
+        "key": "acquire.accepted_audio",
+        "type": "list",
+        "raw": [
+          "VF"
+        ]
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.min_resolution",
+        "type": "text",
+        "raw": "1080p",
+        "choices": [
+          "any",
+          "720p",
+          "1080p",
+          "2160p"
+        ]
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.accepted_sources",
+        "type": "list",
+        "raw": [
+          "BluRay",
+          "WEB-DL",
+          "WEBRip",
+          "HDTV",
+          "DVDRip"
+        ],
+        "choices": [
+          "BluRay",
+          "WEB-DL",
+          "WEBRip",
+          "HDTV",
+          "DVDRip"
+        ]
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.accepted_codecs",
+        "type": "list",
+        "raw": [
+          "x265",
+          "x264"
+        ],
+        "choices": [
+          "x265",
+          "x264",
+          "AV1"
+        ]
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.preferred_source",
+        "type": "text",
+        "raw": "ranking",
+        "choices": [
+          "ranking",
+          "BluRay",
+          "WEB-DL",
+          "WEBRip",
+          "HDTV",
+          "DVDRip"
+        ]
+      },
+      {
+        "file": "acquire",
+        "key": "acquire.preferred_codec",
+        "type": "text",
+        "raw": "x265",
+        "choices": [
+          "ranking",
+          "x265",
+          "x264",
+          "AV1"
+        ]
+      },
+      {
+        "file": "acquire",
         "key": "acquire.max_episode_size_gb",
         "type": "number",
         "raw": 3.0

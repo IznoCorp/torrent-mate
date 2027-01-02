@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from enum import StrEnum
 from importlib import resources
 from pathlib import Path
@@ -24,6 +25,7 @@ from personalscraper.i18n import Language, _catalogue
 from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.indexer.whole_videos import Fault
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
+from personalscraper.maintenance.nfo_language import Element, NotRewritten
 from personalscraper.maintenance.subtitle_names import NotNamed
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReasonCode
@@ -49,6 +51,8 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.name_subtitles.kept": NotNamed,
+    "cli_library.nfo_language.element": Element,
+    "cli_library.nfo_language.kept": NotRewritten,
     "cli_library.recategorize.refused": Why,
     "cli_trailers.vertical": Outcome,
     "cli_library.trial.reason": UnreadReason,
@@ -437,3 +441,40 @@ def test_no_french_value_keeps_the_dry_run_token() -> None:
         if token.search(french.replace("--dry-run", ""))
     ]
     assert not kept, "\n".join(kept)
+
+
+def _english_texts() -> list[tuple[str, str]]:
+    """Every English string the command line prints, with its catalogue and key.
+
+    Returns:
+        ``(catalogue.key, text)`` pairs, the placeholders' names taken out.
+    """
+    found: list[tuple[str, str]] = []
+
+    def walk(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            for key, child in node.items():
+                walk(child, f"{path}.{key}")
+        else:
+            found.append((path, re.sub(r"\{\{.*?\}\}", "{{}}", str(node))))
+
+    for entry in resources.files("personalscraper.i18n").joinpath("en").iterdir():
+        if entry.name.endswith(".json"):
+            walk(json.loads(entry.read_text(encoding="utf-8")), entry.name.removesuffix(".json"))
+    return found
+
+
+def test_english_has_no_french_quotation_marks() -> None:
+    """An English sentence quotes with its own marks (lot english-interface, 2027-01-02)."""
+    assert [key for key, text in _english_texts() if re.search("[«»]", text)] == []
+
+
+def test_english_refusals_and_reasons_use_the_words_of_the_interface() -> None:
+    """A refusal or a reason reads the same in a terminal and on a screen: film, show, title, file, rerun."""
+    refused = re.compile(
+        r"\b(movies?|(?<!-)series|mediums?(?! confidence)|shelv\w*|relaunch\w*|commanded)\b|sharing (obligation|rules)",
+        re.IGNORECASE,
+    )
+    said = [(key, text) for key, text in _english_texts() if key.startswith(("cli_reasons.", "cli_refusals."))]
+    assert said
+    assert [key for key, text in said if refused.search(text)] == []
