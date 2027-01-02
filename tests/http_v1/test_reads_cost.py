@@ -323,3 +323,41 @@ def test_the_deck_reads_the_follows_once_for_all_its_cards(
     few = cost()
     deck(3, 9)
     assert cost() == few
+
+
+def test_an_incomplete_show_something_comes_for_reads_its_catalogue_once(
+    test_config: Config, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its catalogue and its held episodes were read again to count what is on its way."""
+    client = v1_client(role="admin")
+    _asked_seasons(test_config, client, 1, 1)
+    with closing(sqlite3.connect(str(test_config.indexer.db_path))) as conn:
+        conn.execute(
+            "INSERT INTO media_item(id,kind,title,title_sort,year,category_id,external_ids_json,date_created,"
+            "date_modified) VALUES (1,'show','T','T',2020,'x','{\"tvdb\": {\"series_id\": \"7001\"}}',1,1)"
+        )
+        conn.execute("INSERT INTO season(id,item_id,number) VALUES (1,1,1)")
+        conn.execute("INSERT INTO episode(id,season_id,number) VALUES (1,1,1)")
+        conn.execute("INSERT INTO media_release(id,episode_id) VALUES (1,1)")
+        conn.execute("INSERT INTO disk(uuid,label,mount_path,is_mounted) VALUES ('u','D','/nowhere',1)")
+        conn.execute("INSERT INTO path(disk_id,rel_path) VALUES (1,'x')")
+        conn.execute(
+            "INSERT INTO media_file(release_id,path_id,filename,size_bytes,mtime_ns,oshash,scan_generation,"
+            "last_verified_at) VALUES (1,1,'a.mkv',1000000000,1,'a',1,1)"
+        )
+        conn.commit()
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        conn = store._ensure_open()
+        conn.execute(
+            "INSERT INTO catalogue_show(provider,provider_id,fetched_at,last_attempt_at) VALUES ('tvdb','7001',1,1)"
+        )
+        conn.executemany(
+            "INSERT INTO catalogue_episode(provider,provider_id,season,episode,air_date) VALUES ('tvdb','7001',1,?,?)",
+            [(1, "2020-01-01"), (2, "2020-01-08")],
+        )
+
+    _, statements, listed = _cost_of(client, "/library/incomplete", monkeypatch)
+    asked = sum("FROM catalogue_episode" in one and "'7001'" in one for one in statements)
+
+    assert (listed, asked) == (1, 1)
+    assert client.get("/library/incomplete").json()[0]["onItsWay"] == 1
