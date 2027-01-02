@@ -4354,10 +4354,10 @@ export interface components {
         /** @description Why every deletion is refused for now. */
         DeletionsHeld: {
             /**
-             * @description `waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: it holds fewer than half of the torrents that still owe, so it is not whole yet; `disk_away`: a library disk is not there; `unread`: something else, which the log names
+             * @description `waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: more than a tenth of the torrents that still owe are not in it, so it is not whole yet; `disk_away`: a library disk is not there; `unsettled`: the video of a torrent taken in archives is found nowhere in the library, and it may owe its seeding; `unread`: something else, which the log names
              * @enum {string}
              */
-            cause: "waiting" | "client_silent" | "client_short" | "disk_away" | "unread";
+            cause: "waiting" | "client_silent" | "client_short" | "disk_away" | "unsettled" | "unread";
             /** @description the disk that is away, by its configured id; with `disk_away` alone */
             disk: string | null;
             /** @description how many torrents still owed their seeding in the restored store; with `client_short` alone */

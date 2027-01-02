@@ -2571,6 +2571,7 @@
               "client_silent",
               "client_short",
               "disk_away",
+              "unsettled",
               "unread"
             ],
             "title": "Cause",
