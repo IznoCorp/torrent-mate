@@ -470,5 +470,8 @@ export const trailerPlace = cva(
     "desk:@max-[56rem]/port:ml-0 desk:@max-[56rem]/port:mt-[40px]",
 );
 
-/** The acts at the head of the second column: nothing stands above them to be set apart from. */
-export const sheetActsPlace = cva("desk:mt-0 desk:pt-0 desk:border-t-0");
+/**
+ * The acts at the head of the second column: nothing stands above them to be set apart from.
+ * WITH NO ACT FOR THIS ACCOUNT, the place is not drawn: its rule stood alone at the foot of the sheet.
+ */
+export const sheetActsPlace = cva("not-has-[>*]:hidden desk:mt-0 desk:pt-0 desk:border-t-0");

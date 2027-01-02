@@ -13,14 +13,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 
-import { heldRights } from "../lib/account";
 import { addressOf, addressSeam, isScreenPath } from "../lib/addresses";
 import { panelFitsBeside } from "../lib/beside";
 import { fillDockedDoor, followListBesidePanel, type DockedPanel } from "../lib/docked-list";
 import { panelLeft } from "../lib/panel-opening";
-import { mayRead } from "../lib/rights";
 import { bridge, panel, toast } from "../lib/shell-doors";
 import { namedBy, needsFor, producerFor } from "../ui/panel/contract";
+import { askNeeds } from "./ask-needs";
 import { addressedProducer } from "./addressed-producers";
 import { reopenAddressedPanel } from "./addressed-panels";
 import { createDockedChoice } from "./docked-choice";
@@ -92,8 +91,7 @@ export function installDockedDetail(store: Store, queryClient: QueryClient): Doc
   const read = async (key: string): Promise<void> => {
     const from = addressedProducer(key);
     if (from !== null) {
-      await Promise.all(needsFor(from.kind, from.subject).filter((need) => mayRead(need, heldRights))
-        .map((need) => queryClient.prefetchQuery(need)));
+      await askNeeds(queryClient, needsFor(from.kind, from.subject));
     }
     if (produced(key) === null) unreadable.add(key);
     else unreadable.delete(key);

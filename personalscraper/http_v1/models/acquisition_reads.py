@@ -381,7 +381,9 @@ class SuggestionReasonModel(ContractModel):
         airs_on: The day that season starts, or started.
     """
 
-    code: Literal["similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now", "new_season"]
+    code: Literal[
+        "similar_to_viewed", "similar_to_owned", "similar_to_followed", "on_plex_watchlist", "popular_now", "new_season"
+    ]
     titles: list[str]
     count: int | None
     season: int | None

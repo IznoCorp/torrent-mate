@@ -8,20 +8,21 @@ import i18next from "../../i18n";
 import type { Schemas } from "../../lib/contract-schemas";
 import { PlayingTab } from "./now-tab";
 import { PlaybackDetail, ViewingDetail } from "./detail";
+import { HistoryTab } from "./history-tab";
 import { PlaybackPage } from "./page";
 import { SeenBy } from "./seen-by";
 import { ViewingRow } from "./rows";
 import { latestQuery, playbacksQuery, viewersQuery, type Now } from "./queries";
 import { remoteDevicesQuery } from "./remote-queries";
 
-const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false, chosen: "", tab: "now", remoteOn: false }));
+const ui = vi.hoisted(() => ({ rights: [] as string[], beside: false, chosen: "", tab: "now", query: "", remoteOn: false }));
 
 vi.mock("../../lib/beside", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/beside")>()),
   useBeside: () => ui.beside,
 }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ playChosen: ui.chosen, playTab: ui.tab }), writeUiState: () => undefined,
+  useUiState: () => ({ playChosen: ui.chosen, playTab: ui.tab, playQuery: ui.query }), writeUiState: () => undefined,
 }));
 
 vi.mock("../../lib/account", () => ({
@@ -58,6 +59,7 @@ beforeEach(async () => {
   ui.rights = ["playback.view"];
   ui.remoteOn = false;
   ui.tab = "now";
+  ui.query = "";
   ui.beside = false;
   ui.chosen = "";
 });
@@ -65,7 +67,7 @@ beforeEach(async () => {
 describe("a playback", () => {
   it("says who, on what, where it stands and how it is sent, in plain words", () => {
     const html = now({ playbacks: [PLAYBACK] });
-    for (const said of ["Minuit à Port-Clair", "2024 · film", "Théo · Télé de la chambre<",
+    for (const said of ["Minuit à Port-Clair", "2024 · Film", "Théo · Télé de la chambre<",
       "1:18:40 / 1:50:55", "En pause", "Converti", "7,6\u00a0Mb/s"]) expect(html).toContain(said);
     expect(html).not.toContain('data-part="playback/empty"');
   });
@@ -209,5 +211,19 @@ describe("« Vu par » with no total from the sheet", () => {
       ] }],
     ]);
     expect(html).toContain("8 sur 27");
+  });
+});
+
+describe("the history's search and filters", () => {
+  const drawnTab = () => drawn(createElement(HistoryTab));
+
+  it("stand where every other list's do: as wide as the page, not set in twice", () => {
+    expect(drawnTab()).toMatch(/class="[^"]*-mx-7[^"]*" data-part="playback\/filters"/);
+  });
+
+  it("offer the cross that empties the search, as every other list does", () => {
+    expect(drawnTab()).not.toContain("data-clear-filter");
+    ui.query = "phare"; // french-ok: a word typed by a reader
+    expect(drawnTab()).toContain('data-clear-filter="playQuery"');
   });
 });

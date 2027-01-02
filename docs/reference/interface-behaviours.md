@@ -59,8 +59,10 @@ l'application […] on a interdiction de réinventer des nouveaux comportements 
   of the reader's or the operator's home or household; the library is never said to be the reader's (it is « la
   médiathèque »); a title is « disponible », never « at yours »; what plays on the server's own network is « en
   local », and nothing is said of the rest. `i18n/for-everyone.test.ts` refuses the other words.
-- A suggestion is drawn from the library or from the reader's own follows, never from another account's. What the reader
-  chose themselves (their Plex list) is a list of its own, not a suggestion.
+- A suggestion is drawn from what the reader watched on Plex, from the library or from the reader's own follows, never
+  from another account's viewing or follow: no card, reason, count, total nor absence tells what another watched, the
+  Admin included. The reader's own come first. What the reader chose themselves (their Plex list) is a list of its own,
+  not a suggestion.
 - Red is for what is broken. What waits for an answer is neutral, and says what is waited for.
 - Advanced information (how a medium was identified, what a tracker counted) is for the right `library.details`.
 - What an account has no right to is not drawn, rather than drawn as refused.

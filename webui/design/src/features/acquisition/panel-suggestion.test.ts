@@ -81,3 +81,13 @@ describe("the panel of a title of the Plex watchlist", () => {
     expect(said("show", "held")).toContain(follow);
   });
 });
+
+// READ AS EACH ACCOUNT, 2027-01-02: every panel that opens on a title wears its poster, and this one alone wore none.
+describe("the suggestion panel's poster", () => {
+  it("is the one its card draws", () => {
+    const suggestion = { id: "s1", title: "Silo", year: 2023, kind: "show", poster: "/silo.webp", rating: null,
+      why: { code: "similar_to_owned", titles: [], count: null } } as unknown as Schemas["Suggestion"];
+    const cache = { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never;
+    expect(producerFor("suggestion")?.("s1", cache)?.poster).toEqual({ t: "Silo", k: "show", source: "/silo.webp" });
+  });
+});

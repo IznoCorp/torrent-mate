@@ -88,6 +88,7 @@ from personalscraper.acquire._store_rows import (
 from personalscraper.acquire._suggestion_store import _SuggestionSubStore
 from personalscraper.acquire._synopsis_store import _SynopsisSubStore
 from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _TrackerObservationSubStore
+from personalscraper.acquire._viewed_store import _ViewedSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
 from personalscraper.acquire.desired import (
@@ -2286,6 +2287,7 @@ class ConcreteAcquireStore:
         self._torrent_uploads: _TorrentUploadSubStore | None = None
         self._ratio: _RatioSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
+        self._viewed: _ViewedSubStore | None = None
         self._explore: _ExploreSubStore | None = None
         self._synopses: _SynopsisSubStore | None = None
         self._tracker_observations: _TrackerObservationSubStore | None = None
@@ -2480,6 +2482,13 @@ class ConcreteAcquireStore:
         if self._suggestions is None:
             self._suggestions = _SuggestionSubStore(self._ensure_open(), _write_tx)
         return self._suggestions
+
+    @property
+    def viewed(self) -> _ViewedSubStore:
+        """``viewed_suggestion`` sub-store: the cards the titles watched bring (ensures open)."""
+        if self._viewed is None:
+            self._viewed = _ViewedSubStore(self._ensure_open(), _write_tx)
+        return self._viewed
 
     @property
     def explore(self) -> _ExploreSubStore:

@@ -187,6 +187,9 @@ there.
 
 ---
 
+Apart from the watchlist, the suggestions draw on what the account watched (`app/acquisition/viewed_titles.py`, from
+the viewings of its own Plex person): its own alone, none once it is cut or unlinked.
+
 ## The server's identifier
 
 `PlexClient.machine_identifier()` — `GET <PLEX_URL>/identity` with the operator's server token →

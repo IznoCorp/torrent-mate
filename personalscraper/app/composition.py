@@ -1650,6 +1650,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.viewed_titles import viewed_seeds  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
@@ -1852,6 +1853,7 @@ def _build_acquisition_services(
             refresh_cron=lambda: scheduled_cron(JobId.SUGGESTIONS_REFRESH, current_environment(), schedules()),
             held=lambda: held_titles(LibraryIndex(index_db)),
             watchlist=lambda actor: app_store.plex_watchlist.rows(actor.account_id),
+            viewed=lambda actor, store: viewed_seeds(app_store, actor.account_id, store.catalogue, now=time.time()),
             new_seasons=NewSeasons(open_index=LibraryIndex(index_db).reader, open_store=open_store).read,
         ),
         sources=RecommendationSources(config=config, open_store=open_store),

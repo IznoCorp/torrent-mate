@@ -3458,10 +3458,10 @@ export interface components {
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {
             /**
-             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, is announced or lately out; `popular_now`: no title held brought it, it is popular now; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, is announced or lately out; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
-            code: "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now" | "new_season";
+            code: "similar_to_viewed" | "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now" | "new_season";
             /** @description the titles the reason rests on, which the words name; the first is the one emphasised when no `count` is given. Empty when the server can name none */
             titles: string[];
             /** @description how many titles recommend this one, which the words then emphasise; null when they were not counted */

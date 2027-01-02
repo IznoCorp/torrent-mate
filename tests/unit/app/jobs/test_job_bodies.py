@@ -228,6 +228,11 @@ def test_suggestions_gives_its_counts(test_config: Config, tmp_path: Path) -> No
     assert row.counts == [counts]
     assert len(warnings) == 1
     assert reports == [{**counts, "fresh": False}]
+    # Every figure the run gives has its word on the page, in both languages.
+    for language in ("fr", "en"):
+        words = json.loads(Path(f"webui/design/src/i18n/{language}.json").read_text(encoding="utf-8"))
+        told = words["screens"]["run"]["count"]
+        assert [key for key in ("withdrawn",) if key not in told and f"{key}_other" not in told] == []
 
 
 @pytest.mark.parametrize(

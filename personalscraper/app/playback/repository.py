@@ -456,6 +456,49 @@ class PlaybackRepository:
             self._conn.execute("UPDATE viewing SET history_key = ? WHERE id = ?", (row[1], viewing_id))
 
     @serialised
+    def watched(self, people: Collection[int], *, marked_within: float) -> list[tuple[Any, ...]]:
+        """Read what some people's viewings say of each film and episode, for the suggestions.
+
+        The first row of a batch marked by hand is not flagged: a row of Plex's history the same person's marked one
+        follows within ``marked_within`` seconds is said marked too.
+
+        Args:
+            people: Whose.
+            marked_within: How close a marked row follows the one that began its batch.
+
+        Returns:
+            ``(kind, provider, provider_id, item_key, season, episode, at, marked, finished, title)`` of each, the
+            item being the film's or the show's and the title the film's or the show's.
+        """
+        if not people:
+            return []
+        return self._conn.execute(
+            "SELECT kind, provider, provider_id, CASE kind WHEN 'episode' THEN show_key ELSE rating_key END,"  # noqa: S608
+            f" season, episode, {_WHEN},"
+            " marked OR (source = 'plex' AND EXISTS (SELECT 1 FROM viewing AS next"
+            " WHERE next.person_id = viewing.person_id AND next.source = 'plex' AND next.marked"
+            " AND next.ended_at >= viewing.ended_at AND next.ended_at < viewing.ended_at + ?)),"
+            " finished OR history_key IS NOT NULL,"
+            " CASE kind WHEN 'episode' THEN show_title ELSE title END"
+            f" FROM viewing WHERE person_id IN ({_marks(len(people))})",
+            (marked_within, *sorted(people)),
+        ).fetchall()
+
+    @serialised
+    def every_item_id(self) -> dict[str, dict[str, str]]:
+        """Read the ids kept of every Plex item.
+
+        Returns:
+            Item → provider → id.
+        """
+        found: dict[str, dict[str, str]] = {}
+        for item, provider, provider_id in self._conn.execute(
+            "SELECT item_key, provider, provider_id FROM plex_item_id"
+        ):
+            found.setdefault(item, {})[provider] = provider_id
+        return found
+
+    @serialised
     def last_plex_end(self, person_id: int, before: float) -> float | None:
         """Read when a person's previous row of Plex's history was.
 
