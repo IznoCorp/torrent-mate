@@ -75,7 +75,6 @@ def run(
         index_factory: Opens the library index the seeds are read through.
         on_warning: Told that no recommendation provider is configured, in words.
         on_report: Told the run's summary (asked, failed, stored, remaining, fresh, withdrawn, details_remaining,
-            viewed_asked, viewed_failed, viewed_stored, viewed_remaining,
             synopses_stored, synopses_remaining).
 
     Returns:
@@ -108,7 +107,9 @@ def run(
                 popular=popular_titles(app_context.provider_registry),
                 rejected=_rejections(config),
             )
-            viewed = refresh_viewed(
+            # NOTHING OF IT IS TOLD: the run's figures are read by whoever sees the system, and these would tell how
+            # much others watched. Its log keeps totals alone.
+            refresh_viewed(
                 store,
                 _watched(config, store, now),
                 providers,
@@ -125,7 +126,7 @@ def run(
                 _synopsis_clients(app_context.provider_registry),
                 language=config.scraper.language,
                 now=now,
-                calls=viewed.calls_left,
+                calls=report.calls_left,
             )
         finally:
             store.close()
@@ -138,10 +139,6 @@ def run(
             "fresh": report.fresh,
             "withdrawn": report.withdrawn,
             "details_remaining": report.details_remaining,
-            "viewed_asked": viewed.asked,
-            "viewed_failed": viewed.failed,
-            "viewed_stored": viewed.stored,
-            "viewed_remaining": viewed.remaining,
             "synopses_stored": synopses_stored,
             "synopses_remaining": synopses_remaining,
         }
@@ -151,7 +148,7 @@ def run(
         if row is not None:
             row.record_counts(counts)
     # Every call refused or unreachable: the run settles "error" with its counts (row 916).
-    return JobResult(1 if report.asked + viewed.asked == 0 and report.failed + viewed.failed > 0 else 0, counts)
+    return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
 
 
 def _watched(config: Config, store: AcquireStore, now: float) -> list[list[ViewedSeed]]:

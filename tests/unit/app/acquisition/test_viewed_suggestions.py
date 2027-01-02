@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.acquire.viewed_suggestions import REASK_S, ViewedReport, refresh_viewed
+from personalscraper.acquire.viewed_seeds import SeedWeight
+from personalscraper.acquire.viewed_suggestions import REASK_S, ViewedReport, ViewedSeed, refresh_viewed
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.app.accounts.model import PlexLink
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
@@ -402,3 +403,127 @@ def test_the_lists_apart_hold_no_card_of_what_was_watched(
 
     for apart in ("plex", "seasons"):
         assert service.read(_actor(_MINE), None, apart=apart).items == ()
+
+
+@pytest.mark.parametrize(
+    ("kind", "viewing", "held", "asked"),
+    [
+        ("show", {"provider": "tmdb"}, MediaRef(tvdb_id=5013, tmdb_id=13), "13"),
+        ("movie", {"provider": "imdb", "provider_id": "tt0000013"}, MediaRef(tmdb_id=13, imdb_id="tt0000013"), "13"),
+    ],
+    ids=["a show seen under tmdb, held under tvdb too", "a film seen under imdb, held under tmdb too"],
+)
+def test_a_title_the_library_knows_by_more_ids_is_asked_once_and_read(
+    tmp_path: Path,
+    app_store: AppStore,
+    acquire: ConcreteAcquireStore,
+    kind: str,
+    viewing: dict[str, str],
+    held: MediaRef,
+    asked: str,
+) -> None:
+    """Four daily runs: one ask, the card kept, and the reader sees it."""
+    for number in range(1, 4 if kind == "show" else 2):
+        _watch(app_store, _MINE, 13, kind=kind, episode=number, at=_NOW - (100 - number) * _DAY, **viewing)
+    media = MediaType.TV if kind == "show" else MediaType.MOVIE
+    provider = _Provider("tmdb", {asked: [_rec("701", "Card 701", media, provider="tmdb")]})
+
+    for day in range(4):
+        watched = watched_by_accounts(app_store, acquire.catalogue, now=_NOW + day * _DAY)
+        refresh_viewed(acquire, watched, [provider], now=_NOW + day * _DAY, calls=10, held=[(held, kind)])
+
+    assert [seed for seed, _ in provider.calls] == [asked]
+    cards = _read(_service(tmp_path, app_store), _MINE).items
+    assert ("701", "similar_to_viewed") in [(card.provider_id, card.reason) for card in cards]
+
+
+class _Failing(_Provider):
+    """A source that fails one title's ask with an HTTP status, and answers the others nothing."""
+
+    def __init__(self, status: int, on: str | None = None, name: str = "tmdb") -> None:
+        super().__init__(name, {})
+        self.status, self.on = status, on
+
+    def get_recommendations(self, media_id: str, media_type: MediaType = MediaType.MOVIE) -> list:
+        """Record the ask, then fail it when it is the one told, every one when none is."""
+        self.calls.append((media_id, media_type))
+        if self.on in (None, media_id):
+            raise ApiError(provider=self.provider_name, http_status=self.status, message="no")
+        return []
+
+
+def test_a_source_that_says_too_many_stops_the_run_there(app_store: AppStore, acquire: ConcreteAcquireStore) -> None:
+    """What was answered is marked; the title refused and those after it wait for the next run."""
+    for number in range(4):
+        _watch(app_store, _MINE, 100 + number, at=_NOW - (100 + number) * _DAY)
+    provider = _Failing(429, on="101")
+
+    report = _run(app_store, acquire, provider)
+
+    assert [seed for seed, _ in provider.calls] == ["100", "101"]
+    assert set(acquire.viewed.asked_at()) == {"movie:tmdb:100"}
+    assert report.remaining == 3
+
+
+def test_a_spent_bound_asks_nothing(app_store: AppStore, acquire: ConcreteAcquireStore) -> None:
+    """With no call left, no title is asked and all stay due."""
+    _watch(app_store, _MINE, 100)
+    _watch(app_store, _MINE, 101)
+    provider = _answers(f100=["700"], f101=["701"])
+
+    watched = watched_by_accounts(app_store, acquire.catalogue, now=_NOW)
+    report = refresh_viewed(acquire, watched, [provider], now=_NOW, calls=0)
+
+    assert (provider.calls, report.remaining, acquire.viewed.asked_at()) == ([], 2, {})
+
+
+def test_a_source_refused_keeps_what_every_later_title_had(app_store: AppStore, acquire: ConcreteAcquireStore) -> None:
+    """The source refused on the first title is not asked for the second, which loses nothing for it."""
+    _watch(app_store, _MINE, 100)
+    _watch(app_store, _MINE, 101, at=_NOW - 200 * _DAY)
+    _run(app_store, acquire, _answers(f100=["700"], f101=["701"]))
+    stamped = acquire.viewed.asked_at()
+    refusing, silent = _Failing(403, name="trakt"), _Provider("tmdb", {})
+    watched = watched_by_accounts(app_store, acquire.catalogue, now=_NOW + REASK_S)
+    # Trakt is asked by IMDb id.
+    known = [(MediaRef(tmdb_id=one, imdb_id=f"tt{one:07d}"), "movie") for one in (100, 101)]
+
+    refresh_viewed(acquire, watched, [refusing, silent], now=_NOW + REASK_S, calls=10, held=known)
+
+    assert len(refusing.calls) == 1
+    assert sorted(row.provider_id for row in acquire.viewed.rows()) == ["700", "701"]
+    assert acquire.viewed.asked_at() == stamped
+
+
+def test_a_failed_ask_names_no_watched_title_in_the_log(
+    app_store: AppStore, acquire: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log says which source failed and how, never for which title."""
+    _watch(app_store, _MINE, 987654)
+
+    with caplog.at_level("DEBUG"):
+        _run(app_store, acquire, _Failing(503))
+
+    assert "ask_failed" in caplog.text and "987654" not in caplog.text
+
+
+def test_a_source_that_says_too_many_after_an_empty_answer_leaves_the_title_due(acquire: ConcreteAcquireStore) -> None:
+    """The second source was not heard: the title is not marked as answered."""
+    seed = ViewedSeed(MediaRef(tmdb_id=13, imdb_id="tt0000013"), "movie", SeedWeight.WHOLE, _NOW - _DAY, "Film 13")
+
+    report = refresh_viewed(acquire, [[seed]], [_Provider("tmdb", {}), _Failing(429, name="trakt")], now=_NOW, calls=10)
+
+    assert (acquire.viewed.asked_at(), report.remaining) == ({}, 1)
+
+
+def test_one_title_two_accounts_see_under_different_ids_is_asked_once_for_both(acquire: ConcreteAcquireStore) -> None:
+    """Each reader finds the cards under the key their own viewing bears."""
+    short = ViewedSeed(MediaRef(tmdb_id=13), "show", SeedWeight.WHOLE, _NOW - _DAY, "Show 13")
+    long = ViewedSeed(MediaRef(tvdb_id=5013, tmdb_id=13), "show", SeedWeight.WHOLE, _NOW - _DAY, "Show 13")
+    provider = _Provider("tmdb", {"13": [_rec("701", "Card 701", MediaType.TV, provider="tmdb")]})
+
+    for day in range(3):
+        refresh_viewed(acquire, [[short], [long]], [provider], now=_NOW + day * _DAY, calls=10)
+
+    assert [seed for seed, _ in provider.calls] == ["13"]
+    assert sorted(row.seed_key for row in acquire.viewed.rows()) == ["show:tmdb:13", "show:tvdb:5013"]

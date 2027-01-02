@@ -11,8 +11,8 @@ deck, its seeds nor its sources' outcomes.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, cast
 
 from personalscraper.acquire.domain import FollowKind
 from personalscraper.acquire.suggestions_refresh import (
@@ -20,7 +20,6 @@ from personalscraper.acquire.suggestions_refresh import (
     HeldTitle,
     Recommender,
     SheetTitleReader,
-    _ask,
     _Budget,
     _carried,
     _complete_details,
@@ -56,6 +55,8 @@ __all__ = [
 
 #: A source's « no such id ».
 _NOT_FOUND: Final = 404
+#: A source's « too many requests ».
+_TOO_MANY: Final = 429
 #: The watched titles asked in one run, every account together.
 VIEWED_PER_RUN: Final = 20
 #: The most cards one watched title brings.
@@ -115,7 +116,7 @@ class ViewedReport:
         asked: Provider calls that answered.
         failed: Provider calls that failed.
         stored: Cards written.
-        remaining: Titles due that this run's bound left for later.
+        remaining: Titles due that this run left for later: its bounds, or a source that said too many.
         calls_left: What is left of the run's bound on completing calls.
     """
 
@@ -126,25 +127,25 @@ class ViewedReport:
     calls_left: int = 0
 
 
-def _joined(seed: ViewedSeed, known: Mapping[tuple[str, ...], MediaRef]) -> ViewedSeed:
-    """Give a watched title the ids the library knows it by, beside its own.
+def _joined(ref: MediaRef, kind: str, known: Mapping[tuple[str, ...], MediaRef]) -> MediaRef:
+    """Give a watched title's ids those the library knows it by, beside its own, to ask a source by.
 
     Args:
-        seed: The watched title.
+        ref: The viewing's ids.
+        kind: ``"movie"`` or ``"show"``.
         known: The library's ids by each token.
 
     Returns:
-        It, with the ids it lacked.
+        Every id of either; the viewing's own where both name one.
     """
-    other = next((known[token] for token in seed.tokens if token in known), None)
+    other = next((known[token] for token in _identity(ref, cast("FollowKind", kind)) if token in known), None)
     if other is None:
-        return seed
-    ref = MediaRef(
-        tvdb_id=seed.ref.tvdb_id or other.tvdb_id,
-        tmdb_id=seed.ref.tmdb_id or other.tmdb_id,
-        imdb_id=seed.ref.imdb_id or other.imdb_id,
+        return ref
+    return MediaRef(
+        tvdb_id=ref.tvdb_id or other.tvdb_id,
+        tmdb_id=ref.tmdb_id or other.tmdb_id,
+        imdb_id=ref.imdb_id or other.imdb_id,
     )
-    return replace(seed, ref=ref)
 
 
 class _Viewed:
@@ -185,20 +186,25 @@ def _due(
     queues = [
         iter(sorted((s for s in seeds if last(s) < 0 or now - last(s) >= REASK_S), key=last)) for seeds in accounts
     ]
-    picked: dict[str, ViewedSeed] = {}
-    due: set[str] = set()
+    picked: list[ViewedSeed] = []
+    taken: set[str] = set()  # the ids of the titles picked
+    seen: set[str] = set()  # the ids of the titles due
+    due = 0
     while queues:
         standing = []
         for queue in queues:
             for seed in queue:
-                due.add(seed.key)
-                if seed.key not in picked:
+                ids = viewed_keys(seed.ref, seed.kind)
+                due += seen.isdisjoint(ids)
+                seen |= ids
+                if taken.isdisjoint(ids):
                     if len(picked) < limit:
-                        picked[seed.key] = seed
+                        picked.append(seed)
+                        taken |= ids
                     standing.append(queue)
                     break
         queues = standing
-    return list(picked.values()), len(due) - len(picked)
+    return picked, due - len(picked)
 
 
 def refresh_viewed(
@@ -240,34 +246,61 @@ def refresh_viewed(
     known = {token: ref for ref, kind in held for token in _identity(ref, kind)}
     askable = [
         [
-            full
+            seed
             for seed in seeds
-            if any(_native_id(one, (full := _joined(seed, known)).ref) is not None for one in providers)
+            if any(_native_id(one, _joined(seed.ref, seed.kind, known)) is not None for one in providers)
         ]
         for seeds in accounts
     ]
     picked, remaining = _due(askable, asked_at, now, max_seeds)
     previous = {_identity_of(row): row for row in [*store.viewed.rows(), *_deck(store)]}
-    asked = failed = stored = 0
+    asked = failed = stored = done = 0
     refused: set[str] = set()
     for seed in picked:
-        seed_of = _Seed(ref=seed.ref, kind=seed.kind, reason="similar_to_owned", key=seed.key)
+        if not budget.left:
+            break
+        # ASKED BY EVERY ID THE LIBRARY KNOWS, WRITTEN UNDER THE VIEWING'S OWN: the one key its reader holds.
+        ref = _joined(seed.ref, seed.kind, known)
+        seed_of = _Seed(ref=ref, kind=seed.kind, reason="similar_to_owned", key=seed.key)
         media_type = MediaType.MOVIE if seed.kind == "movie" else MediaType.TV
         answered = broke = False
         found = []
+        # ONE TITLE, EVERY KEY A READER HOLDS IT UNDER: two accounts may see it under different ids.
+        mine = viewed_keys(seed.ref, seed.kind)
+        views = [one for seeds in accounts for one in seeds if not mine.isdisjoint(viewed_keys(one.ref, one.kind))]
         for provider in providers:
-            media_id = _native_id(provider, seed.ref)
-            if media_id is None or provider.provider_name in refused:
+            if not budget.left:
+                broke = True  # no call left: nothing more is asked, of this source or the next
+                break
+            media_id = _native_id(provider, ref)
+            if media_id is None:
                 continue
-            recommendations = _ask(provider, media_id, media_type, seed_of)
-            if isinstance(recommendations, ApiError) and recommendations.http_status == _NOT_FOUND:
+            if provider.provider_name in refused:
+                broke = True  # it says nothing of this title either
+                continue
+            try:
+                recommendations = provider.get_recommendations(media_id, media_type)
+            except Exception as exc:  # noqa: BLE001 — fail-soft: one bad title must not stop the run
+                status = exc.http_status if isinstance(exc, ApiError) else None
+                if status == _TOO_MANY:
+                    failed += 1
+                    broke = True
+                    budget.stop()  # NO HAMMERING: the run asks nothing more, the title stays due
+                    break
+                if status != _NOT_FOUND:
+                    failed += 1
+                    broke = True
+                    if status in AUTH_HTTP_STATUSES:
+                        refused.add(provider.provider_name)
+                    # NEVER THE TITLE: the log is not where what somebody watched is told.
+                    log.warning(
+                        "acquire.viewed_suggestions.ask_failed",
+                        provider=provider.provider_name,
+                        status=status,
+                        error=type(exc).__name__,
+                    )
+                    continue
                 recommendations = []  # the source knows no such title: an answer
-            if isinstance(recommendations, Exception):
-                failed += 1
-                broke = True
-                if isinstance(recommendations, ApiError) and recommendations.http_status in AUTH_HTTP_STATUSES:
-                    refused.add(provider.provider_name)
-                continue
             asked += 1
             answered = True
             rows = [row for one in recommendations if (row := _row_of(one, seed_of, now)) is not None]
@@ -279,9 +312,14 @@ def refresh_viewed(
                 break
         # A FAILED ASK SAYS NOTHING OF WHAT THE TITLE BRINGS: its cards stand, and it stays due.
         if found or (answered and not broke):
-            store.viewed.forget(viewed_keys(seed.ref, seed.kind))
-            store.viewed.replace(seed.key, [_carried(row, previous) for row in found], now)
+            store.viewed.forget({key for one in views for key in viewed_keys(one.ref, one.kind)})
+            for key in {one.key for one in views}:
+                store.viewed.replace(key, [_carried(row, previous) for row in found], now)
             stored += len(found)
+        elif not budget.left:
+            break  # this title was not answered for: it and those after it wait for the next run
+        done += 1
+    remaining += len(picked) - done
     _complete_details(_Viewed(store), cards, show_titles, now, budget)
     log.info("acquire.viewed_suggestions.done", asked=asked, failed=failed, stored=stored, remaining=remaining)
     return ViewedReport(asked, failed, stored, remaining, budget.left)

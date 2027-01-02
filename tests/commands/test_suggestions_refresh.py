@@ -1555,10 +1555,6 @@ class TestCommand:
             "fresh": False,
             "withdrawn": 0,
             "details_remaining": 0,
-            "viewed_asked": 0,
-            "viewed_failed": 0,
-            "viewed_stored": 0,
-            "viewed_remaining": 0,
             "synopses_stored": 0,
             "synopses_remaining": 0,
         }

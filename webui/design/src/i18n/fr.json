@@ -2322,6 +2322,7 @@
       "unmatched_other": "{{count}} non identifiés",
       "counted": "{{name}} : {{count}}",
       "count": {
+        "withdrawn": "suggestions retirées",
         "ratio_seen": "releases lues",
         "ratio_free": "gratuites",
         "ratio_taken": "prises",
