@@ -163,6 +163,17 @@ function rememberReload(servedBuildIdentity: string): void {
   globalThis.window.name = `${RELOADED_FOR}:${servedBuildIdentity}`;
 }
 
+/** Forgets a reload into another application, once this one is served again: put back a second time, it is followed too. */
+function forgetAnotherApplication(): void {
+  if (rememberedReload() !== ANOTHER_APPLICATION) return;
+  try {
+    globalThis.sessionStorage.removeItem(RELOADED_FOR);
+  } catch (unavailable) {
+    void unavailable;
+  }
+  globalThis.window.name = "";
+}
+
 /**
  * Asks the worker to finish caching the shell.
  *
@@ -203,7 +214,10 @@ async function servedBuild(): Promise<string | null> {
     const answer = await askTheHost(SERVED_BUILD, { cache: "no-store" });
     if (!answer.ok) return null;
     const body = (await answer.json().catch(() => null)) as { build?: unknown } | null;
-    if (typeof body?.build === "string") return body.build;
+    if (typeof body?.build === "string") {
+      forgetAnotherApplication();
+      return body.build;
+    }
     return (await askTheHost(OWN_HEALTH, { cache: "no-store" })).status === NOT_FOUND ? ANOTHER_APPLICATION : null;
   } catch (unreachable) {
     return null;

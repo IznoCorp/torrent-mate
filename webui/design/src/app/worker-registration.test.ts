@@ -155,6 +155,29 @@ describe("another application served at this address", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("is followed again when it is put back a second time in the same page's life", async () => {
+    const kept = new Map<string, string>();
+    /** One document of the tab: a reload begins another, over the same memory. */
+    async function opened(former: boolean): Promise<void> {
+      vi.resetModules();
+      world({ standalone: false, served: __BUILD_ID__, hasWaiting: false });
+      vi.stubGlobal("sessionStorage", {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => void kept.set(key, value),
+        removeItem: (key: string) => void kept.delete(key),
+      });
+      if (former) anotherPage(404);
+      await boot();
+    }
+    await opened(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    await opened(true);
+    expect(reload, "not twice for the same change").not.toHaveBeenCalled();
+    await opened(false);
+    await opened(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("is not one where this application's server still answers, or nobody does", async () => {
     for (const health of [200, 502]) {
       vi.resetModules();

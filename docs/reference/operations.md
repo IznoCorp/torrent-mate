@@ -334,7 +334,7 @@ worker is served at v0's worker's address (`/sw.js`).
 | Signing in | asked once: v1 never reads v0's session (`tm_session`), which is left in the browser for the way back |
 | A former address | v1's sign-in page, then the home. Signed in, the addresses v1 does not serve (`/control`, `/pipeline`, `/config`, `/scraping`, `/registry`, `/medias`, `/systeme`, `/controle`) say « introuvable » with a link home: no redirection, his ruling |
 | Notifications | v0 had none: nothing rings twice. v1 proposes them, and each person allows them on each device |
-| The way back | the next opening, or the page taken back in hand, is v0 again, its session still good if it was less than 30 days old |
+| The way back | the next opening, or the page taken back in hand (the sign-in page too), is v0 again, its session still good if it was less than 30 days old |
 
 What no code can do, and is said to the people instead:
 

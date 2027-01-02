@@ -30,6 +30,23 @@
     form.password.value = '';
     form.password.focus();
   }
+  // ANOTHER APPLICATION PUT AT THIS ADDRESS, the former version on the way back: its server answers a page where
+  // this one's says its build, and does not know this one's health. Nobody can sign in from here any more, so the
+  // page becomes the one served. Looked at when the page is taken back in hand, and each minute it stays open: the
+  // application's own check (`app/worker-registration.ts`) is in the bundles, which this page does not load.
+  function another() {
+    if (document.visibilityState !== 'visible') return;
+    fetch('/build.json', { cache: 'no-store' }).then(function (answer) {
+      if (!answer.ok) return;
+      return answer.json().then(function () {}, function () {
+        return fetch('/api/v1/health', { cache: 'no-store' }).then(function (health) {
+          if (health.status === 404) location.reload();
+        });
+      });
+    }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', another);
+  setInterval(another, 60000);
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     if (!form.checkValidity()) return;

@@ -230,6 +230,27 @@ def test_left_open_it_becomes_this_application_once_taken_back(
     page.locator(SIGN_IN).wait_for(state="attached", timeout=PAGE_TIMEOUT_MS)
 
 
+def test_put_back_over_the_sign_in_page_it_takes_its_place_too(
+    address: tuple[OneAddress, str, str], context: BrowserContext
+) -> None:
+    """The change leaves every phone on that page: nobody can sign in from it once the former one is back."""
+    served, origin, _ = address
+    served.former = False
+    page = context.new_page()
+    page.goto(origin + "/")
+    page.locator(SIGN_IN).wait_for(state="attached")
+    page.evaluate("navigator.serviceWorker.ready.then(() => 1)")
+    page.wait_for_function("navigator.serviceWorker.controller !== null")
+    page.evaluate(TAKEN_BACK)
+    page.wait_for_timeout(1_000)
+    assert page.locator(SIGN_IN).count() == 1, "this application still answers: the page stays"
+    served.former = True
+
+    page.evaluate(TAKEN_BACK)
+
+    page.locator(FORMER).wait_for(timeout=PAGE_TIMEOUT_MS)
+
+
 def test_the_former_application_put_back_takes_its_place_again(
     address: tuple[OneAddress, str, str], context: BrowserContext
 ) -> None:
