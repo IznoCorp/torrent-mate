@@ -18,6 +18,9 @@ export { asMediaKind, type MediaKind };
    worth reaching, so nothing deeper is read. */
 const DEPTH = 3;
 
+/** A record of a cached answer, and the medium it names. */
+type HeldRecord = { record: Record<string, unknown>; medium: CarriedIdentity };
+
 /**
  * Every record of a cached answer that names a medium and carries its identifiers.
  *
@@ -26,9 +29,9 @@ const DEPTH = 3;
  *     depth: How many more levels may be walked.
  *
  * Yields:
- *     What each record knows of its medium.
+ *     What each record knows of its medium, and the record.
  */
-function* identified(value: unknown, depth: number): Generator<CarriedIdentity> {
+function* identified(value: unknown, depth: number): Generator<HeldRecord> {
   if (value === null || typeof value !== "object" || depth < 0) return;
   const candidates = Array.isArray(value) ? value : [value];
   for (const candidate of candidates) {
@@ -37,11 +40,14 @@ function* identified(value: unknown, depth: number): Generator<CarriedIdentity> 
     const named = record.t ?? record.title;
     if (typeof named === "string" && record.ids !== null && typeof record.ids === "object") {
       yield {
-        title: named,
-        poster: typeof record.poster === "string" ? record.poster : null,
-        ids: record.ids as CarriedIdentity["ids"],
-        kind: asMediaKind(record.kind ?? record.k),
-        year: typeof record.year === "number" ? record.year : null,
+        record,
+        medium: {
+          title: named,
+          poster: typeof record.poster === "string" ? record.poster : null,
+          ids: record.ids as CarriedIdentity["ids"],
+          kind: asMediaKind(record.kind ?? record.k),
+          year: typeof record.year === "number" ? record.year : null,
+        },
       };
     }
   }
@@ -57,7 +63,7 @@ function* identified(value: unknown, depth: number): Generator<CarriedIdentity> 
  * Yields:
  *     What each record knows of its medium; one medium comes once per read that lists it.
  */
-function* everyHeld(): Generator<CarriedIdentity> {
+function* everyHeld(): Generator<HeldRecord> {
   for (const query of sharedQueryClient?.getQueryCache?.().getAll() ?? []) yield* identified(query.state.data, DEPTH);
 }
 
@@ -88,8 +94,20 @@ export function carriesIdentity(medium: { ids?: Identifiers; kind?: unknown }, a
  *     Its title, poster, identifiers and kind, or null when no landed read carries that medium.
  */
 export function heldMedium(address: ProviderAddress): CarriedIdentity | null {
-  for (const held of everyHeld()) if (carriesIdentity(held, address)) return held;
+  for (const { medium } of everyHeld()) if (carriesIdentity(medium, address)) return medium;
   return null;
+}
+
+/**
+ * Whether a list served a medium without being able to say that the library holds it (`ExploreTitle.state`).
+ *
+ * @param address The medium's provider, its identifier there, and its kind when known.
+ * @returns True when a landed read lists it so.
+ */
+export function isPossessionUnknown(address: ProviderAddress): boolean {
+  for (const { record, medium } of everyHeld())
+    if (record.tmdbId !== undefined && record.state === "unknown" && carriesIdentity(medium, address)) return true;
+  return false;
 }
 
 /** Where one medium is reached: its provider, its identifier there, and its kind when something knows it. */

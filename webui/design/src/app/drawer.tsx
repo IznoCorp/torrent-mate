@@ -184,9 +184,12 @@ export function NavigationDrawer(): ReactElement {
       <nav ref={navigation} className={drawerNavigation()}>
         {groups.map((group) => (
           <div key={group.key} className={drawerGroup()}>
-            <p className={drawerGroupTitle({ collapsed })}>
-              {t(`navigation.groups.${group.key}`)}
-            </p>
+            {/* ONE GROUP NEEDS NO NAME: « SUPERVISION » stood over a guest's only line. */}
+            {groups.length === 1 ? null : (
+              <p className={drawerGroupTitle({ collapsed })}>
+                {t(`navigation.groups.${group.key}`)}
+              </p>
+            )}
             {group.rows.map((row) => {
               const badge = row.badge ? row.badge() : 0;
               return (
@@ -249,8 +252,9 @@ export function NavigationDrawer(): ReactElement {
           sends, and worded by `lib/served-identity.ts`, which also owns the
           case where nothing published one. `known` is forwarded as a `data-*`
           so a rule can tell the two apart without reading the words — by
-          PRESENCE, like every other boolean state attribute here. */}
-      <div
+          PRESENCE, like every other boolean state attribute here. ADVANCED
+          INFORMATION: an account without that right is not shown it. */}
+      {rights.holds("library.details") ? <div
         className={`${drawerIdentity()} ${drawerUnfoldedOnly({ collapsed })}`}
         data-part="shell/served-identity"
         data-known={identity.known || undefined}
@@ -258,7 +262,7 @@ export function NavigationDrawer(): ReactElement {
         <p className={drawerIdentityLabel()}>{identity.label}</p>
         <p className={drawerIdentityPrimary()}>{identity.primary}</p>
         <p className={drawerIdentitySecondary()}>{identity.secondary}</p>
-      </div>
+      </div> : null}
     </Drawer>
   );
 }

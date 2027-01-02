@@ -90,8 +90,8 @@ describe("what a pending follow says of its last search", () => {
 });
 
 describe("the count of searches on a follow's card", () => {
-  it("prints the count where a search ran", async () => {
-    expect(await textOf([pending], null)).toContain(i18next.t("screens.acquisition.searchesMany", { count: 5 }));
+  it("is its panel's alone: on the row it cut the next episode's date", async () => {
+    expect(await textOf([pending], null)).not.toContain(i18next.t("screens.acquisition.searchesMany", { count: 5 }));
   });
 
   it("prints no « 0 recherche » for a follow no search ran for", async () => {
