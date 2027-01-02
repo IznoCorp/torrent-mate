@@ -32,11 +32,12 @@ const ANSWERS = {
   "/api/v1/system/dependencies": [],
 };
 
-/** The page drawn over the answers above. */
-function drawn(): string {
+/** The page drawn over the answers above, save those still on their way. */
+function drawn(awaited: readonly string[] = []): string {
   const client = new QueryClient();
   installSharedQueryClient(client);
-  for (const [address, answer] of Object.entries(ANSWERS)) client.setQueryData([address], answer);
+  for (const [address, answer] of Object.entries(ANSWERS))
+    if (!awaited.some((one) => address.endsWith(one))) client.setQueryData([address], answer);
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SystemPage)));
 }
 
@@ -77,6 +78,14 @@ describe("the index of Système", () => {
   it("leaves out the line of a page the account may not open", () => {
     seen.held = new Set(["system.view"]);
     expect(line(drawn(), 'data-page="cfg"')).toBe("");
+  });
+
+  // « À regarder » stands over the index: landing after it, it pushed every line down under the thumb.
+  it.each(["locks", "services", "disks", "index-health", "dependencies"])("is not drawn before the block over it is known (%s)", (read) => {
+    const html = drawn([read]);
+    expect(html).toContain('data-part="surface/reading"');
+    expect(html).not.toContain("data-system-section");
+    expect(html).not.toContain('data-section="attention"');
   });
 
   it("draws the section asked for alone, with its way back", () => {

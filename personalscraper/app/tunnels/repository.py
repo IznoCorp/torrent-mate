@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.model import (
@@ -169,6 +169,10 @@ def _tracks_read(raw: str | None) -> TracksRead | None:
     )
 
 
+#: The codes this version knows, read once: a journey list reads them for each of its journeys.
+_KNOWN_REASONS: Final = frozenset(code.value for code in StepReasonCode)
+
+
 def _lacks(kept: str | None) -> tuple[StepReason, ...]:
     """Read what a journey lacks.
 
@@ -178,11 +182,10 @@ def _lacks(kept: str | None) -> tuple[StepReason, ...]:
     Returns:
         Them; a code this version does not know (another version wrote it) is left out, never a journey unread.
     """
-    known = {code.value for code in StepReasonCode}
     return tuple(
         StepReason(StepReasonCode(one["code"]), one["params"])
         for one in json.loads(kept or "[]")
-        if one["code"] in known
+        if one["code"] in _KNOWN_REASONS
     )
 
 

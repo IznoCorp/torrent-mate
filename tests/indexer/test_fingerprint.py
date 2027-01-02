@@ -16,7 +16,10 @@ import struct
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from personalscraper.core.macos_io import disable_cache
+from personalscraper.indexer import fingerprint
 from personalscraper.indexer.fingerprint import (
     OSHASH_EXTENSIONS,
     fingerprint_tier1,
@@ -270,3 +273,35 @@ class TestDisableCache:
             # fd -1 is always invalid — the kernel returns EBADF.
             # Must not raise.
             disable_cache(-1)
+
+
+def test_oshash_sums_each_chunk_in_one_reading(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Word by word, sixteen thousand calls a file were most of a full scan's processor time."""
+    video = tmp_path / "video.mkv"
+    video.write_bytes(bytes(range(256)) * 1024)
+    calls: list[str] = []
+    real = fingerprint.struct
+
+    class Counted:
+        """``struct``, counting its calls."""
+
+        def __getattr__(self, name: str) -> object:
+            """Note the call.
+
+            Args:
+                name: The function asked for.
+
+            Returns:
+                It, counted.
+            """
+            function = getattr(real, name)
+            return lambda *args: calls.append(name) or function(*args)
+
+    monkeypatch.setattr(fingerprint, "struct", Counted())
+
+    hashed = fingerprint.oshash(video)
+
+    words = [int.from_bytes(video.read_bytes()[i : i + 8], "little") for i in range(0, 65536, 8)]
+    tail = [int.from_bytes(video.read_bytes()[-65536:][i : i + 8], "little") for i in range(0, 65536, 8)]
+    assert hashed == f"{(video.stat().st_size + sum(words) + sum(tail)) % 2**64:016x}"
+    assert len(calls) == 2
