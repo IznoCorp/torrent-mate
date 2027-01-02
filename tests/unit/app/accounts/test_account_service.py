@@ -29,6 +29,7 @@ from personalscraper.app.accounts.roles import RoleService
 from personalscraper.app.accounts.roster import RosterService
 from personalscraper.app.accounts.sessions import SessionService
 from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, AppRefusal, RefusalCode
+from personalscraper.app.playback.model import Circle
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import Language
@@ -1416,3 +1417,88 @@ class TestRosterChanged:
         assert len(said) == 2
         roles.delete_role(admin, created.id)
         assert len(said) == 3
+
+
+def _home_profile(store: AppStore, number: int = 33, name: str = "Sofa", circle: Circle = Circle.HOME) -> int:
+    """A Plex profile the server knows.
+
+    Args:
+        store: The store.
+        number: The server's number and plex.tv's.
+        name: Its name, invented.
+        circle: Whose it is.
+
+    Returns:
+        TorrentMate's number of it.
+    """
+    return store.playback.put_person(number, plex_id=number, name=name, circle=circle, now=0)
+
+
+class TestSharedPlexProfiles:
+    """A Plex profile shared by several accounts, which only an Admin sets (2027-01-02)."""
+
+    def test_an_admin_reads_what_may_be_given_and_what_each_account_has(
+        self, store: AppStore, accounts: RosterService, admin: Actor, published: list[AccountRightsChanged]
+    ) -> None:
+        sofa = _home_profile(store)
+        _home_profile(store, 44, "Friend", Circle.FRIEND)
+
+        summary = accounts.set_shared_profile(admin, "account-guest", sofa, shared=True)
+        roster = accounts.read_roster(admin)
+
+        assert summary.shared_profiles == (sofa,)
+        assert [(one.id, one.name) for one in roster.plex_profiles or ()] == [(sofa, "Sofa")]
+        given = {one.id: one.shared_profiles for one in roster.accounts}
+        assert given == {
+            "account-admin": (),
+            "account-manager": (),
+            "account-household": (),
+            "account-guest": (sofa,),
+        }
+        assert published == []
+
+    def test_one_profile_goes_to_several_accounts_and_is_taken_back(
+        self, store: AppStore, accounts: RosterService, admin: Actor
+    ) -> None:
+        sofa = _home_profile(store)
+        accounts.set_shared_profile(admin, "account-guest", sofa, shared=True)
+        accounts.set_shared_profile(admin, "account-household", sofa, shared=True)
+        accounts.set_shared_profile(admin, "account-household", sofa, shared=True)
+
+        assert accounts.set_shared_profile(admin, "account-guest", sofa, shared=False).shared_profiles == ()
+        assert store.playback.shared_with("account-household") == {sofa}
+
+    def test_a_manager_who_is_not_admin_neither_reads_nor_sets_them(
+        self, store: AppStore, accounts: RosterService, manager: Actor
+    ) -> None:
+        sofa = _home_profile(store)
+
+        refusal = _refusal(lambda: accounts.set_shared_profile(manager, "nobody", sofa, shared=True))
+        roster = accounts.read_roster(manager)
+
+        assert refusal.code is RefusalCode.ACCOUNT_PROFILES_ADMIN_ONLY
+        assert roster.plex_profiles is None
+        assert all(one.shared_profiles is None for one in roster.accounts)
+
+    def test_an_unknown_account_or_a_profile_not_offered_is_not_found(
+        self, store: AppStore, accounts: RosterService, admin: Actor
+    ) -> None:
+        sofa = _home_profile(store)
+        friend = _home_profile(store, 44, "Friend", Circle.FRIEND)
+
+        unknown = _refusal(lambda: accounts.set_shared_profile(admin, "nobody", sofa, shared=True))
+        refused = _refusal(lambda: accounts.set_shared_profile(admin, "account-guest", friend, shared=True))
+
+        assert unknown.code is RefusalCode.ACCOUNT_UNKNOWN
+        assert refused.code is RefusalCode.ACCOUNT_PROFILE_UNKNOWN
+        assert store.playback.shared_with("account-guest") == set()
+
+    def test_a_deleted_accounts_rows_leave_with_it(
+        self, store: AppStore, accounts: RosterService, admin: Actor
+    ) -> None:
+        sofa = _home_profile(store)
+        accounts.set_shared_profile(admin, "account-guest", sofa, shared=True)
+
+        accounts.delete_account(admin, "account-guest")
+
+        assert store.playback.shared_with("account-guest") == set()

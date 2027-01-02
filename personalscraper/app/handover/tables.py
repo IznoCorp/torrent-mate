@@ -108,6 +108,7 @@ APP: Final[dict[str, tuple[str, str]]] = {
     "schedule_state": (LEFT, _ENVIRONMENT),
     "scrape_decision": (LEFT, "about the preprod's staging"),
     "session": (LEFT, _ENVIRONMENT),
+    "shared_plex_profile": (LEFT, "an Admin's setting on this environment's accounts, set again in production"),
     "suggestion_rejection": (CARRIED, "a title a person refused, never to be proposed to them again"),
     "tunnel": (LEFT, _JOURNEY),
     "tunnel_block": (LEFT, _JOURNEY),

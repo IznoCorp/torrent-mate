@@ -20,6 +20,7 @@ from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.model import Account, PlexLink
 from personalscraper.app.accounts.passwords import PASSWORD_MINIMUM
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.playback.model import Circle
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from tests._doubles.ceiling import make_read_only
@@ -95,6 +96,7 @@ class TestReadAccounts:
             "role": {"id": "local-guest", "kind": "ordinary", "rights": ["library.read"]},
             "signInKind": "local",
             "signInAllowed": True,
+            "sharedProfiles": [],
         }
         assert [role["id"] for role in body["roles"]] == [
             "admin",
@@ -675,6 +677,44 @@ class TestSetAccountAccess:
         assert response.json()["code"] == "account.own_access"
 
 
+class TestSetAccountSharedProfile:
+    """``PUT /accounts/{accountId}/shared-profiles/{profileId}`` — ``setAccountSharedProfile``, an Admin's act."""
+
+    def test_an_admin_gives_a_profile_and_the_roster_says_it(self, v1_client: Callable[..., TestClient]) -> None:
+        """200 with the account's profiles; the roster lists what may be given."""
+        client = v1_client(role="admin")
+        _add_account(client, "account-guest", "local-guest")
+        sofa = _services(client).app_store.playback.put_person(
+            33, plex_id=33, name="Sofa", circle=Circle.HOME, now=0
+        )
+
+        response = client.put(f"/accounts/account-guest/shared-profiles/{sofa}", json={"shared": True})
+
+        assert response.status_code == 200
+        assert response.json()["sharedProfiles"] == [sofa]
+        roster = client.get("/accounts").json()
+        assert roster["plexProfiles"] == [{"id": sofa, "name": "Sofa"}]
+
+    def test_a_manager_who_is_not_admin_is_403(self, v1_client: Callable[..., TestClient]) -> None:
+        """403 ``account.profiles_admin_only``; its roster carries neither field."""
+        client = v1_client(rights=frozenset({Right.ACCOUNTS_MANAGE}))
+
+        response = client.put("/accounts/nope/shared-profiles/1", json={"shared": True})
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "account.profiles_admin_only"
+        roster = client.get("/accounts").json()
+        assert "plexProfiles" not in roster
+        assert all("sharedProfiles" not in one for one in roster["accounts"])
+
+    def test_a_profile_not_offered_is_404(self, v1_client: Callable[..., TestClient]) -> None:
+        """404 ``account.profile_unknown``."""
+        response = v1_client(role="admin").put("/accounts/account-1/shared-profiles/999", json={"shared": True})
+
+        assert response.status_code == 404
+        assert response.json()["code"] == "account.profile_unknown"
+
+
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
@@ -689,6 +729,7 @@ class TestSetAccountAccess:
         ("DELETE", "/roles/requester", None),
         ("POST", "/accounts/account-1/password", {"password": _PASSWORD}),
         ("PUT", "/accounts/account-1/access", {"signInAllowed": False}),
+        ("PUT", "/accounts/account-1/shared-profiles/1", {"shared": True}),
     ],
 )
 def test_every_write_on_the_read_only_clone_is_forbidden(

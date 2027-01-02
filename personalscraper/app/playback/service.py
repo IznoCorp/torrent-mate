@@ -18,7 +18,6 @@ from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.library.one_title import TitleBook
 from personalscraper.app.playback.listener import HEARD_AT_SETTING, IDLE_S, PLEX_SETTING
 from personalscraper.app.playback.model import (
-    Circle,
     Device,
     DeviceRow,
     MediumPerson,
@@ -31,6 +30,7 @@ from personalscraper.app.playback.model import (
     ViewingQuery,
     ViewingRow,
 )
+from personalscraper.app.playback.shared import Link, is_person, shareable
 from personalscraper.app.playback.shelf import PlexShelf
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.identity import MediaRef
@@ -45,8 +45,6 @@ _AVATAR: Final = "https://plex.tv/users/{uuid}/avatar"
 
 #: The relay of Plex's picture of an episode, by the show's provider id.
 _STILL_ROUTE: Final = "/api/v1/media/{provider}/{provider_id}/episodes/{season}/{episode}/still"
-#: The link of one account: its plex.tv id, whether it owns the server, and its plex.tv uuid.
-type Link = tuple[int, bool, str]
 #: Whether the reader may command or end the playback on a device.
 type May = Callable[[Actor, DeviceRow], bool]
 #: Plex's picture of an item and its type.
@@ -67,21 +65,30 @@ def _never(actor: Actor, device: DeviceRow) -> bool:
 
 
 def people_of(store: AppStore, account_id: str) -> set[int]:
-    """Say who of those who watch an account is.
+    """Say whose viewings count as an account's: its own identity's, and those of the profiles it shares.
+
+    This is for what is proposed to the account and what it has seen. It is never who the reader is, nor what the
+    reader may see: those are :class:`PlaybackView`'s, on the account's own link alone.
 
     Args:
         store: The environment's ``app.db``.
         account_id: The account.
 
     Returns:
-        Their numbers; none for an account with no Plex identity or whose access is cut.
+        Their numbers; none for an account whose access is cut, or with neither a Plex identity nor a shared profile.
     """
     account = store.accounts.account(AccountId(account_id))
-    link = None if account is None or not account.sign_in_allowed else store.accounts.plex_link(account.id)
-    if link is None:
+    if account is None or not account.sign_in_allowed:
         return set()
-    told = (link.plex_id, link.server_access == "owner", link.plex_uuid)
-    return {row.id for row in store.playback.people() if _is(row, told)}
+    link = store.accounts.plex_link(account.id)
+    found: set[int] = set()
+    if link is not None:
+        told = (link.plex_id, link.server_access == "owner", link.plex_uuid)
+        found = {row.id for row in store.playback.people() if is_person(row, told)}
+    given = store.playback.shared_with(account.id)
+    if given:
+        found |= given & {row.id for row in shareable(store)}
+    return found
 
 
 class PlaybackView:
@@ -156,7 +163,7 @@ class PlaybackView:
         link = self._link_of(actor.account_id)
         found: dict[int, Person] = {}
         for row in self._store.playback.people():
-            me = link is not None and _is(row, link)
+            me = link is not None and is_person(row, link)
             avatar = _AVATAR.format(uuid=link[2]) if me and link is not None else None
             found[row.id] = Person(row.id, row.name, avatar, row.circle, me)
         return found
@@ -171,7 +178,7 @@ class PlaybackView:
             Their numbers; none for an account with no Plex identity.
         """
         link = self._link_of(actor.account_id)
-        return set() if link is None else {row.id for row in self._store.playback.people() if _is(row, link)}
+        return set() if link is None else {row.id for row in self._store.playback.people() if is_person(row, link)}
 
     def played(self, row: ViewingRow, book: TitleBook, *, relayed: bool = True) -> Played:
         """Say what a viewing is of, with the library's title and poster when it holds the medium.
@@ -436,20 +443,6 @@ class PlaybackService:
         if found is None:
             raise AppNotFound("No picture is held of this viewing.", code=RefusalCode.MEDIA_NOT_FOUND)
         return found
-
-
-def _is(person: PersonRow, link: Link) -> bool:
-    """Say whether a person is the reader.
-
-    Args:
-        person: One who watches.
-        link: The reader's link.
-
-    Returns:
-        Whether their plex.tv id is the reader's, or both own the server.
-    """
-    plex_id, owner, _uuid = link
-    return person.plex_id == plex_id or (owner and person.circle is Circle.OWNER)
 
 
 def _device(row: DeviceRow) -> Device:

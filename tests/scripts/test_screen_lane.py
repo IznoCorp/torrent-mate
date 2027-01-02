@@ -77,6 +77,8 @@ HARMLESS = frozenset(
         "acceptOffCatalogue",
         "cancelQueuedAct",
         "changeOwnPassword",
+        # Whose viewings count for an account: a row, taken back by the same switch.
+        "setAccountSharedProfile",
         # A television: nothing is deleted, moved nor downloaded; what it played is played again.
         "changeRemoteQueue",
         "commandRemote",
