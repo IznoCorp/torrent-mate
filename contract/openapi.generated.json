@@ -5783,7 +5783,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.\n    download: On \u00ab downloading \u00bb while it is not done: where the download stands; ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    disk: For ``content_missing``, the disk waited on, by its name; several are separated by a comma. For\n        ``library_full``, the one disk that must have the room, where a copy in place keeps its own.\n    disk_state: For ``content_missing``, what is wrong with it.\n    client_refusal: For ``client_unreachable``, how a client that answers refuses the engine: its sign-in, or\n        its address, banned for a while; ``None`` when it does not answer.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.\n    download: On \u00ab downloading \u00bb while it is not done: where the download stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -16779,6 +16779,7 @@
           "step.settings_unread",
           "step.folder_lost",
           "step.not_a_medium",
+          "step.nfo_no_id",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",
@@ -16796,6 +16797,7 @@
           "step.ingest.item_failed",
           "step.ingest.aborted",
           "step.ingest.no_torrent_client",
+          "step.ingest.torrent_not_completed",
           "step.ingest.client_off",
           "step.ingest.client_locked_out",
           "step.ingest.client_auth_refused",
@@ -16866,6 +16868,8 @@
           "step.scrape.merge_identity_unverified",
           "step.scrape.join_name_taken",
           "step.scrape.library_folder_taken",
+          "step.scrape.key_refused",
+          "step.scrape.question_unwritten",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.image_missing",

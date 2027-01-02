@@ -25,6 +25,7 @@ _ANY_STEP = {
     "step.settings_unread",
     "step.folder_lost",
     "step.not_a_medium",
+    "step.nfo_no_id",
     "step.follow.film_ended",
     "step.follow.show_ended",
     "step.grab.replaced",

@@ -124,6 +124,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.app.tunnels.decisions import DecisionRecords, OperatorChoice
     from personalscraper.app.tunnels.steps import RungKernel, RungKernels
+    from personalscraper.models import SortResult
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.decision_port import DecisionPort
@@ -666,7 +667,11 @@ class EngineKernels:
         if tunnel.info_hash is None:
             return None
         if self.torrent_client is None:
-            raise RungRefused("no torrent client configured", code=RunErrorCode.NO_TORRENT_CLIENT)
+            raise RungRefused(
+                "no torrent client configured",
+                code=RunErrorCode.NO_TORRENT_CLIENT,
+                step_reason=StepReason(StepReasonCode.INGEST_NO_TORRENT_CLIENT),
+            )
         scope = self.config.torrent.active_scope()
         try:
             completed = self.torrent_client.get_completed()
@@ -734,6 +739,7 @@ class EngineKernels:
             f"torrent {tunnel.info_hash} is not completed in the client",
             code=RunErrorCode.TORRENT_NOT_COMPLETED,
             params={"hash": str(tunnel.info_hash)},
+            step_reason=StepReason(StepReasonCode.INGEST_TORRENT_NOT_COMPLETED),
         )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
@@ -920,6 +926,7 @@ class EngineKernels:
                 f"sort {result.status}: {detail}",
                 code=RunErrorCode.SORT_REFUSED,
                 params={"status": result.status, "detail": detail},
+                step_reason=_sort_reason(result),
             )
         _learn_sorted(tunnel, carried)
         tunnel.brought_files = videos
@@ -1139,6 +1146,7 @@ class EngineKernels:
             raise RungRefused(
                 "scrape failed: the question of its identity could not be written",
                 code=RunErrorCode.QUESTION_UNWRITTEN,
+                step_reason=StepReason(StepReasonCode.SCRAPE_QUESTION_UNWRITTEN),
             )
         if is_enqueued(result):
             raise RungBlocked(
@@ -1335,6 +1343,9 @@ class EngineKernels:
                 f"scrape failed: {result.error}",
                 code=RunErrorCode.PROVIDER_KEY_REFUSED,
                 params={"provider": str(refused.attempted[0].provider)},
+                step_reason=StepReason(
+                    StepReasonCode.SCRAPE_KEY_REFUSED, {"provider": str(refused.attempted[0].provider)}
+                ),
             )
         refusal = result.refusal or _coded_refusal(result)
         if refusal is not None and result.media_type == "movie":
@@ -1792,7 +1803,10 @@ class EngineKernels:
         if report.error_count:
             problems = _problems(report.reasons) or str(report.error_count)
             raise RungRefused(
-                f"enforce failed: {problems}", code=RunErrorCode.ENFORCE_FAILED, params={"problems": problems}
+                f"enforce failed: {problems}",
+                code=RunErrorCode.ENFORCE_FAILED,
+                params={"problems": problems},
+                step_reason=next((one for one in report.reasons if one.code in PROBLEM_CODES), None),
             )
         return None
 
@@ -2830,6 +2844,21 @@ def _listed(names: Iterable[str]) -> str:
     """Name the first few of a list, and say there are more."""
     every = list(dict.fromkeys(names))
     return ", ".join(every[:_NAMED_AT_MOST]) + (", …" if len(every) > _NAMED_AT_MOST else "")
+
+
+def _sort_reason(result: SortResult) -> StepReason | None:
+    """Why the sorter left a medium where it is, for the card of its journey.
+
+    Args:
+        result: What the sorter answered.
+
+    Returns:
+        The exception's class for an error, the sorter's own code for a skip; ``None`` when it gave none.
+    """
+    name = result.source.name
+    if result.status == "error":
+        return StepReason(StepReasonCode.SORT_FAILED, {"name": name, "errorClass": result.error_class or "Exception"})
+    return StepReason(result.code, {"name": name}) if result.code is not None else None
 
 
 def _problems(reasons: list[StepReason]) -> str:

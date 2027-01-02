@@ -90,6 +90,7 @@ from personalscraper.core.sqlite import connect_read_only, is_mounted
 from personalscraper.episode_names import covered_episodes
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.maintenance.plex_guard import (
     STATE_ALIGNED,
     STATE_NO_IDS,
@@ -591,6 +592,7 @@ class PlexMatchRung:
                 f"the NFO of {folder.name} names no id to compare with Plex's match",
                 code=RunErrorCode.NFO_NO_ID,
                 params={"folder": folder.name},
+                step_reason=StepReason(StepReasonCode.NFO_NO_ID, {"name": folder.name}),
             )
         if finding.state == STATE_PLEX_ERROR:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")
