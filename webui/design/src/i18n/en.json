@@ -6595,6 +6595,9 @@
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
     "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
     "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestUnconfigured": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until the key is renewed.",
+    "sourceRefusedRestSeveralUnconfigured": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once the key is renewed, or as soon as another source answers.",
+    "sourceRefusedOthersUnconfigured": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}.",
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",
     "allSeenRest": "The {{count}} suggestions of the batch have been seen. The reserve holds more.",
@@ -6620,6 +6623,8 @@
       "on_plex_watchlist": {
         "unnamed": "You put it aside on Plex."
       },
+      "similar_to_mine": {"named": "Close to {{titles}}.", "unnamed": "Chosen for you."},
+      "similar_to_mine": {"named": "Close to {{titles}}.", "unnamed": "Chosen for you."},
       "similar_to_viewed": {
         "named": "Because you watched {{titles}}.",
         "unnamed": "Close to what you watched.",

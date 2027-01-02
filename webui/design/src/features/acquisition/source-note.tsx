@@ -6,6 +6,8 @@
 // the first refresh that answers, never at an empty list.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { heldRights } from "../../lib/account";
+import { lacks } from "../../lib/rights";
 import {
   askedAt,
   providerName,
@@ -36,6 +38,8 @@ export function SourceNote({
   source: string | null | undefined;
 }): ReactElement | null {
   const { t } = useTranslation();
+  // WHERE THE KEY IS SAVED IS SAID TO WHO READS THE CONFIGURATION (§ 17); the others are told when it comes back.
+  const words = lacks(heldRights(), "configuration.view") ? "Unconfigured" : "";
   const refused = refusingSource(sources);
   if (refused !== undefined) {
     // ANOTHER SOURCE FED THE DECK (row 924's TMDB beside Trakt): « alone » and « no suggestion will come » would be
@@ -62,7 +66,7 @@ export function SourceNote({
       <div className={sourceNoteBox()} data-part="discover/source-refused">
         <SurfaceError tone={feeder !== undefined ? "warning" : "danger"} part="notice">
           <b>{t("discover.sourceRefusedLead", values)}</b>{" "}
-          {t(rest, values)}
+          {t(`${rest}${words}`, values)}
         </SurfaceError>
       </div>
     );

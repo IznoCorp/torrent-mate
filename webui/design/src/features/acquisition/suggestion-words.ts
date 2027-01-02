@@ -6,6 +6,8 @@
 import i18next from "i18next";
 import { dateLabel, today } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
+import { heldRights } from "../../lib/account";
+import { lacks } from "../../lib/rights";
 
 type Suggestion = Schemas["Suggestion"];
 type Reason = Schemas["SuggestionReason"];
@@ -83,11 +85,15 @@ export function reasonPieces(why: Reason): ReasonPiece[] {
     const tense = why.airsOn !== null && why.airsOn > today() ? "ahead" : "out";
     return [i18next.t(`discover.reason.new_season.${tense}`, { season: why.season, date: dateLabel(why.airsOn) })];
   }
-  const counted = why.count !== null;
+  // AN ACCOUNT WITHOUT `playback.view` IS NEVER TOLD THAT VIEWINGS ARE KEPT: a card its own viewing brought names
+  // the title it is close to, and no more.
+  const unsaid = why.code === "similar_to_viewed" && lacks(heldRights(), "playback.view");
+  const code = unsaid ? "similar_to_mine" : why.code;
+  const counted = why.count !== null && !unsaid;
   const named = why.titles.length > 0;
   const shape = counted ? (named ? "countedNamed" : "counted") : named ? "named" : "unnamed";
-  const sentence = i18next.t(`discover.reason.${why.code}.${shape}`, {
-    ...(why.count === null ? {} : { count: why.count }),
+  const sentence = i18next.t(`discover.reason.${code}.${shape}`, {
+    ...(counted ? { count: why.count } : {}),
     figure: FIGURE_SLOT,
     titles: TITLES_SLOT,
   });

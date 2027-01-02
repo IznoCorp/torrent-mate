@@ -592,7 +592,9 @@ class Suggestions:
             served = served[:limit]
             titles = self._seed_titles(actor, store, [row for row, _, _ in served], viewed)
             source = store.suggestions.source() or (own[0].provider if own else None)
-            bare = apart is None and cursor is None and source is None and self._nothing_to_resemble(store)
+            # A DECK ANOTHER ACCOUNT'S FOLLOWS FED is an empty one to a reader it leaves no card of.
+            bare = apart is None and cursor is None and (source is None or not left)
+            bare = bare and self._nothing_to_resemble(actor, store)
         book = self._titles.book() if self._titles is not None and any(one[2] for one in served) else None
         seasons = {_key_of(row): season for row, season in returns}
         items = tuple(
@@ -743,18 +745,20 @@ class Suggestions:
                 return "requested"
         return "held" if owned else None
 
-    def _nothing_to_resemble(self, store: AcquireStore) -> bool:
-        """Whether nothing is followed and the library holds no title: what suggestions are drawn from.
+    def _nothing_to_resemble(self, actor: Actor, store: AcquireStore) -> bool:
+        """Whether the reader follows nothing and the library holds no title: what suggestions are drawn from.
 
-        A paused follow is still one: « nothing is followed » would be false over it.
+        A paused follow is still one: « nothing is followed » would be false over it. Another account's follow is
+        none: the silence it would cause would tell of it.
 
         Args:
+            actor: The reader.
             store: The acquire store, open.
 
         Returns:
             Whether both are empty; false when the library cannot be read, which proves nothing.
         """
-        if self._held is None or any(_stands(follow) for follow in store.follow.list_all()):
+        if self._held is None or any(_stands(f) and self._asks(actor, store, f) for f in store.follow.list_all()):
             return False
         try:
             return not self._held()

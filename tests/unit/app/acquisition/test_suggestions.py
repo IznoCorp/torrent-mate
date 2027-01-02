@@ -588,7 +588,31 @@ class TestNothingToResemble:
             held=held,
         )
 
-        assert service.read(_actor(), None).nothing_to_resemble is told
+        assert service.read(_actor("account-owner"), None).nothing_to_resemble is told
+
+    @pytest.mark.parametrize("cards", [0, 1], ids=["no deck", "a deck of their cards"])
+    def test_what_another_account_follows_changes_nothing_of_what_a_reader_is_told(
+        self, store: ConcreteAcquireStore, tmp_path: Path, cards: int
+    ) -> None:
+        """A reader who follows nothing, over an empty library, is told why whatever the others follow."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="Theirs", added_at=1))
+        store.suggestions.replace_deck(
+            [_row("tmdb", "7", reason="similar_to_followed", seed_key="tvdb:1") for _ in range(cards)]
+        )
+        service = Suggestions(
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            open_ownership=_Library,
+            open_index=lambda: nullcontext(_NoTitles()),
+            cursor_key=lambda: b"k" * 32,
+            rejections=_Rejections({}),
+            owner=lambda: "account-owner",
+            bus=EventBus(),
+            held=list,
+        )
+
+        page = service.read(_actor(), None)
+
+        assert (page.items, page.nothing_to_resemble) == ((), True)
 
 
 def _walk(service: Suggestions, limit: int, **asked: object) -> list[str]:
