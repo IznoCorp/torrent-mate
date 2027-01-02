@@ -17,6 +17,7 @@
 // side alone — the leaving card would otherwise let the other side's show through.
 
 import { installDragClick } from "./drag-click";
+import { pressAnswered } from "./press-arbitration";
 
 /** How far a finger travels before the gesture commits to an axis. */
 const AXIS_DEAD_ZONE_PIXELS = 6;
@@ -70,6 +71,8 @@ export function installCommitSwipe(frame: HTMLElement, swipe: CommitSwipe): void
   frame.addEventListener(
     "pointermove",
     (event) => {
+      // HELD UNTIL ITS PANEL OPENED, the finger throws nothing away behind it.
+      if (drag?.axis === null && pressAnswered()) drag = null;
       if (!drag) return;
       const deltaX = event.clientX - drag.x;
       const deltaY = event.clientY - drag.y;

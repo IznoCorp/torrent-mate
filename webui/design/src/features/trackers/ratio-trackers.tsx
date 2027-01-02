@@ -15,14 +15,15 @@ import type { RatioKeeper } from "./ratio-reads";
 import { owesNothing } from "./ratio-unfinished";
 
 /**
- * What some torrents amount to: how many and how large, what they sent lately, what still owes.
+ * What some torrents amount to: how many and how large, what they sent, what still owes.
  *
  * @param own The torrents, at least one.
  * @param yields What each torrent gave back, or undefined while unread.
  * @returns The three sentences.
  */
 export function holdingOf(own: readonly Download[], yields: readonly TorrentYield[] | undefined) {
-  const measured = own.flatMap((entry) => yields?.find((one) => one.infoHash === entry.infoHash)?.recent ?? []);
+  // SINCE EACH WAS TAKEN, never « these last days »: a torrent of an hour has none, and its figure is on its own card.
+  const measured = own.flatMap((entry) => yields?.find((one) => one.infoHash === entry.infoHash) ?? []);
   const over = own.filter(owesNothing).length;
   return {
     held: i18next.t("screens.rwk.held", {

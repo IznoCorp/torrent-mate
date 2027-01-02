@@ -115,7 +115,7 @@ function suggestionPanel(id: string, cache: PanelCache): PanelDescriptor | null 
       },
       !askable ? null : theirs !== null ? { type: "note", text: joinNote(theirs.follow, theirs.names) } : isFilm
         ? { type: "note", text: translate("panels.suggestion.filmLeavesNote") }
-        : { type: "note", text: translate(heldShow ? "panels.add.ownedShow" : "panels.add.unownedShow") },
+        : { type: "note", text: translate(suggestion.why.code === "new_season" ? "panels.add.newSeasonShow" : heldShow ? "panels.add.ownedShow" : "panels.add.unownedShow") },
     ],
   };
 }

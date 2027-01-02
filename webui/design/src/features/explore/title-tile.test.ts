@@ -43,6 +43,17 @@ describe("the tile of a listed title", () => {
   });
 });
 
+describe("the role of a listed title", () => {
+  it("is said in the reader's language, as on a sheet", async () => {
+    await i18next.changeLanguage("fr");
+    const own = aTitle({ roles: ["Self - Host", "Marge (voice)"] });
+    for (const html of [titleTileMarkup(icons, own, none, true), titleCardMarkup(icons, own, none, true)]) {
+      expect(html).toContain("Marge (");
+      expect(html).not.toMatch(/Self|voice/);
+    }
+  });
+});
+
 describe("a title nobody could look for in the library", () => {
   it("leaves the role its line, and says nothing of what is not known: its panel does", () => {
     expect(tile({ state: "unknown" }, true)).toMatch(/tile\/detail">Irène</); // french-ok: an invented role
