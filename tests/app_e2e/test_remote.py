@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ import pytest
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.api import plex_remote
+from personalscraper.app.accounts.rights import Right
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -21,6 +23,7 @@ from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
 from tests._doubles.plex_server import FakePlex, Request, fake_plex
 from tests.app_e2e.conftest import AppServer, OfflineProviders, SeededLibrary, running, seed
+from tests.app_e2e.test_left_open import _session
 
 if TYPE_CHECKING:
     from playwright.sync_api import BrowserContext, Page
@@ -385,3 +388,34 @@ def test_on_a_desktop_back_stands_over_the_content_and_the_start_button_under_th
         assert abs(back["x"] - _box(page, "television")["x"]) <= 2
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_who_may_not_see_viewings_has_the_remote_alone_and_is_told_where_players_are_looked_for(
+    test_config: Config,
+    app_server: AppServer,
+    context: BrowserContext,
+    home: tuple[FakePlex, Home],
+    monkeypatch: pytest.MonkeyPatch,
+    found: bool,
+) -> None:
+    """No tab, no history, nobody named, a player found or not (the operator, 2027-01-02)."""
+    if not found:
+        monkeypatch.setattr(f"{__name__}._TELEVISIONS", {})
+    token, _ = _session(test_config, "member", frozenset({Right.LIBRARY_READ, Right.PLAYBACK_COMMAND}))
+    context.add_cookies([{"name": SESSION_COOKIE, "value": token, "url": app_server.origin}])
+    page = context.new_page()
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url))
+
+    _open(page, app_server, "/playback")
+    page.locator('[data-part="remote/network"]:visible').wait_for()
+    _part(page, "card").first.wait_for() if found else _part(page, "none").wait_for()
+
+    shown = page.locator("body").inner_text()
+    assert not [word for word in ("History", "watch", "viewing", "Now playing") if word.lower() in shown.lower()]
+    assert not [url for url in asked if "/playback/now" in url or "/playback/viewings" in url]
+    note = _box(page, "network")
+    assert note["height"] < 48 and note["x"] >= 0 and note["x"] + note["width"] <= 390
+    if (folder := os.environ.get("REMOTE_SHOTS")) is not None:
+        page.screenshot(path=f"{folder}/rem-member-{'some' if found else 'none'}.png")

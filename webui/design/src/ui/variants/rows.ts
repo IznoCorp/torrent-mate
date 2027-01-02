@@ -25,7 +25,7 @@ export const swipeRow = cva(
  * removal through `.remove`.
  */
 export const swipeAction = cva(
-  "act [border:0] text-2 font-bold leading-[1.2] flex-none w-[84px] flex flex-col items-center justify-center " +
+  "act [border:0] [font-size:calc(11*var(--text-unit-held))] font-bold leading-[1.2] flex-none w-[84px] flex flex-col items-center justify-center " +
     "gap-2 py-0 px-2 text-center [&_svg]:w-[17px] [&_svg]:h-[17px]",
   {
     variants: {
@@ -45,7 +45,14 @@ export const swipeAction = cva(
  * corners, on Chrome and WebKit alike (the reader of the train, 2026-09-30).
  * The card's opaque border covers the pixel it gives up.
  */
-export const swipeActions = cva("actions absolute inset-px rounded-3 overflow-hidden flex items-stretch justify-end");
+export const swipeActions = cva(
+  "actions absolute inset-px rounded-3 overflow-hidden flex items-stretch justify-end " +
+    // NOT THERE UNTIL THE ROW SLIDES: behind a card at rest, each was a stop of the keyboard that showed nothing, and a
+    // button a screen reader read over the card. The panel offers the same acts. They leave once the card is back over them.
+    "invisible [transition:visibility_0s_var(--duration-2)] " +
+    "[:has(>.dragging)>&]:visible [:has(>.dragging)>&]:[transition:none] " +
+    "[:has(>[data-swipe-open])>&]:visible [:has(>[data-swipe-open])>&]:[transition:none]",
+);
 
 /** One drawer: its actions side by side, the right one pushed to its edge. */
 export const swipeSide = cva("side flex flex-[0_0_auto]", {

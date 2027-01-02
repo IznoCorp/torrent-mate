@@ -102,7 +102,7 @@ def test_the_reads_answer_the_reader_s_own_without_any_plex_identifier(
         False,
     )
     assert playback["person"]["me"] is True
-    assert playback["device"] == {"id": 1, "name": "Living room", "kind": "appleTv"}
+    assert playback["device"] == {"id": 1, "name": "Living room", "kind": "television"}
     assert playback["played"]["medium"] == {"provider": "tmdb", "providerId": "42"}
     assert (history["total"], [one["finished"] for one in history["viewings"]]) == (2, [False, True])
     assert [person["name"] for person in choices["people"]] == ["Reader"]

@@ -105,7 +105,7 @@ async function readQualityScreen(): Promise<{
   const html = renderToStaticMarkup(createElement(QualityScreen, { useNextSearchSaid: () => () => null }));
   const note =
     html.match(
-      /<span class="[^"]*">([^<]*)<\/span><\/div><div[^>]*data-part="viewport"/,
+      /<h1 class="[^"]*">([^<]*)<\/h1><\/div><div[^>]*data-part="viewport"/,
     )?.[1] ?? "";
   return {
     note,

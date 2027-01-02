@@ -48,7 +48,7 @@ export function PlayingTab(): ReactElement {
   const chosen = useUiState().playChosen;
   const televisions = useTelevisions();
   const commanded = useRemoteState().deviceId;
-  const cards = (beside: boolean, shownId?: number) => televisions.on && televisions.devices.length > 0 ? (
+  const cards = (beside: boolean, shownId?: number) => televisions.on ? (
     <TelevisionCards devices={televisions.devices} chosen={shownId} onOpen={(id) => {
       if (!beside) return openRemote(id);
       chooseDevice(id);
