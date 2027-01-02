@@ -325,7 +325,8 @@ Capability-keyed, circuit-aware dispatch of the metadata providers, one ordered 
 
 ### Three operations
 
-- `chain(capability)` — the eligible providers (circuit closed or half open) in priority order. For `Searchable`,
+- `chain(capability)` — the eligible providers (circuit closed or half open) in priority order, one answering badly
+  after the others (« Health and order » below). For `Searchable`,
   `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher`.
 - `fan_out(capability)` — all eligible providers, in configuration order, for aggregation (`RatingProvider`); always
   emits `RegistryFanOutCompleted`.
@@ -333,6 +334,24 @@ Capability-keyed, circuit-aware dispatch of the metadata providers, one ordered 
   cross-provider translation). For `ArtworkProvider`, `KeywordProvider`, `VideoProvider`, `RecommendationProvider`.
 
 `IDValidator` is the tenth capability section and is served directly.
+
+### Health and order
+
+Each circuit breaker keeps a sliding score of the calls really made through it (`core/health_window.py`): the share of
+good answers among the last 20 calls of the last five minutes. No call is made for the score's sake. A « not found » or
+another client error is a good answer; a server error, a refused key (401, 403), a silence or an unreadable body is a bad
+one; a rate limit counts for nothing. With at least four calls and a score under one half, `chain()` and
+`providers_for()` give the provider **after the others**. It takes its place back when it answers well again, or when its
+failures are five minutes old. An open circuit still leaves a provider out of `chain()` altogether.
+
+**The provider that names a medium is never moved**: TVDB in `TvDetailsProvider` and `EpisodeFetcher`, TMDB in
+`MovieDetailsProvider`. With TMDB and TVDB alone, the order that health moves is therefore that of `Searchable`,
+`ArtworkProvider` and `RecommendationProvider`. `fan_out()` keeps the configured order.
+
+The score lives in the process that makes the calls: it is not stored, and the System page does not show it.
+
+`reorder(capability, names)` replaces a capability's configured order, whole: the names must be the same providers, and
+a reader gets the former order or the new one, never a mix.
 
 ### Configuration
 
@@ -352,7 +371,7 @@ A lower number is a higher precedence. The model is strict (`extra="forbid"`): a
 
 ### Introspection
 
-`registry.status()` returns the circuit state of each provider; `personalscraper info providers` prints it and the
+`registry.status()` returns the circuit state and health score of each provider; `personalscraper info providers` prints it and the
 System page of the interface reads it.
 
 ### Registry events on the `Event` contract
