@@ -10,10 +10,14 @@ from uuid import uuid4
 
 import typer
 from pydantic import ValidationError
+from rich.text import Text
 
+from personalscraper.api.metadata.registry._errors import RegistryConfigError
+from personalscraper.api.tracker._errors import TrackerConfigError
 from personalscraper.cli_state import AppCtx, state
 from personalscraper.conf.staging import ensure_staging_tree as _ensure_staging_tree
 from personalscraper.config import get_settings
+from personalscraper.core._contracts import ApiError
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.closing import close_each
 from personalscraper.core.event_bus import current_correlation_id
@@ -142,19 +146,44 @@ def _format_validation(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
+def _told(label: str, event: str, message: str) -> typer.Exit:
+    """Say on the console why a command stops, and keep it in the log.
+
+    Args:
+        label: The words before the reason.
+        event: The log's event.
+        message: The reason.
+
+    Returns:
+        The exit to raise, code 1.
+    """
+    get_logger("cli").error(event, message=message)
+    # The reason is text, never markup: « [missing_credentials] » would vanish as a style.
+    state["console"].print(Text.assemble((label, "red"), " ", message))
+    return typer.Exit(1)
+
+
 def handle_cli_errors(func: Callable[..., Any]) -> Callable[..., Any]:
-    """Catch configuration errors and display user-friendly messages."""
+    """Say in words what a person can correct: a setting, a missing key, a service that does not answer.
+
+    Args:
+        func: The command.
+
+    Returns:
+        It, which exits 1 with the reason instead of a traceback.
+    """
 
     @functools.wraps(func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
             return func(*args, **kwargs)
         except ValidationError as exc:
-            msg = _format_validation(exc)
-            get_logger("cli").error("config_error", message=msg)
-            label = t("cli_core.helpers.config_error_label")
-            state["console"].print("[red]" + label + "[/red] " + msg)
-            raise typer.Exit(1)
+            raise _told(t("cli_core.helpers.config_error_label"), "config_error", _format_validation(exc)) from exc
+        except (RegistryConfigError, TrackerConfigError) as exc:
+            reason = "; ".join(f"{one.provider}: {one.message}" for one in exc.issues)
+            raise _told(t("cli_core.helpers.config_error_label"), "config_error", reason) from exc
+        except ApiError as exc:
+            raise _told(t("cli_core.helpers.service_error_label"), "service_error", str(exc)) from exc
 
     return wrapper
 
