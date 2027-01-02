@@ -20,6 +20,7 @@ import { MediaCrossSeed } from "../features/trackers/media-cross-seed";
 import { useRights } from "../lib/account";
 import { mediaSearch, type MediaKind } from "../lib/held-identity";
 import { unreadOf } from "../lib/unread";
+import { gatedScreen } from "../app/screen-gate";
 
 // THE FOLLOWS AND THE CROSS-SEED COMPOSE HERE. The media screen says whether its
 // medium is followed and pauses its follow, and the follows are the acquisition feature's; it shows
@@ -72,5 +73,6 @@ export const mediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/media/$provider/$id",
   validateSearch: (raw: Record<string, unknown>): MediaSearchParams => mediaSearch(raw),
-  component: MediaRouteScreen,
+  // A SHEET READS THE LIBRARY: opened by its address without that right, it answers as an address nobody serves.
+  component: gatedScreen(() => "lib", MediaRouteScreen),
 });

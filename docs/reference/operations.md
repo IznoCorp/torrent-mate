@@ -188,7 +188,8 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
 1. **Guards.** The tree is clean; the branch is the right one and equals its origin; the venv exists; `uv` is reachable and
    `uv.lock` matches `pyproject.toml` (checked before anything is wiped). Prod also requires its configuration directory.
    Any failure prints `DEPLOYMENT REFUSED: <why>` and nothing is touched.
-2. **Build** (`scripts/build-app.sh <venv> <stamp>`). The application is built (`npm ci`, `npm run build:app`, a bundle
+2. **Build** (`scripts/build-app.sh <venv> <stamp>`). The application is built (`npm ci` only when `package.json`,
+   `package-lock.json` or the Node version differ from the last install that went through, `npm run build:app`, a bundle
    check; no mocks), the backend is installed from the lock (`uv sync --locked`, exactly `uv.lock`), and the
    build is published whole into `personalscraper/build_stamp/interface`, then stamped: `personalscraper/build_stamp/BUILD_COMMIT`
    holds the commit (the preprod's stamp reads `<branch> @ <commit>`). The folder is untracked.
@@ -779,6 +780,31 @@ the minutes above capacity, the heaviest trees, one `GUARD KILLED` line per tree
 A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget` prints it); its watcher kills
 a run beyond its class and logs to `~/Library/Logs/heavy.log`. Runs start in the order they asked, save that a cheaper
 one passes an older one refused for the idle cores or the load, for 5 minutes at most (`HEAVY_PASS_SECONDS`).
+
+## What the application reads and writes on the disks
+
+**Method**, read only, with what the machine already counts: no benchmark, no walk of a library disk, no command to Plex
+or to the torrent client.
+
+- `diskutil list` names each device; `iostat -I -d <devices>` gives the bytes of each since boot, reads and writes
+  together (divide by the uptime), and `iostat -d -w 10 -c 30 <devices>` a window of five minutes.
+- `lsof <volume>` names who holds a file open at that moment.
+- What each job did and how long it ran: the `pipeline_run` and `scan_run` tables of each environment's stores, opened
+  with `sqlite3 -readonly`; the scheduled hours are in `app/schedulers/jobs.py`.
+- What was downloaded: the client process's network bytes (`nettop -P -L 1`).
+- The logs' volume by event, and Plex's own logs for what it analyses.
+
+**Conclusions** (2027-01; the days measured carried development trials, so they bound the application from above).
+
+- **Library disks.** The application writes what was downloaded, once, when it files it; the download staging copy is an
+  APFS clone and costs nothing. Its scheduled reads are small: the weekly full scan lists files without reading them, and
+  the weekly enrich pass reads the headers of the new videos only. Playback and Plex's nightly analysis are Plex's reads,
+  not the application's.
+- **Internal disk.** Development work dwarfs the application. Of the application's own writes, the largest found that
+  served nothing were the reinstall of the interface's dependencies at every deploy and a log line at each opening and
+  closing of a store (most of what the sandboxes logged); both are removed.
+- **Not the application's to change:** Plex libraries that cover the download folder, the staging folder and the
+  sandboxes are analysed like any other, so a file can be analysed before it is filed and again after.
 
 ## Troubleshooting
 

@@ -2192,6 +2192,17 @@ class TestCheckMountFlagsMissing:
         all_messages = " ".join(r.getMessage() for r in caplog.records)
         assert "mount_flags_missing" in all_messages
 
+    def test_a_disk_of_the_system_s_own_kind_is_not_warned_of(self, caplog: pytest.LogCaptureFixture) -> None:
+        """An APFS volume takes none of these flags: nothing is said of it."""
+        disk = _make_disk_row("/Volumes/Disk1")
+        mounted = "/dev/disk2s1 on /Volumes/Disk1 (apfs, local, journaled)\n"
+
+        with patch(_PLATFORM_PATCH, return_value="Darwin"), patch(_MOUNT_CHECK_PATCH, return_value=mounted):
+            with caplog.at_level(logging.WARNING):
+                _check_mount_flags([disk])
+
+        assert "mount_flags_missing" not in " ".join(r.getMessage() for r in caplog.records)
+
     def test_warning_emitted_for_multiple_missing_flags(self, caplog: pytest.LogCaptureFixture) -> None:
         """Multiple missing flags → a single warning is still emitted for that disk."""
         mount = "/Volumes/Disk2"

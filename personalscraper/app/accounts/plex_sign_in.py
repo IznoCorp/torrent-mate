@@ -253,10 +253,10 @@ class PlexSignInService:
                 self._no_server_logged = True
                 log.warning("plex_sign_in.no_server")
             raise AppUnavailable("No Plex server is configured.", code=RefusalCode.PLEX_NOT_CONFIGURED)
-        if not self._start_limiter.allow(client_key):
+        # The place is never given back: no failure tells a start from another.
+        if self._start_limiter.take(client_key) is None:
             log.warning("plex_sign_in.start_rate_limited", client_key=client_key)
             raise AppTooManyRequests("Too many sign-in starts from this client.", code=RefusalCode.AUTH_RATE_LIMITED)
-        self._start_limiter.record_failure(client_key)
         client = self._client()
         try:
             pin = client.create_pin()

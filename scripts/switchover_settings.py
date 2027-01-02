@@ -25,6 +25,9 @@ line production holds that is not the right table's is a person's, and the prepr
 ``--leave KEY`` keeps production's value of one key; a prefix names every key under it. It then checks production's
 secrets file by name: what the resulting settings need, present or missing. No value of it is ever printed.
 
+A file the preprod's overlay has and production's does not, one a later release added, is made in production and
+listed in its ``config.json5``.
+
 ``--apply`` writes production's overlay and adds the missing names it can take from the preprod's secrets file (a
 tracker account is the same in every environment). It replaces a name production already holds in one case alone: a key
 the preprod had renewed since production's file was copied from v0's (``TRAKT_CLIENT_ID``, which Trakt refuses in its
@@ -92,6 +95,10 @@ _ENVIRONMENT: Final = (
 _ASKED: Final = ("cross_seed", "accepts_uploads")
 #: What names the preprod inside a value: such a value is never production's.
 _PREPROD_MARKS: Final = ("tm-preprod", "-staging", "tm-dev")
+#: The overlay's master file, which lists the others.
+_MASTER: Final = "config.json5"
+#: What a file production does not have yet is edited from, and what is kept of it.
+_NO_FILE: Final = "{}\n"
 #: The lines of the TVDB genre table.
 _GENRES: Final = "genre_mapping.tvdb"
 #: TVDB's « Anime », whose line was first shipped naming ``anime``.
@@ -169,7 +176,7 @@ def read_overlay(config_dir: Path, former: Path | None = None) -> tuple[dict[str
         kept = former is not None and (former / name).is_file()
         return load_json5_file((former if kept and former else config_dir) / name)
 
-    for name in ["config.json5", *load("config.json5").get("overlays", [])]:
+    for name in [_MASTER, *load(_MASTER).get("overlays", [])]:
         for key, value in load(name).items():
             if key != "overlays":
                 held[key], files[key] = value, name
@@ -357,12 +364,15 @@ def candidate(prod_dir: Path, chosen: Sequence[Difference], corrected: str = "")
         corrected: The file whose genre table is corrected, or nothing.
 
     Returns:
-        Each file that changes, whole.
+        Each file that changes, whole; one production does not have yet starts empty.
     """
     # Loaded as it applies, so a corrected file is one that is only written back.
     files: dict[str, dict[str, Any]] = {corrected: load_json5_file(prod_dir / corrected)} if corrected else {}
     for one in chosen:
-        values = files.setdefault(one.file, load_json5_file(prod_dir / one.file))
+        if one.file not in files:
+            path = prod_dir / one.file
+            files[one.file] = load_json5_file(path) if path.is_file() else {}
+        values = files[one.file]
         *parents, leaf = one.key.split(".")
         for part in parents:
             if not isinstance(values.get(part), dict):
@@ -373,6 +383,34 @@ def candidate(prod_dir: Path, chosen: Sequence[Difference], corrected: str = "")
         else:
             values[leaf] = copy.deepcopy(one.staging)
     return files
+
+
+def undeclared(prod_dir: Path, files: Mapping[str, dict[str, Any]]) -> tuple[str, ...]:
+    """Name the files about to be written that production's master file does not list.
+
+    Args:
+        prod_dir: Production's overlay.
+        files: The files that change.
+
+    Returns:
+        Their names: a release added them, and production's overlay was copied before it.
+    """
+    declared = load_json5_file(prod_dir / _MASTER).get("overlays", [])
+    return tuple(name for name in files if name != _MASTER and name not in declared)
+
+
+def declaring(prod_dir: Path, names: Sequence[str]) -> dict[str, Any]:
+    """Make production's master file list some more files, in memory.
+
+    Args:
+        prod_dir: Production's overlay.
+        names: The files to list.
+
+    Returns:
+        The master file, whole.
+    """
+    master = load_json5_file(prod_dir / _MASTER)
+    return {**master, "overlays": [*master.get("overlays", []), *names]}
 
 
 def secret_state(config: Config, held: Mapping[str, str | None]) -> tuple[list[str], list[str]]:
@@ -471,17 +509,26 @@ def write(prod_dir: Path, env_file: Path, files: Mapping[str, dict[str, Any]], n
     kept: list[Path] = []
     # Every edit is made before the first write: one that cannot be made leaves everything as it was.
     edits = {}
+    # The master file comes last in ``files``: it never lists a file that is not written yet.
     for name, values in files.items():
-        text = (prod_dir / name).read_text(encoding="utf-8")
+        path = prod_dir / name
+        text = path.read_text(encoding="utf-8") if path.is_file() else _NO_FILE
         gone = dict(leaves(json5.loads(text))).keys() - dict(leaves(values)).keys()
         edits[name] = edit_json5(text, values, removed=[tuple(key.split(".")) for key in gone]).text
     if edits:
         backups = prod_dir / ".backups" / f"switchover-{stamp}"
         backups.mkdir(mode=0o700, parents=True)
+        mode = (prod_dir / _MASTER).stat().st_mode & 0o777
         for name in edits:
-            kept.append(Path(shutil.copy2(prod_dir / name, backups / name)))
+            # A new file is kept empty: putting the kept files back leaves it saying nothing.
+            if (prod_dir / name).is_file():
+                kept.append(Path(shutil.copy2(prod_dir / name, backups / name)))
+            else:
+                (backups / name).write_text(_NO_FILE, encoding="utf-8")
+                kept.append(backups / name)
         for name, text in edits.items():
-            atomic_write_text(prod_dir / name, text, mode=(prod_dir / name).stat().st_mode & 0o777)
+            path = prod_dir / name
+            atomic_write_text(path, text, mode=path.stat().st_mode & 0o777 if path.is_file() else mode)
     if names:
         copy_of = env_file.with_name(f"{env_file.name}.bak-{stamp}")
         kept.append(Path(shutil.copy2(env_file, copy_of)))
@@ -656,7 +703,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         for key, (was, becomes) in corrections.items():
             print(f"→ [corrected] {key}: {_shown(was, becomes)} ⇐ {_shown(becomes, was)}")
         files = candidate(args.prod, chosen, name if corrections else "")
-        config, _ = validate_candidate(args.prod, files)
+        new = undeclared(args.prod, files)
+        config, _ = validate_candidate(args.prod, files, extra_overlays=new)
+        if new:
+            files[_MASTER] = declaring(args.prod, new)
         print(f"{len(chosen)} keys to carry into {len(files)} files; the result loads as production")
 
         prod_env, staging_env = dotenv_values(args.prod_env), dotenv_values(args.staging_env)

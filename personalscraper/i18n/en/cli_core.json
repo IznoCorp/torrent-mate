@@ -5,6 +5,7 @@
   },
   "helpers": {
     "config_error_label": "Configuration error:",
+    "service_error_label": "Service unavailable:",
     "unknown_category": "Unknown category '{{category}}'. Valid IDs: {{valid_ids}}.",
     "unknown_category_with_aliases": "Unknown category '{{category}}'. Valid IDs: {{valid_ids}}. Aliases: {{aliases}}.",
     "error_line": "Error: {{message}}"
@@ -95,7 +96,7 @@
     "example_missing": "Example directory not found: {{example}}",
     "exists": "Config directory already exists at {{output}}. Use --force to overwrite.",
     "created": "Config directory created at {{output}}",
-    "next_steps": "Next steps:\n  1. Edit {{output}}/paths.json5 to set your paths\n  2. Edit {{output}}/disks.json5 to configure your storage disks\n  3. Review {{output}}/metadata.json5 and {{output}}/torrent.json5 for API config\n  4. Edit .env to set your API keys (see .env.example)\n  5. Run `personalscraper run` to start the pipeline",
+    "next_steps": "Next steps:\n  1. Edit {{output}}/paths.json5 to set your paths\n  2. Edit {{output}}/disks.json5 to configure your storage disks\n  3. Review {{output}}/metadata.json5 and {{output}}/torrent.json5 for API config\n  4. Copy .env.example to .env: name the environment in it (PERSONALSCRAPER_ENV) and give your API keys\n  5. Run `personalscraper run` to start the pipeline",
     "torrent_dir_prompt": "qBittorrent completed torrents directory",
     "staging_dir_prompt": "Sorting area directory",
     "data_dir_prompt": "Data directory (pipeline state, DB, locks)",
