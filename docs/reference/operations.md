@@ -559,7 +559,8 @@ sqlite3 <data dir>/acquire-<env>.db 'SELECT difference, COUNT(*) FROM catalogue_
 
 The code before 062 refuses a store at 062. To go back to it, the two apps stopped, put back the snapshot the migration
 wrote beside the store (`<acquire store>.pre-migration-62.bak`), remove the store's `-wal` and `-shm` files, then start the
-previous code. What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
+previous code. That snapshot leaves after 90 days like the others, once a later one exists and the way back to the previous version is
+given up (« Old traces leave by themselves »). What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
 obligations): go back the same day or repair forward. A torrent grabbed in between stays in the
 client with no obligation the restored store knows: every deletion is refused until a sweep has read the client against it
 ([Back from a backup](#back-from-a-backup)). The code before that guard has none: there, list the client against the
