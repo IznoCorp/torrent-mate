@@ -193,6 +193,9 @@ LEFT_OUT = {
 
 # Reach the code through a CliRunner or a subprocess: they join every `personalscraper/` change.
 ENTRY_FOLDERS = ("tests/cli/", "tests/commands/", "tests/app_e2e/")
+
+# The tests a browser plays: their own CI job runs them, and every one is deselected in a shard.
+BROWSER_TESTS = "tests/app_e2e/"
 ENTRY_KEYS = frozenset({"cli", "cli_app", "commands", "app.composition", "app.services", "__main__"})
 
 # The cheap cross-cutting pins, on every run that runs anything: the architecture rules, the
@@ -555,7 +558,7 @@ def near_command(args: argparse.Namespace) -> int:
     found, left = near(changes, imports)
     durations = load_durations()
     # The browser lane needs the built client: it is the CI's, or heavy.sh's by hand.
-    runnable = [path for path in found if not path.startswith("tests/app_e2e/")]
+    runnable = [path for path in found if not path.startswith(BROWSER_TESTS)]
     seconds = sum(_weights(runnable, durations).values())
     for path in found:
         print(path)
@@ -842,14 +845,17 @@ def shards_for(plan: Plan, index: dict[str, Reach], durations: dict[str, float])
         durations: Measured seconds per test file.
 
     Returns:
-        One list of pytest paths per shard; empty when the plan runs nothing.
+        One list of pytest paths per shard; empty when the plan runs nothing there. The browser tests are in none:
+        a shard that held them alone would run no test, which pytest ends in error.
     """
     if plan.mode == "none":
         return []
     if plan.mode == "whole":
-        weights = _weights(index, durations)
+        weights = _weights((path for path in index if not path.startswith(BROWSER_TESTS)), durations)
         return split(whole_units(weights, WHOLE_SHARDS), WHOLE_SHARDS)
-    weights = _weights(plan.files, durations)
+    weights = _weights((path for path in plan.files if not path.startswith(BROWSER_TESTS)), durations)
+    if not weights:
+        return []
     count = max(1, min(WHOLE_SHARDS, math.ceil(sum(weights.values()) / SHARD_SECONDS)))
     return split(weights, count)
 
