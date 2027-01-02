@@ -1491,15 +1491,19 @@ def _invoke(
     test_config,
     recorded: list[str] | None = None,
     row_ended_by: list[BaseException] | None = None,
+    later_order: list[object] | None = None,
 ) -> object:
     """Run the command with a registry serving ``provider`` and the fake ``index``.
 
     ``recorded`` collects the command name the run's ``pipeline_run`` row is written under;
     ``row_ended_by`` collects what leaves the row's context (the real one closes the row ``error``
-    on any exception, ``success`` on none).
+    on any exception, ``success`` on none). ``later_order`` is the order the registry gives from its second
+    reading on, as when a source answered badly meanwhile.
     """
     registry = MagicMock()
     registry.providers_for.return_value = [provider]
+    if later_order is not None:
+        registry.providers_for.side_effect = [[provider], later_order]
     # NO TMDB TO READ THE CARDS: the command's figures, not TMDB's, are under test here.
     registry.get.side_effect = UnknownProviderError("tmdb")
 
@@ -1537,6 +1541,17 @@ class TestCommand:
         assert result.exit_code == 0, result.output
         assert "--max" in result.output and "--force" in result.output and "--max-details" in result.output
         assert "cli_acquisition." not in result.output  # a missing catalogue key would print as itself
+
+    def test_the_watched_titles_are_asked_in_the_order_as_it_is_by_then(self, configured: Path, test_config) -> None:
+        """The deck's asks may have moved a source behind another: the order is read again for the watched titles."""
+        first, second = _Provider(), _TmdbProvider()
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+
+        with patch("personalscraper.app.jobs.suggestions.refresh_viewed") as viewed:
+            result = _invoke(first, index, test_config=test_config, later_order=[second, first])
+
+        assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+        assert list(viewed.call_args.args[2]) == [second, first]
 
     def test_a_run_stores_the_deck_and_prints_the_report(self, configured: Path, test_config) -> None:
         """The report is one JSON line; the deck is in ``acquire.db``."""
