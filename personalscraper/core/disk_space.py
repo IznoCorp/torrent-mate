@@ -7,8 +7,9 @@ reading:
   write of the moment;
 - what a filing may count on (:func:`free_for_filing`): less what the other filings under way have still to write. A
   real medium goes first: no download and no module is held against it;
-- what a module may count on (:func:`free_for_module`, the ratio module and the trailers): less the filings under way
-  and less what the downloads under way have still to write.
+- what a module may count on (:func:`free_for_module`): less the filings under way, and, for the ratio module which
+  reads the download client, less what the downloads under way have still to write. The trailers read no client: the
+  filings alone are held from them.
 
 A promise is a small file in the user's cache, one per copy under way, shared by every environment of the machine and
 held by its kernel lock: the kernel drops the lock with the process, so a run that dies reserves nothing. It counts
@@ -25,8 +26,9 @@ import json
 import os
 import shutil
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import NamedTuple, Protocol
 
@@ -35,6 +37,14 @@ from personalscraper.logger import get_logger
 log = get_logger("core.disk_space")
 
 _SUFFIX = ".promise"
+
+
+class PromisesUnreadable(OSError):
+    """The filings' promises cannot be read: what a module may count on is unknown."""
+
+
+#: Ends the promise of the copy this context is making, once its bytes are written.
+_LANDED: ContextVar[Callable[[], None] | None] = ContextVar("disk_space_landed", default=None)
 
 
 class DiskUsage(NamedTuple):
@@ -165,11 +175,11 @@ def held_from_modules(path: Path | str, downloads: Iterable[Download] = ()) -> i
         said, or cannot be placed on a disk, is counted.
 
     Raises:
-        OSError: The filings' promises cannot be read.
+        PromisesUnreadable: The filings' promises cannot be read.
     """
     filings = promised_by_filings(path)
     if filings is None:
-        raise OSError("the promises of room cannot be read")
+        raise PromisesUnreadable("the promises of room cannot be read")
     disk = _device(path)
     to_come = 0
     for download in downloads:
@@ -207,16 +217,35 @@ def filing_promise(folder: Path, size_bytes: int, *, landing: Iterable[Path]) ->
             held = _write_promise(_Promise(str(folder), size_bytes, tuple(str(one) for one in landing)))
         except OSError as exc:
             log.warning("disk_space.promise_not_written", path=str(folder), error=str(exc))
+
+    def _release() -> None:
+        nonlocal held
+        if held is None:
+            return
+        (fd, record), held = held, None
+        try:
+            record.unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("disk_space.promise_left", record=str(record), error=str(exc))
+        os.close(fd)
+
+    token = _LANDED.set(_release)
     try:
         yield
     finally:
-        if held is not None:
-            fd, record = held
-            try:
-                record.unlink(missing_ok=True)
-            except OSError as exc:
-                log.warning("disk_space.promise_left", record=str(record), error=str(exc))
-            os.close(fd)
+        _LANDED.reset(token)
+        _release()
+
+
+def promise_landed() -> None:
+    """End the promise of the copy under way, its bytes all written; nothing without one.
+
+    Said before the copy is renamed into its place, after which what was written is no longer found where the promise
+    looks for it.
+    """
+    release = _LANDED.get()
+    if release is not None:
+        release()
 
 
 def promised_by_filings(path: Path | str) -> int | None:

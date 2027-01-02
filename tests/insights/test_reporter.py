@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.insights.analytics import analyze
@@ -436,6 +437,18 @@ class TestGenerateReportExtras:
         statuses = [_FakeDiskStatus("disk1", 123.456), _FakeDiskStatus("disk2", 999.99)]
         report = generate_report(disk_statuses=statuses)
         assert report.disk_free_gb == {"disk1": 123.456, "disk2": 999.99}
+
+    def test_a_disk_that_is_not_mounted_is_left_out(self) -> None:
+        """An unread disk is unknown: it is not reported as holding 0 GB free."""
+
+        class _Status:
+            def __init__(self, did: str, free: float, mounted: bool) -> None:
+                self.config = SimpleNamespace(id=did)
+                self.free_space_gb = free
+                self.is_mounted = mounted
+
+        report = generate_report(disk_statuses=[_Status("disk1", 12.0, True), _Status("disk2", 0.0, False)])
+        assert report.disk_free_gb == {"disk1": 12.0}
 
     def test_disk_statuses_missing_attributes_skipped(self) -> None:
         """Objects missing ``config``/``free_space_gb`` should be ignored, not raise."""

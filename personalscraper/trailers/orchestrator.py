@@ -498,9 +498,10 @@ class TrailersOrchestrator:
             )
             return None
 
-        # Advisory free-space pre-check on the trailer's parent directory. A
-        # missing parent (unscraped staging) or a mount error is treated as
-        # "enough space" — the precheck never blocks on an inconclusive probe.
+        # Advisory free-space pre-check on the trailer's parent directory, less
+        # the filings under way. A missing parent (unscraped staging) or a mount
+        # error is treated as "enough space" — an inconclusive probe of the disk
+        # never blocks. Promises that cannot be read do: a filing goes first.
         disk_ok = True
         try:
             free_bytes = disk_space.free_for_module(expected_path.parent)
@@ -513,6 +514,9 @@ class TrailersOrchestrator:
                     required_bytes=ctx.required_free,
                 )
                 disk_ok = False
+        except disk_space.PromisesUnreadable as exc:
+            log.warning("trailers_disk_promises_unreadable", path=str(expected_path.parent), error=str(exc))
+            disk_ok = False
         except FileNotFoundError:
             # Downloader will create the parent; debug-log so an unmounted disk
             # masquerading as a missing parent stays distinguishable.

@@ -46,7 +46,11 @@ def test_nothing_promised_leaves_the_disk_as_it_says(disks: tuple[Path, Path]) -
 
 
 def test_a_filing_under_way_holds_its_room_on_its_disk_alone(disks: tuple[Path, Path]) -> None:
-    """A filing's room is taken from its disk, and given back when it ends."""
+    """A filing's room is taken from its disk, and given back when it ends.
+
+    Design: docs/reference/storage.md#free-space-one-authority
+    Contract: a filing under way holds its room on its own disk until it ends.
+    """
     first, second = disks
     with disk_space.filing_promise(first, 30 * _GIB, landing=()):
         assert disk_space.free_for_filing(first) == 70 * _GIB
@@ -76,7 +80,11 @@ def test_a_promise_ends_when_its_work_raises(disks: tuple[Path, Path]) -> None:
 
 
 def test_a_run_that_dies_reserves_nothing(tmp_path: Path) -> None:
-    """A process killed with a promise held reserves nothing."""
+    """A process killed with a promise held reserves nothing.
+
+    Design: docs/reference/storage.md#free-space-one-authority
+    Contract: a run that dies reserves nothing.
+    """
     script = (
         "import os, sys\n"
         "from pathlib import Path\n"
@@ -98,7 +106,11 @@ def test_a_run_that_dies_reserves_nothing(tmp_path: Path) -> None:
 
 
 def test_downloads_under_way_are_held_from_modules_not_from_a_filing(disks: tuple[Path, Path]) -> None:
-    """A module waits behind the downloads of its disk; a filing does not."""
+    """A module waits behind the downloads of its disk; a filing does not.
+
+    Design: docs/reference/storage.md#free-space-one-authority
+    Contract: a filing goes before every download and module.
+    """
     first, second = disks
     downloads = [
         _Download(10 * _GIB, 0.4, download_path=str(first / "incomplete")),
@@ -114,7 +126,11 @@ def test_downloads_under_way_are_held_from_modules_not_from_a_filing(disks: tupl
 
 
 def test_an_unreadable_disk_is_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unreadable disk is no number."""
+    """An unreadable disk is no number.
+
+    Design: docs/reference/storage.md#free-space-one-authority
+    Contract: an unreadable disk is unknown, never zero nor endless.
+    """
 
     def _fail(path: object) -> None:
         """Refuse the read."""
