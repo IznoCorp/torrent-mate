@@ -706,13 +706,13 @@ class HandActs:
         )
 
     def settle_cut_filings(self, system: Callable[[], Actor]) -> None:
-        """End the filings of one journey's files cut short after their last one.
+        """End the filings « Ce n'est pas un média » cut short after their last file, and the undos cut short.
 
         Args:
             system: Gives the system's actor, asked only when there may be one to end.
         """
         if self._staged.cut_filings():
-            self._staged.settle_cut_filings(system(), self._decisions.dismiss_waiting_on)
+            self._staged.settle_cut_filings(system(), self._decisions.dismiss_waiting_on, self._decisions.ask_again)
 
     @requires("restoreReclassifiedMedia")
     def restore_reclassified(self, actor: Actor, media_id: str) -> Restored | QueuedAct:

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppConflict, AppNotFound, RefusalCode
+from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RunKind
 from personalscraper.app.trackers.ratio_pass import RatioPass, last_pass
 
@@ -99,10 +100,17 @@ class RatioControlService:
             ),
             None,
         )
+        last = self._last()
+        if last is not None and last.ended_at is None and (pending is None or str(pending.uid) != last.run_uid):
+            # ITS PROCESS DIED BEFORE ITS END: nobody is at it, and the next pass may be a day away.
+            asked = self._runs.request(RunUid(last.run_uid))
+            settled = None if asked is None else asked.settled_at
+            last.ended_at = last.started_at if settled is None else int(settled)
+            last.stopped_reason = "interrupted"
         return RatioPassState(
             pending_run_uid=None if pending is None else str(pending.uid),
             pending_candidate_id=None if pending is None else pending.job.candidate,
-            last=self._last(),
+            last=last,
         )
 
     @requires("runRatioPass")

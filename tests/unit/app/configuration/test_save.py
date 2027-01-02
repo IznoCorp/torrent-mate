@@ -920,6 +920,22 @@ def test_an_undeclared_overlay_is_created_then_declared(rig: Rig, writer: Actor)
     assert rig.values("config")["overlays"][-1] == "schedules.json5"
 
 
+def test_an_overlay_a_killed_save_left_undeclared_holds_nothing_and_the_next_save_declares_it(
+    rig: Rig, writer: Actor
+) -> None:
+    """Killed between the overlay and the master: its value is not in force, and never comes back by itself."""
+    master = rig.values("config")
+    master["overlays"].remove("schedules.json5")
+    (rig.config_dir / "config.json5").write_text(json.dumps(master), encoding="utf-8")
+    (rig.config_dir / "schedules.json5").write_text('{"left": {"by": "a killed save"}}', encoding="utf-8")
+
+    outcome = rig.save.update(writer, "schedules", {"schedules.enabled": True}, "")
+
+    assert outcome.conflict is False
+    assert rig.values("schedules") == {"schedules": {"enabled": True}}
+    assert rig.values("config")["overlays"][-1] == "schedules.json5"
+
+
 def test_a_failed_declaration_removes_the_new_overlay(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
     """If the second write fails, the first is removed: neither stays."""
     master = rig.values("config")

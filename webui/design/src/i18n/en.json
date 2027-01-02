@@ -940,6 +940,7 @@
       },
       "nothingTaken": "Nothing was taken: {{why}}.",
       "nothingMore": "Nothing more was taken: {{why}}.",
+      "interrupted": "This search stopped before its end. The next one starts over.",
       "nothingJudged": "Nothing was taken: each release says why below.",
       "reason": {
         "trial": "on trial, RWK takes nothing by itself",
@@ -971,7 +972,8 @@
         "obligation_unwritten": "its seeding obligation could not be recorded",
         "add_failed": "adding it to the torrent client failed or could not be confirmed",
         "no_free_release": "no tracker listed a free release to take",
-        "library_unreadable": "what the library holds cannot be read"
+        "library_unreadable": "what the library holds cannot be read",
+        "interrupted": "the search stopped before its end"
       },
       "candidatesTitle": "Releases found, best first",
       "candidatesNote": "The trackers take turns, each in its own order.",
@@ -2038,6 +2040,8 @@
       "runMinutesSeconds_other": "{{count}} min {{seconds}}",
       "runRunningSince_one": "running for {{count}} min",
       "runRunningSince_other": "running for {{count}} min",
+      "runHoursMinutes": "{{hours}} h {{minutes}}",
+      "runRunningSinceHours": "running for {{hours}} h {{minutes}}",
       "runRunningJustNow": "running for less than a minute",
       "trigger": {
         "completion": "a finished download",

@@ -223,6 +223,21 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   so that a notice already sent is not sent twice. A journey's record waits for it without limit; one of the batch whose
   staged folder is gone has nobody to tell, and goes after thirty days, logged. Staged files that are not those of the
   record are another release, filed as usual.
+- **A process stopped for good anywhere, the other steps.** Each is played by a test that kills it before each of its
+  changes, then starts again.
+
+  | Step | What the next start does |
+  | --- | --- |
+  | unpacking | the archives go only once the film is out whole and on the disk; what was half written goes, the set is taken out again |
+  | identification, renaming | the rung runs again: an episode without its sheet is looked for before an image missing, so the seasons are gone through again; a film without its `.plexmatch` gets it |
+  | « Ce n'est pas un film ni une série » and its undo | the journal's line says which way the files were moving (`moving`), written before the first move. Every watch cycle and every start end it (`settle_cut_filings`) |
+  | « Abandonner » | a line is journaled before the move: the quarantine's page says where the medium came from |
+  | a RWK pass | a take counts in the day's batch before the client is asked, and no more once the client refused it; a pass nobody is at is said `interrupted` |
+  | a write of the settings | each file is replaced whole; an overlay the master does not declare yet holds nothing, and the next save declares it |
+
+  NOTHING IS MOVED OVER WHAT CAME SINCE. An undo taken up again knows the whole folder by the disk's own number
+  (`folder_id`): another folder at its place, or one at each place, leaves both where they are and the record with them,
+  so that a person asks for it again.
 - **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
   destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
   still requires to be seeded is not destroyed: a filing over the very files an owed torrent seeds from waits,
