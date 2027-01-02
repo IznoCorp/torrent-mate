@@ -12,7 +12,9 @@ Also hosts the three NFO helper functions extracted from
 import codecs
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -273,6 +275,47 @@ def read_episode_nfo_roots(nfo_path: Path) -> list[ET.Element]:
 _FIRST_TAG_RE = re.compile(r"<([A-Za-z_][\w.-]*)")
 
 
+#: The bytes of the sheets read within :func:`sheets_read_once`; ``None`` outside one.
+_SHEETS: ContextVar[dict[Path, bytes] | None] = ContextVar("nfo_sheets", default=None)
+
+
+@contextmanager
+def sheets_read_once() -> Iterator[None]:
+    """Read each NFO from its disk once within the block, however many readers ask for it.
+
+    Each still parses what it is given: none sees another's changes. Nothing is kept after the block, so it is for
+    a work that writes no NFO: one folder being indexed.
+
+    Yields:
+        Nothing.
+    """
+    token = _SHEETS.set({})
+    try:
+        yield
+    finally:
+        _SHEETS.reset(token)
+
+
+def _sheet_bytes(nfo_path: Path) -> bytes:
+    """Read an NFO's bytes, from the disk or from what this block has read already.
+
+    Args:
+        nfo_path: Path to the ``.nfo``.
+
+    Returns:
+        Its content.
+
+    Raises:
+        OSError: The file cannot be read; it is then asked again by the next reader.
+    """
+    kept = _SHEETS.get()
+    if kept is None:
+        return nfo_path.read_bytes()
+    if nfo_path not in kept:
+        kept[nfo_path] = nfo_path.read_bytes()
+    return kept[nfo_path]
+
+
 def read_nfo_roots(nfo_path: Path) -> list[ET.Element]:
     """Read everything an NFO holds, whichever of the shapes Kodi and the older tools wrote it in.
 
@@ -291,7 +334,7 @@ def read_nfo_roots(nfo_path: Path) -> list[ET.Element]:
         ET.ParseError: The content is not XML in any of these shapes (truncated, binary...).
         OSError: The file cannot be read.
     """
-    raw = nfo_path.read_bytes()
+    raw = _sheet_bytes(nfo_path)
     try:
         return [ET.fromstring(raw)]  # an NFO of the library: read, its values only copied
     except (ET.ParseError, LookupError, ValueError):

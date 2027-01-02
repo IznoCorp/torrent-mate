@@ -1869,3 +1869,73 @@ def test_stage_library_counts_the_folders_it_cannot_identify_per_reason(tmp_path
 
     assert staged == 1
     assert skipped == {"nfo_legacy_ids_conflict": 2, ISSUE_NFO_MISSING: 1}
+
+
+def _staged_folder(tmp_path: Path, kind: str) -> tuple[Path, DiskConfig, str]:
+    """Make one complete movie or show folder.
+
+    Args:
+        tmp_path: The test's directory.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        The folder, its disk and its category.
+    """
+    category = CID.MOVIES if kind == "movie" else CID.TV_SHOWS
+    disk_cfg = DiskConfig(id="drive_a", path=tmp_path, categories=[category])
+    folder = tmp_path / "library" / "Invented (2020)"
+    inside = folder if kind == "movie" else folder / "Saison 01"
+    inside.mkdir(parents=True)
+    if kind == "movie":
+        (folder / "Invented.nfo").write_text('<movie><title>Invented</title><uniqueid type="tmdb">1</uniqueid></movie>')
+        (folder / "Invented.mkv").write_bytes(b"")
+    else:
+        (folder / "tvshow.nfo").write_text('<tvshow><title>Invented</title><uniqueid type="tvdb">1</uniqueid></tvshow>')
+        (inside / "Invented - S01E01.mkv").write_bytes(b"")
+        (inside / "Invented - S01E01.nfo").write_text("<episodedetails><title>One</title></episodedetails>")
+    (folder / "poster.jpg").write_bytes(b"")
+    return folder, disk_cfg, category
+
+
+@pytest.mark.parametrize("kind", ["movie", "show"])
+def test_staging_a_folder_reads_each_sheet_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """Seven readings of one sheet are seven trips to a slow disk, for each of thousands of folders."""
+    folder, disk_cfg, category = _staged_folder(tmp_path, kind)
+    read: list[str] = []
+    read_bytes = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda path: read.append(path.name) or read_bytes(path))
+
+    assert scan_and_stage_dir(_make_db(), folder, disk_cfg, category, kind, now_s=1000) is not None
+
+    assert read
+    assert len(read) == len(set(read))
+
+
+@pytest.mark.parametrize("kind", ["movie", "show"])
+def test_staging_a_folder_asks_the_disk_nothing_about_a_listed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A listing says what each name is: asking again, file by file, is thousands of calls for nothing."""
+    folder, disk_cfg, category = _staged_folder(tmp_path, kind)
+    asked: list[str] = []
+    stat = os.stat
+
+    def counted(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        """Note the name asked about, then answer.
+
+        Args:
+            path: The file asked about.
+            *args: Passed on.
+            **kwargs: Passed on.
+
+        Returns:
+            Its status.
+        """
+        asked.append(os.path.basename(str(path)))
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", counted)
+
+    assert scan_and_stage_dir(_make_db(), folder, disk_cfg, category, kind, now_s=1000) is not None
+
+    assert [name for name in asked if name.endswith((".mkv", ".jpg"))] == []
