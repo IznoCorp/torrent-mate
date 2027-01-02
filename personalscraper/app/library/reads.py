@@ -718,7 +718,7 @@ class LibraryReads:
             # A SHOW THE LIBRARY DOES NOT HOLD: its catalogue where one is kept, else what its provider lists.
             episodes = self._view.episodes_at((provider.value, provider_id))
             if episodes is None:
-                episodes = self._media_sheets.provider_episodes(provider.value, provider_id, answer.details)
+                episodes = self._media_sheets.listed_episodes(provider.value, provider_id, answer.details)
         owned_pairs: set[tuple[int, int]] = set()
         for row in shows:
             owned_pairs |= self._view.owned_pairs(row)

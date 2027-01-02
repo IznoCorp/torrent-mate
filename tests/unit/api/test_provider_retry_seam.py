@@ -18,7 +18,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.api.transport._policy import RetryPolicy
-from personalscraper.app.composition import ONE_ATTEMPT
+from personalscraper.app.composition import ONE_ATTEMPT, build_provider_registry
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
 
 
 class TestPolicyOverrideSeam:
@@ -99,6 +102,27 @@ class TestPolicyOverrideSeam:
 
         assert captured["retry"] is not None
         assert captured["retry"].max_attempts == 1
+
+
+@pytest.mark.parametrize(("configured", "served"), [(300, 60.0), (20, 20.0)])
+def test_a_provider_back_is_asked_again_within_a_minute_by_a_request(
+    test_config: Config, configured: int, served: float
+) -> None:
+    """Five minutes of the pipeline's wait kept every sheet on « not answering » after the provider was back."""
+    thresholds = test_config.thresholds.model_copy(update={"circuit_breaker_cooldown": configured})
+    config = test_config.model_copy(update={"thresholds": thresholds})
+    settings = Settings(_env_file=None, tmdb_api_key="key", tvdb_api_key="key")  # type: ignore[call-arg]
+
+    def waits(retry: RetryPolicy | None) -> float:
+        """How long the TMDB circuit of a registry stays open."""
+        registry = build_provider_registry(config, settings, event_bus=EventBus(), retry=retry)
+        try:
+            return registry.get("tmdb").circuit.cooldown_seconds
+        finally:
+            registry.close()
+
+    assert waits(ONE_ATTEMPT) == served
+    assert waits(None) == configured
 
 
 class TestRequestScopeIsBounded:

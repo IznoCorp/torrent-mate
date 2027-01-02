@@ -343,6 +343,30 @@ class TestASecondAttempt:
         assert _found("zzz qqq", _Failing()) == ()
 
 
+@pytest.mark.parametrize(
+    ("query", "shows"),
+    [("zzz qqq", ()), ("les heritiers", (_on_tmdb("9", "Les Héritiers", 1996, votes=40),))],
+    ids=["a shorter text", "another writing"],
+)
+def test_a_text_tmdb_did_not_answer_leaves_the_lot_said_partial(query: str, shows: tuple[SearchResult, ...]) -> None:
+    """Kept as whole, a title typed with a mistake was « no result » until the cache let go, TMDB being back."""
+
+    class _Failing(_Alone):
+        """TMDB stops answering after the search itself."""
+
+        def search_multi(self, query: str) -> list[SearchResult]:
+            """Down."""
+            raise ApiError("tmdb", 503, "down")
+
+    client, cache = _Failing(*shows), SearchResultCache()
+    service = ProviderSearch(clients=lambda: nullcontext((client, client)), indexer_db=None, cache=cache)  # type: ignore[arg-type]
+
+    page = service.search(_ACTOR, query, None)
+
+    assert [(one.provider, one.cause) for one in page.degraded] == [("tmdb", "unavailable")]
+    assert cache.get(query, None) is None
+
+
 class TestAnotherWriting:
     """A title only a namesake answers is searched once more, written another way, and only then."""
 

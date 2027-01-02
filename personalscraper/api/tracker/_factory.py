@@ -19,7 +19,7 @@ from personalscraper.api.tracker._registry import OutcomeCallback, TrackerRegist
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from personalscraper.api.transport._policy import CircuitPolicy
+    from personalscraper.api.transport._policy import CircuitPolicy, RetryPolicy
     from personalscraper.conf.models.api_config import RankingConfig, TrackerConfig, TrackerProviderConfig
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
@@ -70,6 +70,7 @@ def _build_client(
     *,
     env: Mapping[str, str],
     event_bus: EventBus,
+    retry: RetryPolicy | None = None,
 ) -> tuple[TorrentSearchable | None, TrackerConfigIssue | None]:
     """Build one tracker's client from its provider config and the env, or say why it cannot be built.
 
@@ -80,6 +81,7 @@ def _build_client(
         provider_cfg: The tracker's ``tracker.providers`` entry.
         env: Credential source.
         event_bus: In-process event bus forwarded to the client's ``HttpTransport``.
+        retry: The attempts its calls get; ``None`` keeps the tracker's own.
 
     Returns:
         ``(client, None)`` when built, ``(None, issue)`` with the error-severity issue otherwise (missing
@@ -116,6 +118,7 @@ def _build_client(
         event_bus=event_bus,
         required=required,
         provider_cfg=provider_cfg,
+        retry=retry,
     )
 
     if not isinstance(client, TorrentSearchable):
@@ -134,6 +137,7 @@ def build_tracker_client(
     *,
     event_bus: EventBus,
     env: Mapping[str, str] | None = None,
+    retry: RetryPolicy | None = None,
 ) -> TorrentSearchable:
     """Build ONE fresh tracker client, whatever the config's ``enabled`` says (K5 health probe, activation).
 
@@ -145,6 +149,7 @@ def build_tracker_client(
         tracker_config: Parsed ``tracker.json5`` config.
         event_bus: In-process event bus forwarded to the client's ``HttpTransport``.
         env: Credential source. Defaults to ``os.environ``; injectable for tests.
+        retry: The attempts its calls get; ``None`` keeps the tracker's own. One made inside a request gets one.
 
     Returns:
         The built client.
@@ -167,7 +172,7 @@ def build_tracker_client(
                 )
             ]
         )
-    client, issue = _build_client(name, provider_cfg, env=env, event_bus=event_bus)
+    client, issue = _build_client(name, provider_cfg, env=env, event_bus=event_bus, retry=retry)
     if client is None:
         assert issue is not None  # noqa: S101 — _build_client returns an issue exactly when it builds nothing
         raise TrackerConfigError([issue])

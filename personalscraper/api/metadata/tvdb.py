@@ -199,6 +199,9 @@ class TVDBClient(
         self._event_bus = event_bus
         # Lazy: built on first access via the _transport property.
         self.__transport: HttpTransport | None = None
+        # The sign-in's own transport, kept from one try to the next: its circuit counts the failures from one call to
+        # the next, where a new one each time never opened and every call waited out a silent TVDB.
+        self.__sign_in: HttpTransport | None = None
         # Cached reference to the main transport's CircuitBreaker. ``None``
         # until ``_ensure_transport`` runs the JWT bootstrap and constructs
         # the main transport (Phase 22 / DESIGN §7.6). Reading
@@ -211,10 +214,12 @@ class TVDBClient(
     def _ensure_transport(self) -> HttpTransport:
         """Run the bootstrap login and build the main transport (idempotent).
 
-        On first invocation, opens a one-shot bootstrap ``HttpTransport``
+        On first invocation, opens a bootstrap ``HttpTransport``
         with ``NoAuth``, exchanges the API key for a JWT via ``POST /login``,
         then builds and caches the main ``HttpTransport`` configured with
         ``BearerAuth(jwt)``. Subsequent calls return the cached instance.
+        The sign-in keeps its transport, so that its circuit opens when TVDB
+        stays silent.
 
         Returns:
             The fully wired main transport.
@@ -224,22 +229,12 @@ class TVDBClient(
                 contract violation).
             ApiError: Propagated from the underlying transport when the
                 bootstrap HTTP call fails (e.g. invalid credentials → 401).
+            CircuitOpenError: The sign-in failed too often to be tried now.
         """
         if self.__transport is not None:
             return self.__transport
 
-        # Bootstrap login with NoAuth — one-shot transport, closed via ctxmgr.
-        bootstrap_policy = TransportPolicy(
-            provider_name=TVDB_BOOTSTRAP,
-            base_url="https://api4.thetvdb.com/v4",
-            auth=NoAuth(),
-            timeout_seconds=15.0,
-            retry=self._retry_policy,
-            circuit=self._circuit_policy,
-            rate_limit=_DEFAULT_RATE,
-        )
-        with HttpTransport(bootstrap_policy, event_bus=self._event_bus) as bootstrap:
-            resp = bootstrap.post("/login", data={"apikey": self._api_key})
+        resp = self._sign_in_transport().post("/login", data={"apikey": self._api_key})
         if not isinstance(resp, dict):
             raise TypeError(f"Expected dict response from TVDB login, got {type(resp).__name__}")
         jwt = resp["data"]["token"]
@@ -251,7 +246,31 @@ class TVDBClient(
         # directly without re-triggering :meth:`_ensure_transport` — see
         # the ``circuit`` property and DESIGN §7.6 (Phase 22).
         self._circuit_breaker = self.__transport._circuit
+        # Its connections alone are given back: a request signing in beside this one may still be using it.
+        self._sign_in_transport().close()
         return self.__transport
+
+    def _sign_in_transport(self) -> HttpTransport:
+        """Return the transport the sign-in is made through, the same one at every try.
+
+        Returns:
+            It, without authentication.
+        """
+        if self.__sign_in is None:
+            self.__sign_in = HttpTransport(
+                TransportPolicy(
+                    provider_name=TVDB_BOOTSTRAP,
+                    base_url="https://api4.thetvdb.com/v4",
+                    auth=NoAuth(),
+                    timeout_seconds=15.0,
+                    retry=self._retry_policy,
+                    circuit=self._circuit_policy,
+                    rate_limit=_DEFAULT_RATE,
+                ),
+                event_bus=self._event_bus,
+            )
+            self._circuit_breaker = self.__sign_in._circuit
+        return self.__sign_in
 
     @property
     def _transport(self) -> HttpTransport:
@@ -293,7 +312,8 @@ class TVDBClient(
     def circuit(self) -> CircuitBreaker | None:
         """Expose the underlying circuit breaker for external consumers.
 
-        Returns ``None`` before the JWT bootstrap has run — the
+        Returns ``None`` before the JWT bootstrap was tried, and the
+        sign-in's own breaker while the sign-in fails — each
         CircuitBreaker is constructed lazily by :meth:`_ensure_transport`
         on first HTTP access. Reading this property is **HTTP-free**: it
         only consults the cached reference set by

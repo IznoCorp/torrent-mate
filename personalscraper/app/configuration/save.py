@@ -43,6 +43,7 @@ from dotenv import dotenv_values
 from filelock import FileLock
 
 from personalscraper.api.tracker import build_tracker_client
+from personalscraper.api.transport import RetryPolicy
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.configuration.catalogue import HOME_FILES, _unwrap
@@ -996,7 +997,10 @@ class ConfigurationSave:
         env = {key: value for key, value in dotenv_values(self._env_path).items() if value}
         activation = TrackerActivation(
             self._health,
-            lambda name: self._build_client(name, candidate.tracker, event_bus=self._bus, env=env),
+            # ONE ATTEMPT: the person waits for it, and three of fifteen seconds outlast what the page waits.
+            lambda name: self._build_client(
+                name, candidate.tracker, event_bus=self._bus, env=env, retry=RetryPolicy(max_attempts=1)
+            ),
         )
         for tracker in switched_on:
             refused = activation.probe_code(tracker)

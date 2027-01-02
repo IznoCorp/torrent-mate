@@ -15,6 +15,7 @@ from typing import Any
 
 import json5
 import pytest
+import requests
 
 from personalscraper.acquire._filters import apply_hard_filters
 from personalscraper.acquire.cost_limits import CostLimits, cost_limits_of
@@ -24,9 +25,11 @@ from personalscraper.acquire.events import SeedObligationReleased, TorrentRemove
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.api.tracker import build_tracker_client
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker._quality import parse_title_quality
+from personalscraper.api.transport._policy import RetryPolicy
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.configuration import save as save_module
@@ -134,7 +137,9 @@ class Rig:
             build_client=self._build_client,
         )
 
-    def _build_client(self, name: str, tracker_config: Any, *, event_bus: EventBus, env: Mapping[str, str]) -> object:
+    def _build_client(
+        self, name: str, tracker_config: Any, *, event_bus: EventBus, env: Mapping[str, str], retry: RetryPolicy
+    ) -> object:
         key = env.get(f"{name.upper()}_API_KEY")
         self.built.append((name, tracker_config.providers[name].enabled, key))
         return _Probe(key or "")
@@ -744,6 +749,25 @@ def test_a_tracker_already_on_is_not_probed_again(rig: Rig, writer: Actor) -> No
     rig.save.update(writer, "tracker", {"tracker.providers.c411.cross_seed": True}, rig.digest("tracker"))
 
     assert rig.built == []
+
+
+def test_a_silent_tracker_switched_on_is_asked_once(rig: Rig, writer: Actor, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three attempts of fifteen seconds held the save for a minute, longer than its page waits for an answer."""
+    asked: list[str] = []
+
+    def silent(_session: object, _method: str, url: str, **_kw: object) -> object:
+        asked.append(url)
+        raise requests.ReadTimeout("silent")
+
+    monkeypatch.setattr(requests.Session, "request", silent)
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda _seconds: None)
+    rig.save._build_client = build_tracker_client
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "tracker", {"tracker.providers.c411.enabled": True}, rig.digest("tracker"))
+
+    assert refused.value.params == {"tracker": "c411", "reason": "no_answer"}
+    assert len(asked) == 1
 
 
 def _switched_off_by_failure(rig: Rig) -> None:

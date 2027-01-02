@@ -672,7 +672,7 @@ def _completed(
         tvdb_client: The TVDB client.
         asked: What is searched.
         candidates: What the providers answered.
-        failed: The providers that failed; TVDB is added when it fails now.
+        failed: The providers that failed; one that fails now is added.
 
     Returns:
         The candidates, best first.
@@ -681,9 +681,9 @@ def _completed(
     otherwise: list[SearchResult] = []
     texts = (asked.query, asked.title)
     if not any(is_answered(text, candidates) for text in texts):
-        shorter = _searched_shorter(tmdb_client, asked.title, asked.kind)
+        shorter = _searched_shorter(tmdb_client, asked.title, asked.kind, failed)
     elif not any(is_known_by_name(text, candidates) for text in texts):
-        otherwise = _searched_otherwise(tmdb_client, asked, candidates)
+        otherwise = _searched_otherwise(tmdb_client, asked, candidates, failed)
     # A show TVDB joined is not brought back by the other text as another one.
     joined = {one.external_ids.get("tmdb") for one in candidates if one.popularity is not None}
     more = [one for one in (*shorter, *otherwise) if str(one.media_type) != "tv" or one.provider_id not in joined]
@@ -703,17 +703,35 @@ def _completed(
     return _in_order(asked, named, mistyped=bool(shorter))
 
 
-def _searched_otherwise(tmdb_client: TMDBClient, asked: _Asked, candidates: list[SearchResult]) -> list[SearchResult]:
+def _note_failure(failed: list[tuple[str, BaseException]], provider: str, failure: BaseException) -> None:
+    """Say a provider failed, once: the lot is then said partial and is not kept, so the next search asks again.
+
+    Args:
+        failed: The providers that failed.
+        provider: The one that fails now.
+        failure: What it raised.
+    """
+    if all(one != provider for one, _failure in failed):
+        failed.append((provider, failure))
+
+
+def _searched_otherwise(
+    tmdb_client: TMDBClient,
+    asked: _Asked,
+    candidates: list[SearchResult],
+    failed: list[tuple[str, BaseException]],
+) -> list[SearchResult]:
     """Search again a title only a namesake answered, written another way: one call, one page.
 
     Args:
         tmdb_client: The TMDB client.
         asked: What is searched.
         candidates: What the providers answered.
+        failed: The providers that failed; TMDB is added when it fails now.
 
     Returns:
         The media found that are called what was typed, or almost; empty when there is no other way to write it. A
-        failure leaves the lot as it was.
+        failure leaves the lot as it was, said partial.
     """
     text = other_writing(asked.title, candidates)
     if text is None:
@@ -722,6 +740,7 @@ def _searched_otherwise(tmdb_client: TMDBClient, asked: _Asked, candidates: list
         rows = _one_page(tmdb_client, text, asked.kind)
     except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
         logger.warning("acquisition_search_otherwise_failed", query=asked.title, error=str(exc))
+        _note_failure(failed, _MOVIE_PROVIDER, exc)
         return []
     return [row for row in rows if is_named(asked.title, row)]
 
@@ -744,16 +763,19 @@ def _one_page(tmdb_client: TMDBClient, text: str, kind: SearchKind | None) -> li
     return tmdb_client.search_tv(text, max_pages=1)
 
 
-def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | None) -> list[SearchResult]:
+def _searched_shorter(
+    tmdb_client: TMDBClient, query: str, kind: SearchKind | None, failed: list[tuple[str, BaseException]]
+) -> list[SearchResult]:
     """Search again with a shorter text, for a title typed with a mistake that nothing answered.
 
-    Two calls at most, one page each: fewer than the search itself made. A failure leaves the lot as it was, the
-    search itself having been answered.
+    Two calls at most, one page each: fewer than the search itself made. A failure leaves the lot as it was, said
+    partial: what was typed may be a title this text would have found.
 
     Args:
         tmdb_client: The TMDB client.
         query: The title typed.
         kind: The kind restriction, or ``None`` for both.
+        failed: The providers that failed; TMDB is added when it fails now.
 
     Returns:
         The media found whose title is almost the one typed; empty when there is none.
@@ -764,6 +786,7 @@ def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | No
             rows = _one_page(tmdb_client, text, kind)
         except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
             logger.warning("acquisition_search_shorter_failed", query=query, error=str(exc))
+            _note_failure(failed, _MOVIE_PROVIDER, exc)
             return near
         near.extend(row for row in rows if is_near(query, row))
         if is_answered(query, near):
