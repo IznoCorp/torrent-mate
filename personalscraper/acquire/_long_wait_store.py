@@ -61,3 +61,17 @@ class _LongWaitSubStore:
             "SELECT followed_id, last_aired, kept_at FROM long_wait_kept WHERE account_id = ?", (account_id,)
         ).fetchall()
         return {int(row[0]): (date.fromisoformat(row[1]), int(row[2])) for row in rows}
+
+    def keepers(self, followed_id: int) -> dict[str, tuple[date, int]]:
+        """Read who kept a follow.
+
+        Args:
+            followed_id: The follow's rowid.
+
+        Returns:
+            By account, the air date it was answered on and when, epoch seconds.
+        """
+        rows = self._conn.execute(
+            "SELECT account_id, last_aired, kept_at FROM long_wait_kept WHERE followed_id = ?", (followed_id,)
+        ).fetchall()
+        return {str(row[0]): (date.fromisoformat(row[1]), int(row[2])) for row in rows}

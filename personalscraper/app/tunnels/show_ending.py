@@ -14,7 +14,9 @@ retirée ». A show leaves when, all at once:
 A show BETWEEN TWO SEASONS leaves on the same proofs (the operator, 2027-01-02: « À un mois après, on peut retirer une
 série du suivi si elle n'a pas de nouvel épisode annoncé »): a month after its last episode, nothing announced
 (:func:`~personalscraper.app.acquisition.states.aired_when_resting`). ONE THAT WAITS FOR ITS NEXT SEASON STAYS: followed
-after its last episode, when nothing of it was left to bring, it can only be that.
+after its last episode, when nothing of it was left to bring, it can only be that. SO DOES ONE SOMEBODY KEEPS:
+« Garder », answered in « À traiter » (:mod:`~personalscraper.app.acquisition.long_waits`), holds the follow until a
+new episode airs.
 
 ANYTHING UNKNOWN KEEPS THE FOLLOW: a catalogue not read lately, an index or a journey that cannot be read, a Plex that
 is not wired or does not answer. The next detection asks again.
@@ -105,6 +107,8 @@ def _ids(ref: MediaRef) -> dict[str, int | str]:
 def _awaits_next(store: AcquireStore, follow: FollowedSeries, episodes: Iterable[tuple[int, int, date | None]]) -> bool:
     """Whether somebody follows a show for its next season: since after its last episode, with nothing of it to bring.
 
+    OR SAID SO: « Garder » on that last episode, by who follows it still and since before the answer.
+
     EACH FOLLOWER'S OWN DATE COUNTS, beside the row's: a show followed again, or joined, keeps the row it had.
 
     Args:
@@ -113,16 +117,21 @@ def _awaits_next(store: AcquireStore, follow: FollowedSeries, episodes: Iterable
         episodes: Its episodes, ``(season, episode, air date)``.
 
     Returns:
-        Whether, since one of these dates, no episode aired and none was asked for.
+        Whether one of them keeps it, or, since one of these dates, no episode aired and none was asked for.
     """
     if follow.id is None:
         return False
     last = max((day for _, _, day in episodes if day is not None), default=date.min)
     asked = [row.enqueued_at for kind in _ASK_KINDS for row in store.wanted.list_for_followed(follow.id, kind=kind)]
-    followers = (one.since for one in store.requesters.list_for(follow.id) if one.via == "follow")
+    followers = {one.account_id: one.since for one in store.requesters.list_for(follow.id) if one.via == "follow"}
+    for account_id, (answered, at) in store.long_waits.keepers(follow.id).items():
+        # A follow with no requester is the owner's, who alone may have answered.
+        since = followers.get(account_id) if followers else follow.added_at
+        if since is not None and answered >= last and at >= since:
+            return True
     return any(
         last < datetime.fromtimestamp(since).date() and all(one < since for one in asked)
-        for since in (follow.added_at, *followers)
+        for since in (follow.added_at, *followers.values())
     )
 
 

@@ -1186,7 +1186,7 @@ def preview_handover(
     every = rows(preprod.stores.app_db, "SELECT COUNT(*) AS n FROM suggestion_rejection")[0]["n"]
     say(f"« not interested » marks carried: {len(marks)}, waiting for an account not signed in: {every - len(marks)}")
     kept = kept_in_preprod(preprod, selection.accounts)
-    say(f"shows somebody keeps without a new episode, for the follows production holds: {len(kept)}")
+    say(f"answers « Garder » carried where production holds the follow, at most: {len(kept)}")
     say(f"follows that stay: {len(selection.left_follows)}")
     for title_name, why in selection.left_follows:
         say(f"  {title_name}: {why}")

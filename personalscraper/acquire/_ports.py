@@ -1070,6 +1070,10 @@ class LongWaitSubStore(Protocol):
         """Read, by follow, the air date an account kept it on and when."""
         ...
 
+    def keepers(self, followed_id: int) -> dict[str, tuple[date, int]]:
+        """Read, by account, the air date it kept a follow on and when."""
+        ...
+
 
 @runtime_checkable
 class RequesterSubStore(Protocol):
