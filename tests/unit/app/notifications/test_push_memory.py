@@ -83,7 +83,7 @@ def channel(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Channel:
     )
     store.close()
     fake = _Channel()
-    monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file: fake)
+    monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file, memory: fake)
     return fake
 
 

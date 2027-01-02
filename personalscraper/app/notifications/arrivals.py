@@ -153,6 +153,7 @@ class Arrival:
         journey_id: The journey whose dispatch filed it, if one did.
         episodes: The episodes it brought.
         sending: The code it was being sent under when this was written; ``None`` before.
+        folder: The folder it was filed into, when the filing names one.
     """
 
     key: str
@@ -165,6 +166,7 @@ class Arrival:
     journey_id: str | None
     episodes: tuple[tuple[int, int], ...]
     sending: str | None = None
+    folder: str | None = None
 
 
 class WaitingArrivals:

@@ -82,6 +82,22 @@ describe("the panel of a title of the Plex watchlist", () => {
   });
 });
 
+describe("the panel of a show whose new season is proposed", () => {
+  it("offers to take its follow up again, or later, and every other show keeps its words", async () => {
+    await i18next.changeLanguage("fr");
+    const said = (code: string): string[] => {
+      const suggestion = { id: "s1", title: "Silo", year: 2023, kind: "show", ids: { tvdb: 1 }, rating: null,
+        why: { code, titles: [], count: null, season: 4, airsOn: "2027-07-09" } };
+      const descriptor = producerFor("suggestion")?.("s1", { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never);
+      const blocks = (descriptor?.blocs ?? []) as ({ actions?: ({ text: string } | null)[] } | null)[];
+      return blocks.flatMap((block) => block?.actions ?? []).flatMap((act) => (act ? [act.text] : []));
+    };
+    expect(said("new_season")).toEqual(expect.arrayContaining(["Relancer le suivi", "Plus tard", "Pas intéressé"])); // french-ok: the operator's own words
+    expect(said("new_season")).not.toContain(i18next.t("discover.skip"));
+    expect(said("similar_to_owned")).toEqual(expect.arrayContaining([i18next.t("panels.suggestion.followSeries"), i18next.t("discover.skip")]));
+  });
+});
+
 // READ AS EACH ACCOUNT, 2027-01-02: every panel that opens on a title wears its poster, and this one alone wore none.
 describe("the suggestion panel's poster", () => {
   it("is the one its card draws", () => {

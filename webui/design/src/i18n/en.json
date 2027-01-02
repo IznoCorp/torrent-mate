@@ -3379,7 +3379,7 @@
             "signIns": "This list keeps the Plex sign-ins to your account, and the saved one Plex refuses. A password sign-in leaves no notice here.",
             "machine": "It keeps the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone.",
             "replaced": "It keeps the replacement of a stopped download, for the titles you follow.",
-            "elsewhere": "The other notifications are not listed here: their screens keep them."
+            "elsewhere": "The other notifications are not listed here, save when they arrive grouped after the night: their own screens keep them."
           },
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
@@ -3422,6 +3422,7 @@
       "notifications": {
         "heading": "Notifications",
         "intro": "Your choices apply to all your devices. Only the types your role lets you follow are offered.",
+        "night": "From 22:00 to 8:30 nothing rings, save three emergencies (the engine stopped, a broken sharing obligation, a sign-in to your account); the rest arrives grouped at 8:30.",
         "device": {
           "label": "This device",
           "granted": {
@@ -5711,7 +5712,7 @@
       "replacementAsked": "Replacement asked",
       "chooseProfile": "Choose its quality profile",
       "unownedShow": "Following it searches for all its seasons already out and the episodes to come.",
-      "newSeasonShow": "Following it searches for this season and the episodes to come."
+      "newSeasonShow": "Following it again searches for this season and the episodes to come."
     },
     "follow": {
       "film": "Movie",
@@ -6567,6 +6568,7 @@
     },
     "notInterested": "Not interested",
     "skip": "Skip",
+    "later": "Later",
     "more": "Read on",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
@@ -7299,6 +7301,24 @@
           "title": "New sign-in",
           "body": "Your account was just opened on an unknown device. If it was not you, end that session in your Profile."
         }
+      }
+    },
+    "night": {
+      "grouped": {
+        "title": "Overnight",
+        "body": "{{count}} things: {{names}}."
+      },
+      "grouped_other": {
+        "title": "Overnight",
+        "body": "{{count}} things: {{names}} and one other."
+      },
+      "grouped_more": {
+        "title": "Overnight",
+        "body": "{{count}} things: {{names}} and {{others}} others."
+      },
+      "grouped_unnamed": {
+        "title": "Overnight",
+        "body": "{{count}} things are waiting for you in the app."
       }
     }
   },
