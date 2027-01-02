@@ -37,10 +37,10 @@ registerProducer("todo-filter", {
     // THE SEARCH TYPED IS APPLIED, so a cause counts what the list would show once chosen.
     const state = store.read().state;
     const rights = heldRights();
-    const { cards, outages, holds, lost } = todoList(queue, rights,
+    const { cards, outages, holds, lost, waits } = todoList(queue, rights,
       triggerOff(cache.held<PipelineStatus>(PIPELINE_KEY)));
     const counts = todoCounts(cards, String(state[TODO_SEARCH_KEY] ?? ""), outages, holds, lost,
-      (item) => asksOf(item, rights));
+      (item) => asksOf(item, rights), waits);
     const current = todoFilterInForce(state);
     return choicesDescriptor(
       i18next.t("screens.acquisition.todoFilterTitle"),

@@ -14,6 +14,7 @@ import "./panel-discover-header";
 import "./panel-add";
 import "./panel-follow";
 // And those of the cards of « À traiter » that are no medium.
+import "./panel-long-wait";
 import "./panel-no-medium";
 // And the settled decision's block, which the journey sheet and the media screen
 // draw: it registers the « decision » kind, so it is named here like every other

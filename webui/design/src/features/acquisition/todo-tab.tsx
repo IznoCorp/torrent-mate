@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { useRights } from "../../lib/account";
 import { mediumCardMarkup, onSchedule } from "./card-markup";
+import { longWaitCardMarkup } from "./long-wait";
 import { lostSeedCardMarkup, outageCardMarkup, triggerHoldCardMarkup } from "./no-medium-cards";
 import { setAsideCards } from "../../lib/arrival-slots";
 import { orderTodo, orderTodoItems, todoMarks, type TodoItem } from "./todo-order";
@@ -83,17 +84,18 @@ export function TodoTab(): ReactElement {
     );
   }
   // WHAT THE TAB HOLDS, the one list its badge, its filter's counts and the bar's badge count (`todo-list.ts`).
-  const { cards: blocked, outages, holds, lost } = todoList(queue, rights, off);
+  const { cards: blocked, outages, holds, lost, waits } = todoList(queue, rights, off);
   // A TRACKER THAT DOES NOT ANSWER IS ONE CARD (ruling A of 2026-12-10), ordered and filtered with the rest;
   // the media its outage holds stay in « En cours », the reason on their card.
   // THE TRIGGER OFF HOLDING DOWNLOADS IS ONE CARD (row 403), as an outage is; its downloads stay in « En cours ».
   // A TORRENT WHOSE FILES LEFT THE DISK while it was owed: its card says it, and nothing is removed for him.
+  // A SHOW NOTHING HAS COME OF FOR TWO YEARS is proposed to leave, to each follower for itself.
   const filter = todoFilterInForce(state);
   const search = String(state[TODO_SEARCH_KEY] ?? "");
   const isYours = (item: TodoItem) => asksOf(item, rights);
-  const total = blocked.length + outages.length + holds.length + lost.length;
+  const total = blocked.length + outages.length + holds.length + lost.length + waits.length;
   const drawn = orderTodoItems(blocked, outages, filter, todoSortInForce(state), search,
-    holds, lost, isYours);
+    holds, lost, isYours, waits);
   // THE FOLD UNDER THE LIST HOLDS WHAT IS ASKED FOR, as the list does: its figure is the filter's and the search's.
   const setAside = orderTodo(setAsideCards(queue), filter, todoSortInForce(state), search);
   return (
@@ -138,7 +140,8 @@ export function TodoTab(): ReactElement {
               html={drawn
                 .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), { list: "stopped" })
                   : item.outage ? outageCardMarkup(item.outage)
-                  : item.lost ? lostSeedCardMarkup(item.lost) : triggerHoldCardMarkup(item.hold)))
+                  : item.lost ? lostSeedCardMarkup(item.lost)
+                  : item.wait ? longWaitCardMarkup(item.wait) : triggerHoldCardMarkup(item.hold)))
                 .join("")}
             />
           </IndexedRows>

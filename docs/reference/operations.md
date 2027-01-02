@@ -417,6 +417,8 @@ included) or an ISO date.
 - The **« not interested » marks** of each account are added to the same person's in production, matched as the
   requesters are; production's own mark of a title is never replaced. Those of a person not signed in wait for a later
   run.
+- The shows somebody **keeps** although nothing has come of them for two years (« Garder ») stay kept, on production's
+  own follow of the same show, which most often comes from v0; an answer given there on a later episode stays.
 - The torrents **RatioWormKeeper** holds stay the preprod's, with their seed obligations, their cost and their upload:
   the preprod goes on seeding them, and so its takes and passes (`ratio_take`, `ratio_pass`) stay too. Production's
   RatioWormKeeper starts with its own tag (`rwk-prod`) and folder.

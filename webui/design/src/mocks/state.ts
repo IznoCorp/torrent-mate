@@ -131,6 +131,8 @@ export type MockState = {
    * rejection hides nothing from the other accounts.
    */
   rejectedSuggestions: Record<string, string[]>;
+  /** The shows each account kept when « À traiter » proposed to leave them, by account id: their follows' keys. */
+  keptFollows: Record<string, string[]>;
   /** What each account asked to see others than: the round of each suggestion. */
   seenSuggestions: Record<string, Record<string, number>>;
   /** The push tokens devices registered (K5), in arrival order. */
@@ -315,6 +317,7 @@ const seeded = (): MockState => ({
   deletionKept: {},
   notificationsOff: {},
   rejectedSuggestions: {},
+  keptFollows: {},
   seenSuggestions: {},
   pushDevices: [],
   stuck: copyOf<HeldCard[]>(STUCK),

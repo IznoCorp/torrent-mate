@@ -86,6 +86,7 @@ HARMLESS = frozenset(
         "dismissClosure",
         "dismissDecision",
         "enqueueForResolution",
+        "keepFollow",
         "markBrokenObligationSeen",
         "markNoticesRead",
         "pausePipeline",

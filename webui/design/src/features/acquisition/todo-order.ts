@@ -9,7 +9,8 @@
 // newest first inside each group. The filter keeps one cause; the sort may also
 // order every card by its time alone.
 import type { QueueCard } from "../../lib/engine-queue";
-import { leftByTheTriage, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
+import { leftByTheTriage, type LongWait, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
+import { epochOfDay } from "../../lib/clock";
 import type { TriggerHold } from "./trigger-wait";
 import { monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { saysSomething, searched } from "../../lib/title-search";
@@ -135,13 +136,15 @@ export function orderTodo(cards: QueueCard[], filter: TodoFilter, sort: TodoSort
 
 /**
  * One item « À traiter » draws: a medium's card, a tracker's outage (ruling A of 2026-12-10), the
- * automatic trigger's hold (row 403), or a torrent whose files left the disk while it was owed.
+ * automatic trigger's hold (row 403), a torrent whose files left the disk while it was owed, or a show nothing has
+ * come of for two years.
  */
 export type TodoItem =
-  | { card: QueueCard; outage?: undefined; hold?: undefined; lost?: undefined }
-  | { card?: undefined; outage: TrackerOutage; hold?: undefined; lost?: undefined }
-  | { card?: undefined; outage?: undefined; hold: TriggerHold; lost?: undefined }
-  | { card?: undefined; outage?: undefined; hold?: undefined; lost: LostSeed };
+  | { card: QueueCard; outage?: undefined; hold?: undefined; lost?: undefined; wait?: undefined }
+  | { card?: undefined; outage: TrackerOutage; hold?: undefined; lost?: undefined; wait?: undefined }
+  | { card?: undefined; outage?: undefined; hold: TriggerHold; lost?: undefined; wait?: undefined }
+  | { card?: undefined; outage?: undefined; hold?: undefined; lost: LostSeed; wait?: undefined }
+  | { card?: undefined; outage?: undefined; hold?: undefined; lost?: undefined; wait: LongWait };
 
 /** Whether the account has something to do of an item (`asksOf`); every item, where nobody's rights are read. */
 export type IsYours = (item: TodoItem) => boolean;
@@ -151,13 +154,14 @@ const OUTAGE_CAUSE: TodoCause = "unreachable";
 // THE TRIGGER'S HOLD IS AN EXTERNAL CAUSE: its downloads leave on their own once it is back on. No filter
 // names it yet — « Tout » keeps it, and its group is the external causes'.
 // A LOST SEED LIFTS ON NO WAIT: its files come back, or its torrent goes, by his hand. No filter names it
-// either, and it stands with what needs his judgement.
+// either, and it stands with what needs his judgement. SO DOES A SHOW PROPOSED TO LEAVE.
 
 /**
  * An item's cause, as the filter names it.
  *
  * @param item The item.
- * @returns Its cause, or undefined for the trigger's hold and a lost seed, which no filter names.
+ * @returns Its cause, or undefined for the trigger's hold, a lost seed and a show proposed to leave, which no
+ *     filter names.
  */
 function causeOfItem(item: TodoItem): TodoCause | undefined {
   if (item.card) return causeOf(item.card);
@@ -166,53 +170,58 @@ function causeOfItem(item: TodoItem): TodoCause | undefined {
 
 /**
  * An item's urgency group: its cause's, the external causes' for the trigger's hold, his judgement's for a
- * lost seed.
+ * lost seed or a show proposed to leave.
  *
  * @param item The item.
  * @returns The group.
  */
 function groupOf(item: TodoItem): number {
-  if (item.lost) return JUDGEMENT;
+  if (item.lost || item.wait) return JUDGEMENT;
   const cause = causeOfItem(item);
   return cause === undefined ? EXTERNAL : GROUP[cause];
 }
 
 /**
  * When an item stopped: a card's, an outage's since when its tracker does not answer, a lost seed's since when
- * its obligation is broken; the hold carries no time.
+ * its obligation is broken, a show proposed to leave at its last aired episode; the hold carries no time.
  *
  * @param item The item.
  * @returns The time, or null when the answer carries none.
  */
 function stoppedAtItem(item: TodoItem): number | null {
   if (item.card) return stoppedAt(item.card);
+  if (item.wait) return epochOfDay(item.wait.lastAired);
   return item.lost?.since ?? item.outage?.since ?? null;
 }
 
 /**
- * What an item is searched by: a card or a lost seed by its title, an outage by its tracker's name; the hold names no
+ * What an item is searched by: a card, a lost seed or a show by its title, an outage by its tracker's name; the hold names no
  * title, and is kept only while nothing is typed.
  *
  * @param item The item.
  * @returns The one text.
  */
 function namesOf(item: TodoItem): [string | undefined] {
-  return [item.card?.title ?? item.lost?.title ?? item.outage?.tracker];
+  return [item.card?.title ?? item.lost?.title ?? item.wait?.title ?? item.outage?.tracker];
 }
 
 /**
- * Every item of the list, before any filter: the cards, the outages, the trigger's hold, the lost seeds.
+ * Every item of the list, before any filter: the cards, the outages, the trigger's hold, the lost seeds, the
+ * shows proposed to leave.
  *
  * @param cards Every card of the list.
  * @param outages Every outage the queue serves.
  * @param holds The trigger's hold, if any.
  * @param lost The torrents whose files are gone.
+ * @param waits The shows proposed to leave.
  * @returns The items, in that order.
  */
-function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHold[], lost: LostSeed[]): TodoItem[] {
+function itemsOf(
+  cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHold[], lost: LostSeed[], waits: LongWait[],
+): TodoItem[] {
   return [
     ...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage })), ...holds.map((hold) => ({ hold })),
-    ...lost.map((one) => ({ lost: one })),
+    ...lost.map((one) => ({ lost: one })), ...waits.map((wait) => ({ wait })),
   ];
 }
 
@@ -228,13 +237,14 @@ function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHol
  * @param holds The automatic trigger's hold, when it is off and holds downloads (`triggerHolds`).
  * @param lost The torrents whose files left the disk while they were owed (`lostSeedCards`).
  * @param isYours Whether the account has something to do of an item: what « Pour vous » keeps.
+ * @param waits The shows proposed to leave (`longWaitCards`).
  * @returns The items drawn, in their order.
  */
 export function orderTodoItems(
   cards: QueueCard[], outages: TrackerOutage[], filter: TodoFilter, sort: TodoSort, search = "",
-  holds: TriggerHold[] = [], lost: LostSeed[] = [], isYours: IsYours = () => true,
+  holds: TriggerHold[] = [], lost: LostSeed[] = [], isYours: IsYours = () => true, waits: LongWait[] = [],
 ): TodoItem[] {
-  const items = itemsOf(cards, outages, holds, lost);
+  const items = itemsOf(cards, outages, holds, lost, waits);
   const kept = items.filter((item) => filter === "all" || (filter === "yours" ? isYours(item) : causeOfItem(item) === filter));
   const time = stoppedAtItem;
   if (sort === "newest") kept.sort((left, right) => newestFirst(time(left), time(right)));
@@ -256,14 +266,15 @@ export function orderTodoItems(
  * @param holds The automatic trigger's hold: one card, counted in « all » alone.
  * @param lost The torrents whose files are gone: one card each, counted in « all » alone.
  * @param isYours Whether the account has something to do of an item: what « yours » counts.
+ * @param waits The shows proposed to leave: one card each, counted in « all » and « yours » alone.
  * @returns The count per filter, « all » included.
  */
 export function todoCounts(
   cards: QueueCard[], search = "", outages: TrackerOutage[] = [], holds: TriggerHold[] = [],
-  lost: LostSeed[] = [], isYours: IsYours = () => true,
+  lost: LostSeed[] = [], isYours: IsYours = () => true, waits: LongWait[] = [],
 ): Record<TodoFilter, number> {
   const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
-  const items = itemsOf(cards, outages, holds, lost);
+  const items = itemsOf(cards, outages, holds, lost, waits);
   const found = searched(items, namesOf, search);
   counts.all = found.length;
   counts.yours = found.filter(isYours).length;
