@@ -113,7 +113,7 @@ function plexListOf(rejected: ReadonlySet<string>): typeof SUGGESTIONS {
 }
 
 // HOW MANY SERIES THE LAYER'S LIBRARY HAS A NEW SEASON OF, and how far from today each starts, in days.
-const NEW_SEASON_STARTS = [40, 5, -12, -90];
+const NEW_SEASON_STARTS = [25, 5, -12, -90];
 
 /**
  * The series of the library with a new season, as the server serves that list.

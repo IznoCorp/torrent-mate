@@ -54,5 +54,16 @@
       "not_needed": "inutile",
       "trash_kept": "corbeille conservée"
     }
+  },
+  "old_traces": {
+    "help": "Retire ce que plus personne ne relit : le texte des passages réussis et les copies des bases faites avant une mise à jour, après 90 jours.",
+    "dry_run_help": "Dire ce qui partirait, sans rien retirer.",
+    "texts": "Textes de passages réussis de plus de 90 jours : {{texts}}",
+    "copy": "Copie de plus de 90 jours : {{path}}",
+    "held": "Aucune copie de base ne part tant que l'ancienne version peut être remise en place ({{path}}).",
+    "no_copy": "Aucune copie de base de plus de 90 jours.",
+    "nothing_removed": "Rien n'a été retiré.",
+    "done": "Retirés : {{texts}} textes, {{copies}} copies.",
+    "left": "{{copies}} copies n'ont pas pu être retirées : le journal les nomme."
   }
 }

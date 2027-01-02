@@ -23,6 +23,9 @@ const PARTS: Record<string, Part> = {
     draws: /<Tabs\b/, use: "a list of films AND shows, its kind in the filter panel; tabs are an entry's own sections",
     holders: [
       "acquisition/acquisition-tabs.tsx", "library/library-head.tsx", "playback/page.tsx", "trackers/page.tsx",
+      // The remote's drawing, validated with its three sections (the operator, 2027-01-01): « mes choix sont 1A, 2B et
+      // 3A » (french-ok: his words, quoted).
+      "playback/remote-view.tsx",
     ],
   },
   "a button that stays pressed": {

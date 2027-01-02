@@ -95,6 +95,13 @@
 
    `--tm-desk` in `styles/base.css` spells the same condition for a script, so a script never
    re-derives it. */
+/* A PHONE LYING DOWN: wide, and too low for the remote's two halves one above the other. */
+@custom-variant lying {
+  @media (orientation: landscape) and (max-height: 31rem) {
+    @slot;
+  }
+}
+
 @custom-variant desk {
   @media (min-width: 64rem) {
     @slot;

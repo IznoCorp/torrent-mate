@@ -113,6 +113,7 @@ import personalscraper.commands.follows_reproject  # noqa: E402
 import personalscraper.commands.grab  # noqa: E402
 import personalscraper.commands.health_check  # noqa: E402
 import personalscraper.commands.library  # noqa: E402 — re-exports from library/{scan,query,maintenance,audit,analyze}
+import personalscraper.commands.old_traces  # noqa: E402
 import personalscraper.commands.pipeline  # noqa: E402
 import personalscraper.commands.plex_guard  # noqa: E402
 import personalscraper.commands.remote_devices  # noqa: E402

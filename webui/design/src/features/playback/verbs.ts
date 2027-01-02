@@ -7,6 +7,7 @@ import { store, writeUiState } from "../../lib/store-access";
 import { closeThenApply } from "../../ui/pill-select";
 import { playbacksQuery, type Now } from "./queries";
 import "./panels";
+import "./remote-panels";
 
 /** A new list starts from its top. */
 function backToTheTop(): void {

@@ -24,6 +24,7 @@ from personalscraper.app.jobs import (
     cross_seed_sweep,
     health_check,
     index,
+    old_traces,
     owed_retry,
     plex_watchlist,
     seed_purge,
@@ -162,6 +163,7 @@ def test_every_job_but_the_passes_has_a_body() -> None:
         ("cross-seed-sweep", cross_seed_sweep, "cross-seed-sweep", {}),
         ("owed-retry", owed_retry, "owed-retry", {}),
         ("plex-watchlist-refresh", plex_watchlist, "plex-watchlist-refresh", {}),
+        ("old-traces", old_traces, "old-traces", {}),
     ],
 )
 def test_each_job_runs_its_body_and_records_its_pass(
@@ -208,6 +210,7 @@ def test_each_job_runs_its_body_and_records_its_pass(
         ("cross-seed-sweep", cross_seed_sweep),
         ("owed-retry", owed_retry),
         ("plex-watchlist-refresh", plex_watchlist),
+        ("old-traces", old_traces),
     ],
 )
 def test_what_a_job_says_reaches_the_open_applications_once(

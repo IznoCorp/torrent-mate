@@ -681,6 +681,8 @@ def supervise(ctx: typer.Context) -> None:
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
         supervisor.attach_left_asks(settle_cut_acts)
+    if services.push_relay is not None:
+        supervisor.attach_arrivals(services.push_relay.tell_arrivals)
     if acquire is not None and acquire.store is not None and app_context.torrent_client is not None:
         # The client's connection, read every watch cycle: the reswitch replaces a stalled download only
         # when it was seen up for one whole deadline (row 732).

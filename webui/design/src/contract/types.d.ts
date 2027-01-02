@@ -2774,7 +2774,7 @@ export interface paths {
         };
         /**
          * Who saw a film or a show
-         * @description The sheet's « seen by »: one entry per person, the latest first. `episodes` counts the distinct episodes of a show they finished.
+         * @description The sheet's « seen by »: one entry per person the reader may see, the latest first; without `playback.see.all` that is the reader alone. `episodes` counts the distinct episodes of a show they finished.
          */
         get: operations["readMediumViewings"];
         put?: never;
@@ -2894,7 +2894,7 @@ export interface paths {
         };
         /**
          * The devices that may be commanded here
-         * @description The players Plex lists as controllable, and those heard of in the last 30 days: the ready ones first, Apple TVs before the others. `seen` is a device heard of and not controllable, the normal case of a recent Apple TV. Empty while the remote is off (`playback.remote`). A device the environment does not list (`playback.remote_devices`) is left out. Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
+         * @description The televisions that may be commanded here: those ready, those that were ready within the last 30 days, and those whose Plex application is too old (`outdated`). The ready ones first, Apple TVs before the others. Phones, tablets, browsers, devices away from home and devices the environment does not list (`playback.remote_devices`) are left out. Empty, with `everReady` false, while the remote is off (`playback.remote`). Plex is asked at most once in ten seconds. Refreshed on `RemoteMoved`.
          */
         get: operations["readRemoteDevices"];
         put?: never;
@@ -2914,7 +2914,7 @@ export interface paths {
         };
         /**
          * One device's remote
-         * @description What the device plays and what may be done: only `controls` is drawn. `state` is `silent` for a device that is not listed or does not answer. `now.item` and `now.state` are what a command expects. Refused 409 `remote.off`, 404 `remote.device_gone`, 403 `right.missing` when somebody the reader may not see is watching on it. Refreshed on `RemoteMoved` and `PlaybackChanged`.
+         * @description What the device plays and what may be done: only `controls` is drawn, and an ability the device does not announce or has refused is absent from it. `state` is `silent` for a device that is not listed or does not answer, `outdated` for one whose application is too old. `now.item` and `now.state` are what a command expects. The remote names nobody: `played` is what is on it. Refused 409 `remote.off`, 404 `remote.device_gone`. Refreshed on `RemoteMoved` and `PlaybackChanged`.
          */
         get: operations["readRemote"];
         put?: never;
@@ -2936,7 +2936,7 @@ export interface paths {
         put?: never;
         /**
          * Send one command
-         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.not_accepted`, `remote.no_answer` (503).
+         * @description One command at a time per device: `expects` is compared with what the device says now, and nothing is sent when they differ (409 `remote.moved`), so two « next » at once skip one. `taken` says Plex took it; the device's state says what came of it. `value`: milliseconds (`seek`), 0 to 100 (`volume`), a track's `id` (`audio`, `subtitles`, 0 for none). `item`: the queue's place (`jump`). Refused `remote.not_listed`, `remote.device_gone`, `remote.outdated`, `remote.not_accepted`, `remote.no_answer` (503): an unanswered command is said so, never taken.
          */
         post: operations["commandRemote"];
         delete?: never;
@@ -2976,7 +2976,7 @@ export interface paths {
         put?: never;
         /**
          * Change a device's queue
-         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again.
+         * @description Add, remove, move or shuffle, from the version of the queue the person was looking at (else 409 `remote.moved`). The device is then told to read the queue again. `stopAfter` takes out what follows the item playing and keeps it; `on` false puts it back. `order` puts an order back after a shuffle or a removal.
          */
         post: operations["changeRemoteQueue"];
         delete?: never;
@@ -2999,6 +2999,46 @@ export interface paths {
          * @description The server ends it, with `message` shown on the screen. Refused 404 `playback.ended`, also for a playback the reader may not see.
          */
         post: operations["stopPlayback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remote/devices/{deviceId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What « continue » would start on a device
+         * @description For the profile open on the television, as far as its last playback there says, naming nobody: the episode and the time, or the time left unfinished of a film. Empty when nothing is known: the button then says « continue » alone. Refused 409 `remote.off`, 404 `remote.device_gone` or `media.not_found`, 403 `remote.not_listed`.
+         */
+        get: operations["readRemoteResume"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{provider}/{providerId}/episodes/{season}/{episode}/still": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex's picture of an episode
+         * @description The episode's picture relayed from Plex, the show matched by its provider id. Refused 404 `media.not_found` when Plex holds no picture of it.
+         */
+        get: operations["readEpisodeStill"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3438,7 +3478,7 @@ export interface components {
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {
             /**
-             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, is announced or lately out; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
+             * @description `new_season`: a show of the library whose season `season`, newer than the last one held, starts within a month or is lately out, told to who watches the show; `popular_now`: no title held brought it, it is popular now; `similar_to_viewed`: the title resembles one the reader watched on Plex, told to that reader alone; `similar_to_owned`: the title resembles what the library holds; `similar_to_followed`: what is followed
              * @enum {string}
              */
             code: "similar_to_viewed" | "similar_to_owned" | "similar_to_followed" | "on_plex_watchlist" | "popular_now" | "new_season";
@@ -4121,6 +4161,8 @@ export interface components {
             airDate?: string | null;
             /** @description minutes, where known */
             duration?: number | null;
+            /** @description the episode's picture, an address of TorrentMate, for a reader of the playback while the remote is on; it may answer 404 */
+            still?: string | null;
         };
         /** @description a season as the PROVIDER knows it — how many episodes, and when it began. `Season` beside it is what the LIBRARY holds of one, which is a different question and a different endpoint. */
         SeasonSummary: {
@@ -4282,8 +4324,10 @@ export interface components {
             failedReason?: components["schemas"]["StepReason"] | null;
             /** @description a maintenance run's options, as the run recorded them */
             optionsJson?: string | null;
-            /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */
+            /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed, and for one whose text was removed (`outputRemoved`) */
             outputTail?: string | null;
+            /** @description the text was removed for its age: a successful run keeps it 90 days after its end, any other for good */
+            outputRemoved?: boolean;
             /** @description for one medium's passage, its title; null otherwise */
             subject?: string | null;
             /** @description for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone */
@@ -5421,13 +5465,13 @@ export interface components {
         /**
          * @description ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands (`/` for an account whose rights do not open that page).
          *
-         *     - `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
-         *     - `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
+         *     - `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`, and for several met in one pass, told in one push, on `/trackers?list=torrents`
+         *     - `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`, and for several released in one pass, told in one push, on `/trackers?list=torrents`
          *     - `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`
          *     - `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`
          *     - `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`
          *     - `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`
-         *     - `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id; and by a detection that ended follows, as `acquisition.arrived.follows_ended`, one push an account for all of them, to the accounts that asked for them and to those that see every acquisition; lands on `/run/<runUid>`, or on `/acquisition?tab=follows` for an account without `system.view`; and by a dead download switched for another release, as `acquisition.arrived.replaced` (or `.stopped` while none is taken), to the accounts that asked for the title, kept as a notice and pushed only between 08:30 and 22:00 Europe/Paris; lands on `/acquisition?tab=now`, or on `/acquisition?tab=follows` while no release is taken
+         *     - `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder, once its journey's check finds it in Plex, or as `acquisition.arrived.filed` when nothing finds it there within half an hour; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id; and by a detection that ended follows, as `acquisition.arrived.follows_ended`, one push an account for all of them, to the accounts that asked for them and to those that see every acquisition; lands on `/run/<runUid>`, or on `/acquisition?tab=follows` for an account without `system.view`; and by a dead download switched for another release, as `acquisition.arrived.replaced` (or `.stopped` while none is taken), to the accounts that asked for the title, kept as a notice and pushed only between 08:30 and 22:00 Europe/Paris; lands on `/acquisition?tab=now`, or on `/acquisition?tab=follows` while no release is taken
          *     - `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; a request whose every release was refused by a demand of its quality profile or by a cost limit is told so too, named by the demand (`acquisition.to_handle.refused_<demand>`), once asked by hand, or two days after a follow asked for it; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
@@ -5508,15 +5552,15 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words — a `tracker`, a `step`, a `job` and a `service` travel as the engine's ids, which the device names as the screens do: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived`, for a film or a show whose episodes the filing could not read; `title` and `episode` (`S02E03`) for `acquisition.arrived.episode`, `title`, `first` (`S02E03`) and `last` (`E06`) for `acquisition.arrived.episodes`, a run of one season, `title` and `count` for `acquisition.arrived.episode_count`, any others: the episodes the filing itself put in the library; `title` for `acquisition.arrived.better`, the better copy of a held film told only to who asked for it, `title` and `quality` (`2160p`) for `acquisition.arrived.better_quality`, when its resolution is above the former copy's; `title` for `acquisition.to_handle` and `acquisition.to_handle.refused_<demand>` (with its season and episode there), `count` for `acquisition.to_handle.several`; `titles` (the follows a detection ended, the library holding their film or their finished show whole, joined by a comma: one push for all of them) for `acquisition.arrived.follows_ended`, and `others` (how many it does not name) beside them for `acquisition.arrived.follows_ended_more`, whose `title` repeats them for a worker that does not know the code; `title`, `stopped` (the dead release's name) and `release` (the one taken instead) for `acquisition.arrived.replaced`, and `title` and `stopped` for `acquisition.arrived.stopped`, while none is taken; `disk` for `system.disk_full`; `disk` and `item` (the followed downloads that wait for room, one push for those found together: the first three, joined by a comma, then `(+2)` for the others; each as the engine names it, the follow's title with its season and episode, else the release; « a followed download », in the account's language, for an account without `acquisition.see.others`) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down` (a component's, a dependency's or a provider's id, several joined by a comma); `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); `job` and `service` (the torrent client's id) for `system.run_failed.client_down`, the same failure when the torrent client did not answer the job; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words — a `tracker`, a `step`, a `job` and a `service` travel as the engine's ids, which the device names as the screens do: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code but `obligation.met.several` and `obligation.released.several`, which carry `count`: the obligations one pass ended, when there are more than one; `title` for `acquisition.arrived`, for a film or a show whose episodes the filing could not read; `title` and `episode` (`S02E03`) for `acquisition.arrived.episode`, `title`, `first` (`S02E03`) and `last` (`E06`) for `acquisition.arrived.episodes`, a run of one season, `title` and `count` for `acquisition.arrived.episode_count`, any others: the episodes the filing itself put in the library; the same parameters for `acquisition.arrived.filed`, `.filed_episode`, `.filed_episodes` and `.filed_episode_count`, sent in their place when Plex was not seen to show the medium: nothing checks it, Plex does not answer or shows another title, or half an hour went by; `title` for `acquisition.arrived.better`, the better copy of a held film told only to who asked for it, `title` and `quality` (`2160p`) for `acquisition.arrived.better_quality`, when its resolution is above the former copy's; `title` for `acquisition.to_handle` and `acquisition.to_handle.refused_<demand>` (with its season and episode there), `count` for `acquisition.to_handle.several`; `titles` (the follows a detection ended, the library holding their film or their finished show whole, joined by a comma: one push for all of them) for `acquisition.arrived.follows_ended`, and `others` (how many it does not name) beside them for `acquisition.arrived.follows_ended_more`, whose `title` repeats them for a worker that does not know the code; `title`, `stopped` (the dead release's name) and `release` (the one taken instead) for `acquisition.arrived.replaced`, and `title` and `stopped` for `acquisition.arrived.stopped`, while none is taken; `disk` for `system.disk_full`; `disk` and `item` (the followed downloads that wait for room, one push for those found together: the first three, joined by a comma, then `(+2)` for the others; each as the engine names it, the follow's title with its season and episode, else the release; « a followed download », in the account's language, for an account without `acquisition.see.others`) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down` (a component's, a dependency's or a provider's id, several joined by a comma); `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); `job` and `service` (the torrent client's id) for `system.run_failed.client_down`, the same failure when the torrent client did not answer the job; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached.removed_here" | "obligation.breached.gone_from_client" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.arrived.episode" | "acquisition.arrived.episodes" | "acquisition.arrived.episode_count" | "acquisition.arrived.better" | "acquisition.arrived.better_quality" | "acquisition.arrived.follows_ended" | "acquisition.arrived.follows_ended_more" | "acquisition.arrived.replaced" | "acquisition.arrived.stopped" | "acquisition.to_handle" | "acquisition.to_handle.several" | "acquisition.to_handle.refused_language" | "acquisition.to_handle.refused_resolution" | "acquisition.to_handle.refused_source" | "acquisition.to_handle.refused_codec" | "acquisition.to_handle.refused_track" | "acquisition.to_handle.refused_stereo_3d" | "acquisition.to_handle.refused_over_size" | "acquisition.to_handle.refused_not_freeleech" | "acquisition.to_handle.refused_several" | "acquisition.to_handle.refused_pick" | "system.run_failed" | "system.run_failed.job" | "system.run_failed.client_down" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.service_down.plex_gone" | "system.service_down.backup_old" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.met.several" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.released.several" | "obligation.breached.removed_here" | "obligation.breached.gone_from_client" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.arrived.episode" | "acquisition.arrived.episodes" | "acquisition.arrived.episode_count" | "acquisition.arrived.filed" | "acquisition.arrived.filed_episode" | "acquisition.arrived.filed_episodes" | "acquisition.arrived.filed_episode_count" | "acquisition.arrived.better" | "acquisition.arrived.better_quality" | "acquisition.arrived.follows_ended" | "acquisition.arrived.follows_ended_more" | "acquisition.arrived.replaced" | "acquisition.arrived.stopped" | "acquisition.to_handle" | "acquisition.to_handle.several" | "acquisition.to_handle.refused_language" | "acquisition.to_handle.refused_resolution" | "acquisition.to_handle.refused_source" | "acquisition.to_handle.refused_codec" | "acquisition.to_handle.refused_track" | "acquisition.to_handle.refused_stereo_3d" | "acquisition.to_handle.refused_over_size" | "acquisition.to_handle.refused_not_freeleech" | "acquisition.to_handle.refused_several" | "acquisition.to_handle.refused_pick" | "system.run_failed" | "system.run_failed.job" | "system.run_failed.client_down" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.service_down.plex_gone" | "system.service_down.backup_old" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.changed" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.correction_gone" | "library.file_not_waiting" | "library.folder_unreadable" | "library.kept_video_unsound" | "library.locked" | "library.disk_away" | "library.id_elsewhere" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.release_chosen" | "acquisition.held" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.client_silent" | "acquisition.still_arriving" | "acquisition.now_followed" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "follow.complete" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.not_better" | "replacement.quality_unknown" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "quarantine.not_returnable" | "quarantine.folder_gone" | "staging.quarantine_unreadable" | "staging.folder_gone" | "staging.unreadable" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.year_not_awaited" | "journey.audio_not_awaited" | "journey.nothing_to_confirm" | "journey.plex_match_changed" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.filing" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured" | "ratio.off" | "ratio.no_tracker" | "ratio.candidate_not_found" | "playback.ended" | "playback.plex_away" | "remote.off" | "remote.device_gone" | "remote.not_listed" | "remote.moved" | "remote.not_accepted" | "remote.no_answer" | "remote.episode_needed" | "remote.outdated";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -5823,7 +5867,7 @@ export interface components {
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "rwk";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry" | "plex-watchlist-refresh" | "old-traces" | "rwk";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;
@@ -6462,6 +6506,8 @@ export interface components {
             showTitle?: string | null;
             title?: string | null;
             year?: number | null;
+            /** @description an episode's picture, an address of TorrentMate; it may answer 404, then the poster stands */
+            still?: string | null;
         };
         /** @description One viewing. One known by Plex's history alone has `endedAt` and no `startedAt` nor time watched; `marked` was marked as watched by hand. */
         Viewing: {
@@ -6692,13 +6738,25 @@ export interface components {
             /** @description present only when TMDB did not answer: the date (ISO) of the list served, read then and kept at most thirty days */
             keptFrom?: string;
         };
-        /** @description One device of the remote's list. */
+        /** @description One device of the remote's list. It names nobody. */
         RemoteDevice: {
             device: components["schemas"]["PlaybackDevice"];
             playing?: components["schemas"]["MediumPlayed"];
+            /**
+             * @description whether `playing` runs or is paused; absent when nothing plays
+             * @enum {string}
+             */
+            playingState?: "playing" | "paused";
             seenAt: number;
-            /** @enum {string} */
-            state: "ready" | "seen";
+            /**
+             * @description `ready`: it takes commands now. `seen`: it has taken them before and does not answer for now (Plex closed, television off). `outdated`: its Plex application is older than the first one that takes commands; `version` and `requiredVersion` say which.
+             * @enum {string}
+             */
+            state: "ready" | "seen" | "outdated";
+            /** @description the application's version, for `outdated` */
+            version?: string | null;
+            /** @description the first version that takes commands, for `outdated` */
+            requiredVersion?: string | null;
         };
         /** @description An audio or subtitle track; `id` counts from 1. */
         RemoteTrack: {
@@ -6707,15 +6765,16 @@ export interface components {
             selected: boolean;
         };
         /**
-         * @description A command a person gives a device.
+         * @description A command a person gives a device. `next` and `previous` are offered whenever the server can honour them, by the device's own command, by the queue or by starting the neighbouring episode; `previous` is always the previous episode, never a restart.
          * @enum {string}
          */
         RemoteVerb: "play" | "pause" | "stop" | "seek" | "next" | "previous" | "jump" | "audio" | "subtitles" | "volume";
-        /** @description The last command the device took, and who gave it. */
+        /** @description The last command the device took. It names nobody: `mine` says whether it was the reader's. */
         RemoteLastAct: {
             at: number;
-            by?: string | null;
             verb: components["schemas"]["RemoteVerb"] | "queue";
+            /** @description whether the reader gave it */
+            mine: boolean;
         };
         /** @description What the device says it plays: what a command expects. */
         RemoteNow: {
@@ -6731,6 +6790,10 @@ export interface components {
             mayShuffle: boolean;
             shuffled: boolean;
             version: number;
+            /** @description the playback stops after the item playing: what followed is held by the server until `stopAfter` is put off */
+            stopAfter: boolean;
+            /** @description the queue may be changed; when false draw no handle, no shuffle, no stop-after */
+            editable: boolean;
         };
         /** @description One item of the queue; `item` names its place. */
         RemoteQueueItem: {
@@ -6761,19 +6824,39 @@ export interface components {
             /** @enum {string} */
             scope: "film" | "next" | "show" | "season" | "episode";
             season?: number | null;
+            /** @description where the first item starts. Absent: where the profile open on the television left it, else the beginning */
+            positionMs?: number | null;
         };
         RemoteQueueRequest: {
             /** @enum {string} */
-            act: "add" | "remove" | "move" | "shuffle";
+            act: "add" | "remove" | "move" | "shuffle" | "stopAfter" | "order";
+            /** @description `move`: the place it goes behind, absent for the head. `add`: absent adds at the end, `now.item` makes it the next one */
             after?: string | null;
             episode?: number | null;
             expectsVersion: number;
+            /** @description the place removed or moved */
             item?: string | null;
             medium?: components["schemas"]["MediaRef"];
             season?: number | null;
+            /** @description `order`: what follows the item playing, in order, as `queue.items` named it before a shuffle or a removal; the item playing and those before it are ignored, and what is not listed is taken out */
+            items?: string[] | null;
+            /** @description `stopAfter`: true (default) to stop after the item playing, false to put back what followed */
+            on?: boolean | null;
         };
         StopPlaybackRequest: {
             message: string;
+        };
+        /** @description One chapter of what plays; going to it is a `seek`. */
+        RemoteChapter: {
+            title?: string | null;
+            startMs: number;
+        };
+        /** @description The opening or end credits of what plays, where Plex's analysis found them; skipping them is a `seek` to `endMs`. */
+        RemoteMarker: {
+            /** @enum {string} */
+            kind: "intro" | "credits";
+            startMs: number;
+            endMs: number;
         };
     };
     responses: {
@@ -8529,7 +8612,7 @@ export interface operations {
                 cursor?: string;
                 /** @description read films or series alone, page after page (a cursor is read under the same `kind` it was given under); absent, both, a film and a series in turn. The totals count both all the same */
                 kind?: "movie" | "show";
-                /** @description read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, announced or lately out, the latest first, those the reader follows or rejected left out (operator, 2027-01-02) */
+                /** @description read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, 2027-01-01). `seasons`: the shows of the library the reader watches with a season newer than the last one held, starting within a month or lately out, the latest first, those they follow or rejected left out (operator, 2027-01-02) */
                 of?: "plex" | "seasons";
             };
             header?: never;
@@ -13095,6 +13178,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         devices: components["schemas"]["RemoteDevice"][];
+                        /** @description whether any television has ever taken commands here: until then an account holding only `playback.command` is shown no entry */
+                        everReady: boolean;
                     };
                 };
             };
@@ -13133,9 +13218,14 @@ export interface operations {
                         played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };
@@ -13260,9 +13350,14 @@ export interface operations {
                         played?: components["schemas"]["MediumPlayed"];
                         queue?: components["schemas"]["RemoteQueue"];
                         /** @enum {string} */
-                        state: "ready" | "silent";
+                        state: "ready" | "silent" | "outdated";
                         subtitles: components["schemas"]["RemoteTrack"][];
                         volume?: number | null;
+                        /** @description the application's version, for `outdated` */
+                        version?: string | null;
+                        requiredVersion?: string | null;
+                        chapters: components["schemas"]["RemoteChapter"][];
+                        markers: components["schemas"]["RemoteMarker"][];
                     };
                 };
             };
@@ -13303,6 +13398,76 @@ export interface operations {
                         /** @constant */
                         taken?: true;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRemoteResume: {
+        parameters: {
+            query: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+                kind: "movie" | "show";
+            };
+            header?: never;
+            path: {
+                deviceId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description where it would start */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        season?: number | null;
+                        episode?: number | null;
+                        positionMs?: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readEpisodeStill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "tvdb" | "tmdb" | "imdb";
+                providerId: string;
+                season: number;
+                episode: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
                 };
             };
             400: components["responses"]["Problem"];

@@ -15,6 +15,7 @@
 // OPENING PUSHES ITS OWN HISTORY ENTRY and closing unwinds it, unless the close
 // IS the pop. That is unchanged from the engine, and it is what makes a Back
 // close the drawer without eating a page.
+import { useRemoteEverReady } from "../lib/remote-offered";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
@@ -90,6 +91,8 @@ export function NavigationDrawer(): ReactElement {
   // a subscription to the state alone never redrew the pressed control (B-580).
   useStoreContent((content) => content.version);
   const rights = useRights();
+  // A page may open on what the server holds: drawn again when that is known.
+  useRemoteEverReady();
   const identity = servedIdentityLines();
   const appearance = currentAppearance();
   // FOLDED OR NOT, on a desktop (DECIDED 2). Read on every draw: the choice lives in

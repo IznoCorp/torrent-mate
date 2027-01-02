@@ -19,6 +19,8 @@
   the free space could not be read), the disk's crossing remembered once a device took a push that read it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
   most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`;
+- obligations met, or released, in one pass → one push each, ``obligation.met.several`` and
+  ``obligation.released.several``, which count them (:meth:`PushRelay._gather`);
 - ``ItemDispatched`` of a filing that added media to the library → ``acquisition.arrived``, or a variant naming the
   episodes it brought (``.episode``, ``.episodes`` for a run of them, ``.episode_count`` for any others), once for
   each medium and its episodes per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's
@@ -60,10 +62,12 @@ import re
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from datetime import datetime
 from datetime import time as clock_time
 from functools import partial
 from itertools import pairwise
+from threading import RLock, Timer
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import quote
 from weakref import WeakKeyDictionary, ref
@@ -83,10 +87,12 @@ from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
+from personalscraper.app.notifications.arrivals import WAIT_AT_MOST_S, Arrival, PlexWord, WaitingArrivals
 from personalscraper.app.notifications.push_memory import (
     HEALTH_FINDING,
     UNTIL_REARMED_S,
     component_entry,
+    disk_down_entry,
     waiting_entry,
 )
 from personalscraper.app.notifications.titles import filed_title
@@ -94,6 +100,7 @@ from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, Notific
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.sqlite import volume_name
+from personalscraper.dispatch.commit_record import journey_filed_for
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.i18n import t
 from personalscraper.indexer.events import DiskFullWarning
@@ -152,6 +159,13 @@ _ARRIVED: Final = "acquisition.arrived"
 _ARRIVED_EPISODE: Final = "acquisition.arrived.episode"
 _ARRIVED_EPISODES: Final = "acquisition.arrived.episodes"
 _ARRIVED_COUNT: Final = "acquisition.arrived.episode_count"
+#: The same words for what is filed and that Plex was not seen to show, by the code of what it shows.
+_FILED_CODES: Final = {
+    _ARRIVED: "acquisition.arrived.filed",
+    _ARRIVED_EPISODE: "acquisition.arrived.filed_episode",
+    _ARRIVED_EPISODES: "acquisition.arrived.filed_episodes",
+    _ARRIVED_COUNT: "acquisition.arrived.filed_episode_count",
+}
 #: A better copy of a held film, told to who asked for it: with its quality when it is above the former one's.
 _BETTER: Final = "acquisition.arrived.better"
 _BETTER_QUALITY: Final = "acquisition.arrived.better_quality"
@@ -211,6 +225,13 @@ _NAMED_WAITING: Final = 3
 
 #: Where a tracker's push lands.
 _TRACKERS_LINK: Final = "/trackers?list=trackers"
+
+#: Where the obligations that ended together lie: the list of torrents.
+_TORRENTS_LINK: Final = "/trackers?list=torrents"
+
+#: How long after an obligation ended another may still belong to the same pass, in seconds: a sweep reads the disks
+#: between two, and one asleep takes its time.
+_GATHER_QUIET_S: Final = 30.0
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
@@ -556,6 +577,19 @@ def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
     return ()
 
 
+def _unproven(journey_id: str | None, episodes: Collection[tuple[int, int]]) -> PlexWord:
+    """Say nothing is known in Plex, for a relay given no reading.
+
+    Args:
+        journey_id: Unused.
+        episodes: Unused.
+
+    Returns:
+        That it is unproven.
+    """
+    return PlexWord.UNPROVEN
+
+
 def _no_better_copy(media_ref: MediaRef | None, folder: Path) -> BetterCopy | None:
     """Say nobody asked for a better copy, for a relay given no lookup.
 
@@ -567,6 +601,16 @@ def _no_better_copy(media_ref: MediaRef | None, folder: Path) -> BetterCopy | No
         ``None``.
     """
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Ended:
+    """An obligation met or released, as its own push would say it."""
+
+    code: str
+    info_hash: str
+    tracker: str
+    title: str | None
 
 
 class PushRelay:
@@ -582,10 +626,12 @@ class PushRelay:
         defer: Callable[[Callable[[], None]], None] | None = None,
         memory: PushMemory | None = None,
         disk_name_of: Callable[[str], str | None] = _no_disk_name,
+        disk_id_of: Callable[[str], str | None] = _no_disk_name,
         notices: PushNotices | None = None,
         asked_by: Callable[[MediaRef | None, str | None], Collection[str]] = _nobody,
         better_copy_of: Callable[[MediaRef | None, Path], BetterCopy | None] = _no_better_copy,
         shown_title: Callable[[MediaRef | None, str | None, str], str] = _as_kept,
+        plex_word: Callable[[str | None, Collection[tuple[int, int]]], PlexWord] = _unproven,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Build the relay; nothing is read until the first event.
@@ -597,17 +643,21 @@ class PushRelay:
             title_of: Names the medium of an obligation's torrent, from its hash and the path the event
                 carries, ``None`` when nothing names it; it never raises.
             defer: Runs the sends apart from the emitter; by default a single worker thread of the
-                relay's own. A test passes a direct call to read the pushes at once.
+                relay's own. A test passes a direct call to read the pushes at once; obligations that end
+                together are then not waited for.
             memory: What the environment's processes already pushed; ``None`` remembers within this
                 relay only.
             disk_name_of: Names the disk a disk's breaker knows by its uuid, ``None`` when nothing names
                 it; it never raises.
+            disk_id_of: The configured id of that disk, which the health check names it by; the same.
             notices: Where a ``system.*`` push is kept readable; ``None`` keeps none.
             asked_by: The accounts that asked for a medium, by its ids and its kind; it never raises.
             better_copy_of: The better copy asked for that a film's folder just received, by the film's ids and that
                 folder, ``None`` when nobody asked for it; it never raises.
             shown_title: The title every screen says of a medium, by its ids, its kind and the title the caller
                 holds, said when the library holds none; it never raises.
+            plex_word: What is known in Plex of a filing, by its journey and its episodes; by default nothing, and an
+                arrival is said as filed.
             clock: The epoch clock, which says whether a switch's push may ring.
         """
         self._clock = clock
@@ -621,19 +671,29 @@ class PushRelay:
         self._title_of = title_of
         self._memory = memory
         self._disk_name_of = disk_name_of
+        self._disk_id_of = disk_id_of
         # Built here, not on the first send: two threads sending first at once would each build one, and
         # ``close`` would wait for the last alone. Its thread starts on the first send only.
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="relay-push")
         self._defer = defer if defer is not None else self._submit
         self._bus: EventBus | None = None
         self._tokens: tuple[SubscriptionToken, ...] = ()
-        #: The breakers pushed as down and not closed since.
         #: The breakers open as this process heard them, each with the epoch its outage was pushed.
         self._down: dict[str, float] = {}
         #: The publications pushed as failed.
         self._failed_publications: set[str] = set()
         #: The arrivals pushed, each a medium in a run.
         self._arrived: set[str] = set()
+        #: The obligations that ended and are not told yet, by type, then by torrent and tracker.
+        self._ending: dict[str, dict[str, _Ended]] = {}
+        self._ending_lock = RLock()
+        self._quiet: Timer | None = None
+        self._at_once = defer is not None
+        #: The arrivals whose sends are under way.
+        self._telling: set[str] = set()
+        #: Those that wait for Plex; none without a memory to keep them.
+        self._waiting = None if memory is None else WaitingArrivals(memory)
+        self._plex_word = plex_word
 
     def subscribe(self, bus: EventBus) -> None:
         """Listen for the mapped events on a bus, and for the closing of a breaker.
@@ -669,6 +729,7 @@ class PushRelay:
     def close(self) -> None:
         """Stop listening, wait for the sends already asked, then release the worker; idempotent."""
         self._unsubscribe()
+        self._tell_ended()
         self._executor.shutdown(wait=True)
 
     def _unsubscribe(self) -> None:
@@ -693,7 +754,7 @@ class PushRelay:
         if variant is None:
             log.warning("push_relay.reason_unsaid", type=_MET, tracker=event.source_tracker)
             return
-        self._relay_obligation(_MET, f"{_MET}.{variant}", event.info_hash, event.source_tracker, None)
+        self._gather(_MET, f"{_MET}.{variant}", event.info_hash, event.source_tracker)
 
     def on_obligation_released(self, event: SeedObligationReleased) -> None:
         """Push ``obligation.released``, worded by why it ended.
@@ -708,7 +769,70 @@ class PushRelay:
         if variant is None:
             log.warning("push_relay.reason_unsaid", type=_RELEASED, tracker=event.source_tracker)
             return
-        self._relay_obligation(_RELEASED, f"{_RELEASED}.{variant}", event.info_hash, event.source_tracker, None)
+        self._gather(_RELEASED, f"{_RELEASED}.{variant}", event.info_hash, event.source_tracker)
+
+    def _gather(self, notification_type: str, code: str, info_hash: str, tracker: str) -> None:
+        """Hold an obligation that ended until those that end with it are heard: one pass is one push.
+
+        A sweep ends many at once, and the relay hears them one by one. They are told once none followed for
+        :data:`_GATHER_QUIET_S`, or when the process closes its relay, which a sweep's does as it ends.
+
+        Args:
+            notification_type: The type the accounts switch.
+            code: The push code of one alone.
+            info_hash: The obligation's torrent.
+            tracker: Its tracker.
+        """
+        lower = info_hash.lower()
+        # Read now: a torrent removed is named by what the client still holds of it.
+        ended = _Ended(code, lower, tracker, self._title_of(lower, None))
+        with self._ending_lock:
+            self._ending.setdefault(notification_type, {})[f"{lower}:{tracker}"] = ended
+            if self._at_once:
+                self._tell_ended()
+                return
+            if self._quiet is not None:
+                self._quiet.cancel()
+            self._quiet = Timer(_GATHER_QUIET_S, self._tell_ended)
+            self._quiet.daemon = True
+            self._quiet.start()
+
+    def _tell_ended(self) -> None:
+        """Push the obligations that ended together: by name when there is one, else how many."""
+        with self._ending_lock:
+            gathered, self._ending = self._ending, {}
+            if self._quiet is not None:
+                self._quiet.cancel()
+                self._quiet = None
+        for notification_type, by_object in gathered.items():
+            ended = list(by_object.values())
+            if len(ended) == 1:
+                self._relay_ended(notification_type, ended[0])
+                continue
+            count = len(ended)
+            # Its tag names the first: another pass's count does not take this one's place on the screen.
+            self._relay(
+                notification_type,
+                f"{notification_type}.several",
+                partial(dict, count=count),
+                _TORRENTS_LINK,
+                object_key=f"{ended[0].info_hash}:{ended[0].tracker}",
+            )
+
+    def _relay_ended(self, notification_type: str, ended: _Ended) -> None:
+        """Push one obligation met or released, the tap on its torrent's panel.
+
+        Args:
+            notification_type: The type the accounts switch.
+            ended: It.
+        """
+        self._relay(
+            notification_type,
+            ended.code,
+            lambda: {"title": ended.title, "tracker": ended.tracker},
+            f"/trackers?panel=torrent:{ended.info_hash}:{ended.tracker}",
+            object_key=f"{ended.info_hash}:{ended.tracker}",
+        )
 
     def on_obligation_breached(self, event: SeedObligationBreached) -> None:
         """Push ``obligation.breached``, worded by why the seeding stopped.
@@ -791,6 +915,10 @@ class PushRelay:
         device shows it in the former's place without ringing. Other episodes, in this run or a later one, are a new
         arrival, with a tag of its own: it does not take the place of the former on the screen.
 
+        « EST DISPONIBLE » WAITS FOR PLEX: a filing is a copy on a disk, and a person who taps the push expects to play
+        it. The arrival waits for the check its journey ends on (:mod:`.arrivals`), and the supervisor tells it
+        (:meth:`tell_arrivals`). When nothing will prove it, or nothing did in half an hour, the words say it is filed.
+
         IT GOES WHERE THE CARD GOES (§17): to the accounts that asked for the medium, and to those that read
         every acquisition. A follower of other titles was told what its neighbour had asked for.
 
@@ -809,18 +937,108 @@ class PushRelay:
         else:
             medium = f"item:{event.item}"
             link = _LIBRARY_LINK
-        memory = self._memory
         code, brought, which = _episodes_said(event.episodes) if better is None else _better_said(better)
         key = f"arrived:{medium}{which}:{event.correlation_id or event.event_id}"
-        known = None if memory is None else memory.recall(key)
-        if key in self._arrived or (known is not None and known != _SENDING):
+        known = None if self._memory is None else self._memory.recall(key)
+        waits = self._waiting is not None and self._waiting.holds(key)
+        if key in self._arrived or waits or (known is not None and known != _SENDING):
             log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="already_pushed")
             return
         self._arrived.add(key)
+        try:
+            folder = str(event.target_path) if event.target_path is not None else event.item
+            arrival = Arrival(
+                key=key,
+                code=code,
+                params={"title": self._shown_title(event.media_ref, kind, filed_title(folder, event.item)), **brought},
+                link=link,
+                object_key=f"{medium}{which}",
+                accounts=tuple(self._told_of(event.media_ref, kind) if better is None else better.accounts),
+                filed_at=self._clock(),
+                journey_id=journey_filed_for(),
+                episodes=tuple(event.episodes),
+            )
+            if better is not None:
+                self._tell_arrival(arrival, code, resent=known is not None)
+                return
+            word = self._plex_word(arrival.journey_id, arrival.episodes)
+            if word is PlexWord.AWAITED and self._waiting is not None and self._waiting.keep(arrival):
+                log.info("push_relay.arrival_waits", item=event.item, journey_id=arrival.journey_id)
+                return
+            if word is PlexWord.GONE:
+                log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="left_the_library")
+                return
+            said = code if word is PlexWord.SHOWN else _FILED_CODES[code]
+            self._tell_arrival(arrival, said, resent=known is not None)
+        except Exception as exc:  # the relay is a side signal: the filing goes on
+            self._arrived.discard(key)
+            log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
+
+    def tell_arrivals(self, now: float) -> None:
+        """Tell the arrivals Plex shows by now, and those that waited for it long enough; never raises.
+
+        The supervisor calls it on its watch cadence. What it reads is kept by the environment: one started again
+        takes up where the former was, and says nothing twice.
+
+        Args:
+            now: The tick's epoch.
+        """
+        if self._waiting is None:
+            return
+        for arrival in self._waiting.all():
+            try:
+                self._tell_waiting(arrival, self._waiting, now)
+            except Exception:  # one arrival must not cost the next its own
+                log.warning("push_relay.arrival_failed", key=arrival.key, exc_info=True)
+
+    def _tell_waiting(self, arrival: Arrival, waiting: WaitingArrivals, now: float) -> None:
+        """Tell one arrival that waits, if its wait is over.
+
+        Args:
+            arrival: The arrival.
+            waiting: Where it waits.
+            now: The tick's epoch.
+        """
+        if arrival.key in self._telling:
+            return
+        known = None if self._memory is None else self._memory.recall(arrival.key)
+        if known is not None and known != _SENDING:
+            waiting.forget(arrival.key)  # told, by a process stopped before it wrote the wait over
+            return
+        if arrival.sending is not None:
+            code = arrival.sending  # the same words, in the place of those that may have left
+        else:
+            word = self._plex_word(arrival.journey_id, arrival.episodes)
+            if word is PlexWord.GONE:
+                log.info("push_relay.arrival_held", key=arrival.key, reason="left_the_library")
+                waiting.forget(arrival.key)
+                return
+            if word is PlexWord.AWAITED and now - arrival.filed_at < WAIT_AT_MOST_S:
+                return
+            code = arrival.code if word is PlexWord.SHOWN else _FILED_CODES[arrival.code]
+        if not self._tell_arrival(arrival, code, resent=arrival.sending is not None or known is not None):
+            waiting.forget(arrival.key)
+
+    def _tell_arrival(self, arrival: Arrival, code: str, *, resent: bool) -> bool:
+        """Push an arrival, and remember it once a device took it.
+
+        Args:
+            arrival: The arrival.
+            code: The push code.
+            resent: Whether a process that died may have sent it already.
+
+        Returns:
+            Whether somebody receives it.
+        """
+        memory, waiting, key = self._memory, self._waiting, arrival.key
+        waits = waiting is not None and waiting.holds(key)
+        self._telling.add(key)
 
         def sending() -> None:
             """Write that it is being sent: a process that dies before it is settled leaves it said."""
-            if memory is not None:
+            if waiting is not None and waits:
+                waiting.keep(replace(arrival, sending=code))
+            elif memory is not None:
                 memory.remember(key, _SENDING, _ARRIVAL_KEPT_S)
 
         def settled(taken: bool) -> None:
@@ -832,23 +1050,28 @@ class PushRelay:
             if not taken:
                 self._arrived.discard(key)
                 # One a process that died may have sent keeps saying so: its next push is silent too.
-                if memory is not None and known is None:
+                if memory is not None and not resent:
                     memory.forget(key)
             elif memory is not None:
                 memory.remember(key, True, _ARRIVAL_KEPT_S)
+            if waiting is not None and waits:
+                waiting.forget(key)
+            self._telling.discard(key)
 
-        folder = str(event.target_path) if event.target_path is not None else event.item
-        self._relay(
+        told = self._relay(
             _ARRIVED,
             code,
-            lambda: {"title": self._shown_title(event.media_ref, kind, filed_title(folder, event.item)), **brought},
-            link,
-            object_key=f"{medium}{which}",
+            lambda: arrival.params,
+            arrival.link,
+            object_key=arrival.object_key,
             sending=sending,
             settled=settled,
-            resent=known is not None,
-            only=lambda: self._told_of(event.media_ref, kind) if better is None else better.accounts,
+            resent=resent,
+            only=lambda: arrival.accounts,
         )
+        if not told:
+            self._telling.discard(key)
+        return told
 
     def _better_copy(self, event: ItemDispatched) -> BetterCopy | None:
         """The better copy a person asked for, when the filing is it.
@@ -1177,13 +1400,27 @@ class PushRelay:
         told = [self._clock() if isinstance(at, bool) or not isinstance(at, (int, float)) else at for at in kept if at]
         return min(told) if told else None
 
+    def _join_outage(self, breaker: str, service: str) -> None:
+        """Remember a breaker opening in an outage already told, as open since the push that told it.
+
+        Args:
+            breaker: The breaker's name.
+            service: Its service's id.
+        """
+        memory, key, told_at = self._memory, _breaker_entry(breaker), self._told_at(service)
+        if memory is None:
+            self._down[breaker] = self._clock() if told_at is None else told_at
+        elif told_at is not None and memory.recall(key) is None:
+            # Held until the push it repeats may be said again, never longer.
+            memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
+
     def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
         """Push ``system.service_down``, once for an outage.
 
         A failed probe re-opens a breaker at every cooldown, and every other process that calls the service
         trips its own breaker: neither pushes the one outage again. Nor does another breaker of the same service
         (``tvdb-bootstrap`` beside ``tvdb``), whose push would say the same words: it is remembered as open beside
-        the first, so that the outage ends with the last of them.
+        the first, so that the outage ends with the last of them. A disk the health check found gone is known too.
 
         Args:
             event: The trip.
@@ -1193,13 +1430,11 @@ class PushRelay:
             return
         service, memory, key = _service_of(breaker), self._memory, _breaker_entry(breaker)
         if self._outage_told(service):
-            told_at = self._told_at(service)
-            if memory is None:
-                self._down[breaker] = self._clock() if told_at is None else told_at
-            elif told_at is not None and memory.recall(key) is None:
-                # Held until the push it repeats may be said again, never longer.
-                memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
+            self._join_outage(breaker, service)
             return
+        disk = self._disk_of(breaker)
+        if f"disk:{disk}" in self._found_standing():
+            return  # the health check said it, and finds it gone still
         self._down[breaker] = self._clock()
 
         def settled(taken: bool) -> None:
@@ -1211,19 +1446,42 @@ class PushRelay:
             if not taken:
                 self._down.pop(breaker, None)
             elif memory is not None:
-                memory.remember(key, self._clock(), _REPEAT_AFTER_S)
+                for entry in (key, *([] if disk is None else [disk_down_entry(disk)])):
+                    memory.remember(entry, self._clock(), _REPEAT_AFTER_S)
 
         def params() -> dict[str, str | None]:
-            """Name the service: a disk's breaker by its disk, never by its uuid.
+            """Name the service.
 
             Returns:
                 The code's parameters; a ``None`` service is worded per recipient.
             """
-            if breaker.startswith(_DISK_BREAKER):
-                return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
-            return {"service": service}
+            return {"service": self._said_of(breaker)}
 
         self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=service, settled=settled)
+
+    def _disk_of(self, breaker: str) -> str | None:
+        """The configured id of the disk a breaker is of.
+
+        Args:
+            breaker: The breaker's name.
+
+        Returns:
+            It; ``None`` for another service's breaker, and for a disk nothing knows.
+        """
+        return self._disk_id_of(breaker.removeprefix(_DISK_BREAKER)) if breaker.startswith(_DISK_BREAKER) else None
+
+    def _said_of(self, breaker: str) -> str | None:
+        """What a push calls the service a breaker is of: a disk by its name, never by its uuid.
+
+        Args:
+            breaker: The breaker's name.
+
+        Returns:
+            The name; ``None`` for a disk nothing names.
+        """
+        if breaker.startswith(_DISK_BREAKER):
+            return self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))
+        return _service_of(breaker)
 
     def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
         """Let the service's next outage be pushed, once none of its breakers is open.
@@ -1234,6 +1492,12 @@ class PushRelay:
         self._down.pop(event.breaker, None)
         if self._memory is not None:
             self._memory.forget(_breaker_entry(event.breaker))
+            disk = self._disk_of(event.breaker)
+            if disk is not None:
+                self._memory.forget(disk_down_entry(disk))
+                # The health check may have said this outage too: it is over for both.
+                left = [fact for fact in self._found_standing() if fact != f"disk:{disk}"]
+                self._memory.remember(HEALTH_FINDING, left, UNTIL_REARMED_S)
 
     def on_service_state_changed(self, event: ServiceStateChanged) -> None:
         """Push a service or a dependency that stopped answering, once for its outage.
@@ -1281,6 +1545,15 @@ class PushRelay:
                 settled=settled,
             )
 
+    def _found_standing(self) -> list[str]:
+        """The facts the health check told and has not seen end.
+
+        Returns:
+            Them, as :func:`health_facts` names them.
+        """
+        known = self._memory.recall(HEALTH_FINDING) if self._memory is not None else None
+        return known if isinstance(known, list) else []
+
     def push_health_finding(self, code: str, params: Mapping[str, str | float], standing: Collection[str] = ()) -> None:
         """Push what the health check found, under ``system.service_down``'s right and switch.
 
@@ -1293,8 +1566,15 @@ class PushRelay:
                 longer stands is pushed again when it comes back.
         """
         memory, found = self._memory, health_facts(code, params)
-        known = (memory.recall(HEALTH_FINDING) if memory is not None else None) or []
-        told = {one for one in known if one in {*standing, *found}} if isinstance(known, list) else set()
+        told = {one for one in self._found_standing() if one in {*standing, *found}}
+        if memory is not None:
+            memory.forget_disks_back({*standing, *found})
+            # A disk its breaker said gone is known already.
+            told |= {
+                one
+                for one in found
+                if one.startswith("disk:") and memory.recall(disk_down_entry(one.removeprefix("disk:"))) is not None
+            }
         if memory is not None and told.issuperset(found):
             memory.remember(HEALTH_FINDING, sorted(told), UNTIL_REARMED_S)
             return
@@ -1362,7 +1642,7 @@ class PushRelay:
         only: Callable[[], Collection[str]] | None = None,
         keep: bool = False,
         silent: bool = False,
-    ) -> None:
+    ) -> bool:
         """Find who receives the type, then push each of them; never raises.
 
         The accounts and the parameters are read on the emitter's thread, the sends are deferred.
@@ -1383,6 +1663,9 @@ class PushRelay:
             only: The accounts the push is for among those that receive the type; ``None``: every one.
             keep: Whether it is kept as a notice, beside the ``system.*`` types that always are.
             silent: Whether nothing is sent to the devices, the notice alone kept.
+
+        Returns:
+            Whether somebody receives it; ``True`` for one that failed, which *settled* was told of.
         """
         try:
             right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
@@ -1396,7 +1679,7 @@ class PushRelay:
             if not recipients:
                 # Nobody holds the right with the switch on: said, so a push expected and not sent can be read.
                 log.info("push_relay.no_recipient", code=code)
-                return
+                return False
             params = params_of()
             opens = self._openers_of(link)
             if keep or notification_type.startswith(_KEPT_PREFIX):
@@ -1440,6 +1723,7 @@ class PushRelay:
             log.warning("push_relay.failed", code=code, error=type(exc).__name__, exc_info=True)
             if settled is not None:
                 settled(False)
+        return True
 
     def _openers_of(self, link: str) -> Collection[str] | None:
         """The accounts whose rights open a link's page.

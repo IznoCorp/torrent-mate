@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["disk_name", "filed_title", "medium_title", "path_title", "shown_title"]
+__all__ = ["disk_id", "disk_name", "filed_title", "medium_title", "path_title", "shown_title"]
 
 log = get_logger("app.notifications.titles")
 
@@ -224,6 +224,19 @@ def _indexed_label(config: Config, uuid: str) -> str | None:
     return row.label if row is not None else None
 
 
+def disk_id(config: Config, uuid: str) -> str | None:
+    """Give the configured id of the disk a disk's breaker knows by *uuid*.
+
+    Args:
+        config: The typed configuration: its disks, and the index holding each one's uuid.
+        uuid: The index's uuid of the disk; a row the scan built itself holds the configured id there.
+
+    Returns:
+        The id; ``None`` when nothing knows the uuid.
+    """
+    return uuid if any(disk.id == uuid for disk in config.disks) else _indexed_label(config, uuid)
+
+
 def disk_name(config: Config, uuid: str) -> str | None:
     """Name the disk a disk's breaker knows by *uuid*.
 
@@ -236,7 +249,7 @@ def disk_name(config: Config, uuid: str) -> str | None:
         id (a failing disk may be gone); ``None`` when nothing knows the uuid.
     """
     configured = {disk.id: disk.path for disk in config.disks}
-    label = uuid if uuid in configured else _indexed_label(config, uuid)
+    label = disk_id(config, uuid)
     if label is None:
         return None
     path = configured.get(label)

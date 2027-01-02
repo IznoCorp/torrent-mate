@@ -238,6 +238,7 @@ def _expected(monday: date) -> dict[JobId, list[float]]:
         JobId.CROSS_SEED_SWEEP: _daily(week, *[(hour, 55) for hour in hours]),
         JobId.OWED_RETRY: _daily(week, *[(hour, 55) for hour in hours]),
         JobId.PLEX_WATCHLIST: _daily(week, *[(hour, 55) for hour in hours]),
+        JobId.OLD_TRACES: _daily(week, (2, 15)),
     }
     return {job: sorted({moment.timestamp() for moment in moments}) for job, moments in local.items()}
 
@@ -415,13 +416,24 @@ def test_a_stop_of_three_hours_over_a_daily_boundary_fires_it_once(world: _World
     assert JobId.FOLLOW_DETECT not in world.jobs(_at(2026, 11, 27, 5, 56))
 
 
-def test_a_boundary_missed_thirty_hours_ago_is_skipped(world: _World) -> None:
-    """The weekly index missed more than a day ago waits for its next week, its boundary written as passed."""
+def test_a_weekly_job_missed_for_up_to_three_days_runs_once(world: _World) -> None:
+    """The machine off from the night of its time: two weeks without a full index otherwise."""
+    world.tick(_at(2026, 12, 2, 0, 0))
+    world.restarted()
+
+    back = _at(2026, 12, 5, 0, 30)
+    assert world.jobs(back).count(JobId.INDEX_FULL) == 1
+    assert all(JobId.INDEX_FULL not in world.jobs(back + 3600 * hour) for hour in range(1, 96))
+    assert world.jobs(_at(2026, 12, 9, 1, 0)).count(JobId.INDEX_FULL) == 1
+
+
+def test_a_weekly_job_missed_for_longer_waits_for_its_next_week(world: _World) -> None:
+    """Three days ago or more, its boundary is written as passed."""
     # Wednesday 2 December 2026, 01:00 is the preprod's full index.
     world.tick(_at(2026, 12, 2, 0, 0))
     world.restarted()
 
-    assert JobId.INDEX_FULL not in world.jobs(_at(2026, 12, 3, 7, 0))
+    assert JobId.INDEX_FULL not in world.jobs(_at(2026, 12, 5, 1, 0))
     state = world.store.schedules.get(JobId.INDEX_FULL)
     assert state is not None
     assert (state.last_boundary, state.last_asked_at) == (_at(2026, 12, 2, 1, 0), None)

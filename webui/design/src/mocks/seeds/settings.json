@@ -1303,12 +1303,6 @@
         "raw": 0.5
       },
       {
-        "file": "indexer",
-        "key": "indexer.log.deleted_item_retention_days",
-        "type": "number",
-        "raw": 365
-      },
-      {
         "file": "notify",
         "key": "notify.healthchecks.enabled",
         "type": "boolean",
@@ -1594,6 +1588,19 @@
         "type": "schedule",
         "raw": "5 * * * *",
         "fallback": "5 * * * *"
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.old-traces.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.old-traces.cron",
+        "type": "schedule",
+        "raw": "45 1 * * *",
+        "fallback": "45 1 * * *"
       },
       {
         "file": "schedules",

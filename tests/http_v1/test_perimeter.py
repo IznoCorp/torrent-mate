@@ -116,6 +116,14 @@ def test_operation_absent_from_the_table_is_internal(make_v1_app: Callable[..., 
     assert response.json()["code"] == "internal"
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_a_read_and_its_headers_alone_ask_for_the_same_right(make_v1_app: Callable[..., FastAPI], method: str) -> None:
+    """FastAPI answers ``HEAD`` on every ``GET`` route, under the same perimeter."""
+    assert _client(make_v1_app).request(method, "/probe/me").status_code == 401
+    assert _client(make_v1_app, _READER).request(method, "/probe/me").status_code == 200
+    assert _client(make_v1_app, _ADMIN).request(method, "/unlisted").status_code == 500
+
+
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
 @pytest.mark.parametrize(
     "origin",

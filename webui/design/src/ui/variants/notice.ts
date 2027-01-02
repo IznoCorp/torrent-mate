@@ -41,7 +41,7 @@ export const surfaceError = cva(
 /** Where it stands: above the tab bar, whole, clear of the floating « + ». */
 export const offerBar = cva(
   "absolute left-0 right-0 z-[54] flex justify-center py-0 px-7 " +
-    "bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-fab-clearance,0px)+var(--spacing-6))] desk:left-[var(--tm-rail-w)]",
+    "bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-strip-h,0px)+var(--tm-fab-clearance,0px)+var(--spacing-6))] desk:left-[var(--tm-rail-w)]",
 );
 
 /** The card. */

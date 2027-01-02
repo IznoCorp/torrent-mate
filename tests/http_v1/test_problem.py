@@ -167,7 +167,7 @@ def test_wrong_method_is_route_unknown(make_v1_app: Callable[..., FastAPI]) -> N
 
     assert response.status_code == 405
     assert response.json()["code"] == "route.unknown"
-    assert response.headers["allow"] == "GET"
+    assert response.headers["allow"] == "GET, HEAD"
 
 
 def test_http_exception_other_than_404_405_is_internal_and_logged(

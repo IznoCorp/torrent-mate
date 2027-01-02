@@ -250,8 +250,9 @@ def read_suggestions(
             description=(
                 "read a list apart in place of the suggestions, `kind` not asked of it. `plex`: the reader's own Plex "
                 "watchlist, in its order, titles they put aside on Plex, which the suggestions leave out (operator, "
-                "2027-01-01). `seasons`: the shows of the library with a season newer than the last one held, "
-                "announced or lately out, the latest first, those the reader follows or rejected left out "
+                "2027-01-01). `seasons`: the shows of the library the reader watches with a season newer than the last "
+                "one held, starting within a month or lately out, the latest first, those they follow or rejected "
+                "left out "
                 "(operator, 2027-01-02)"
             )
         ),

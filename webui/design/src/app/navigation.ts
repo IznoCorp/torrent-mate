@@ -29,6 +29,7 @@
 // the label off the engine's own table because copying it « would create a
 // second source that drifts silently » — reads the key now. That was the one
 // step D5 asked for, and this is it.
+import { remoteEverReady } from "../lib/remote-offered";
 import type { FunctionComponent } from "react";
 
 import { AccountPage } from "../features/account/page";
@@ -177,8 +178,8 @@ export const NAVIGATION: readonly NavigationRow[] = [
     // accounts hold it than « Trackers », whose place it took.
     id: "play",
     opens: ["playback.view"],
-    // THE REMOTE'S RIGHT OPENS IT ONCE THE REMOTE IS ON: before, the page would have nothing for it.
-    alsoOpens: (rights) => Boolean(rights.remoteOn) && rights.holds("playback.command"),
+    // THE REMOTE'S RIGHT OPENS IT ONCE A TELEVISION WAS READY: before, the page would have nothing for it.
+    alsoOpens: (rights) => Boolean(rights.remoteOn) && rights.holds("playback.command") && remoteEverReady(),
     path: PAGE_PATHS.play,
     Body: PlaybackPage,
     labelKey: "navigation.pages.play",

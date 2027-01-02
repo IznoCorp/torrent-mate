@@ -60,8 +60,9 @@ def test_a_leap_year_runs_each_pass_at_its_hour_and_once(world: _World) -> None:
     days = [start.date() + timedelta(days=offset) for offset in range((end - start).days)]
     for job, (_, runs_on, (hour, minute)) in _CALENDAR.items():
         due = [datetime(day.year, day.month, day.day, hour, minute) for day in days if runs_on(day)]
-        # Of the week off, the last time alone is caught up, and only when it passed within the day.
-        kept = [at for at in due if not _OFF <= at < _ON or _ON - at < timedelta(days=1)]
+        # Of the week off, the last time alone is caught up: within the day, within three for a weekly pass or a rarer.
+        late = timedelta(days=1 if len(due) > 60 else 3)
+        kept = [at for at in due if not _OFF <= at < _ON or _ON - at < late]
         # The hour the spring change skips is run at the hour after it.
         assert ran[job] == [datetime.fromtimestamp(at.timestamp()) for at in kept], job
     assert len(ran[JobId.INDEX_FULL]) == 8

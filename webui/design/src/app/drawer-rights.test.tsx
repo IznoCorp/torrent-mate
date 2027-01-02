@@ -8,7 +8,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../i18n";
 
-const account = vi.hoisted(() => ({ known: true, held: [] as string[], remoteOn: false }));
+const account = vi.hoisted(() => ({ known: true, held: [] as string[], remoteOn: false, everReady: false }));
+vi.mock("../lib/remote-offered", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/remote-offered")>()),
+  remoteEverReady: () => account.everReady,
+}));
+
 vi.mock("../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/account")>()),
   useRights: () => ({
@@ -62,6 +67,7 @@ describe("the menu of an account", () => {
   beforeEach(async () => {
     await i18next.changeLanguage("fr");
     account.remoteOn = false;
+    account.everReady = true;
   });
 
   it("draws no « Lecture » for the household while the remote is off, and Trackers stays last", async () => {
@@ -73,6 +79,13 @@ describe("the menu of an account", () => {
     account.remoteOn = true;
     const { entries } = await menu([...MEMBER, "playback.command"]);
     expect(entries).toEqual(["acq", "lib", "play", "discover"]);
+  });
+
+  it("draws none for the remote's right alone until a television was ready", async () => {
+    account.remoteOn = true;
+    account.everReady = false;
+    const { entries } = await menu([...MEMBER, "playback.command"]);
+    expect(entries).toEqual(["acq", "lib", "discover"]);
   });
 
   it("draws none for an account with neither right, the remote on", async () => {
