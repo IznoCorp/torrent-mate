@@ -9,6 +9,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.verify.library_checks import ValidationItem, validate_library
+from tests._destruction_journal import RecordingJournal
 from tests._media_files import write_placeholder_media
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
@@ -313,3 +314,40 @@ class TestValidationItemInvariant:
             warnings=["no_landscape"],
         )
         assert item.status == "issues"
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["empty-specials", "specials-with-an-episode"])
+def test_specials_and_a_multi_episode_sheet_are_validated(tmp_path: Path, held: bool) -> None:
+    """A « Specials » folder does not stop the run, and a sheet of two episodes is read: nothing is rewritten."""
+    disk = tmp_path / "medias"
+    show = disk / "series" / "Invented Show (2001)"
+    season = show / "Saison 02"
+    season.mkdir(parents=True)
+    (show / "Specials").mkdir()
+    if held:
+        write_placeholder_media(show / "Specials" / "S00E01 - Extra.mkv", 200_000_000)
+    ids = (
+        '<uniqueid type="tvdb" default="true">9{0}</uniqueid>'
+        '<uniqueid type="tmdb">8{0}</uniqueid><uniqueid type="imdb">tt000000{0}</uniqueid>'
+    )
+    (show / "tvshow.nfo").write_text(f"<tvshow><title>Invented Show</title>{ids.format(1)}</tvshow>")
+    write_placeholder_media(season / "S02E10-11 - Two parts.mkv", 200_000_000)
+    sheet = season / "S02E10-11 - Two parts.nfo"
+    sheet.write_text(
+        "".join(
+            f'<?xml version="1.0"?>\n<episodedetails><title>Part</title>{ids.format(n)}</episodedetails>\n'
+            if n == 2
+            else f"<episodedetails><title>Part</title>{ids.format(n)}</episodedetails>\n"
+            for n in (2, 3)
+        )
+    )
+    written = sheet.read_bytes()
+
+    config = _make_v15_config(disk, "disk1", "series", "tv_shows", tmp_path)
+    result = validate_library(config, fix=True, apply=True, journal=RecordingJournal())
+
+    assert result.total_items == 1
+    found = result.items[0].errors + result.items[0].warnings
+    assert "season_posters" in found
+    assert not [name for name in found if name.startswith("episode_")]
+    assert sheet.read_bytes() == written
