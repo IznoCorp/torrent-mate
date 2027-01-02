@@ -111,6 +111,7 @@ Each repair prints what it would change and writes only with `--apply`.
 | `library-init-canonical` | Fills `canonical_provider` and seeds `external_ids_json` from the NFOs (`--dry-run`). Run it once after the first scan ([`external-ids-flow.md`](external-ids-flow.md)). |
 | `library-fix-canonical-provider` | A wrong `canonical_provider` on `media_item` rows. |
 | `library-fix-nfo` | NFO files broken by content after the closing root tag. |
+| `library-fix-nfo-language` | Titles and summaries of shows an old fault wrote in another language than the library's, in their NFOs; lists them, `--apply` rewrites them alone, `--undo` takes the last run back. |
 | `library-fix-orphan-files` | `media_file` rows whose `release_id` is NULL (`--purge-unrecoverable`, `--purge-release-orphans`). |
 | `library-fix-season-counts` | A `season.episode_count` that differs from the episode rows. |
 | `library-relink` | `media_file` rows with a NULL `release_id`, and files whose release ends at another episode than their name says (`--apply` or `--dry-run`). |

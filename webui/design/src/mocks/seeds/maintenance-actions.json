@@ -160,6 +160,14 @@
     "unavailable": null
   },
   {
+    "id": "library-fix-nfo-language",
+    "group": "fix",
+    "risk": "destructive",
+    "long": true,
+    "dryRun": true,
+    "unavailable": null
+  },
+  {
     "id": "library-fix-orphan-files",
     "group": "fix",
     "risk": "write",

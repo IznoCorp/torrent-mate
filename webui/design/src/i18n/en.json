@@ -3839,6 +3839,10 @@
         "acquisition-follows-reproject": {
           "title": "Rebuild the follows",
           "description": "Rewrites every follow from its requesters."
+        },
+        "library-fix-nfo-language": {
+          "title": "Put show texts back in the library's language",
+          "description": "Finds the titles and summaries of shows that an old fault wrote in another language, and rewrites them alone. A person's own text is left; nothing is moved or renamed."
         }
       },
       "indexEntry": "Index entry no. {{id}}",
@@ -5426,7 +5430,17 @@
           "subtitle_groups": "Titles concerned",
           "files_not_found": "Files not found, still counted as owned",
           "reprojected": "Follows recomputed",
-          "follows": "Follows involved"
+          "follows": "Follows involved",
+          "texts_to_rewrite": "Texts to rewrite",
+          "texts_rewritten": "Texts rewritten",
+          "texts_left": "Someone's own texts, left",
+          "shows_compared": "Shows compared",
+          "shows_without_tvdb_id": "Shows without a TVDB id",
+          "shows_not_read": "Shows TVDB did not answer for",
+          "nfo_groups": "Shows concerned",
+          "files_to_restore": "Files to put back",
+          "files_restored": "Files put back",
+          "files_kept": "Files left as they are"
         },
         "trial": {
           "items_updated": "Entries that would be completed",
@@ -5572,7 +5586,9 @@
         "confirmText": "The {{from}} dry run named what the command touches.",
         "confirmWarning": "What is deleted or rewritten does not come back.",
         "confirmWarningRest": " The command acts on the library as it is now.",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "confirmRewrite": "Texts in files are about to be rewritten.",
+        "confirmRewriteRest": " The last run can be undone on the command line. The command acts on the library as it is now."
       },
       "waiting": {
         "turn": "Waiting in the queue: it will start in its turn.",
@@ -5596,12 +5612,15 @@
         "deletes": "This command deletes.",
         "rest": "This is not a dry run: what it changes stays changed.",
         "cancel": "Cancel"
-      }
+      },
+      "rewriteEmphasis": "This command rewrites texts in files.",
+      "rewriteNote": " It deletes nothing, and the last run can be undone on the command line. The dry run stays required: run it dry, read what it names, then run it for real."
     },
     "risks": {
       "ro": "changes nothing",
       "write": "writes",
-      "destructive": "deletes"
+      "destructive": "deletes",
+      "rewrite": "rewrites texts"
     },
     "secret": {
       "set": "set",

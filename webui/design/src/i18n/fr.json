@@ -3784,6 +3784,10 @@
           "title": "Réparer les NFO malformés",
           "description": "Retire des fichiers NFO ce qui dépasse de leur contenu XML (liens TVDB parasites)."
         },
+        "library-fix-nfo-language": {
+          "title": "Remettre les textes des séries dans la langue de la médiathèque",
+          "description": "Trouve les titres et les résumés de séries qu'un ancien défaut a écrits dans une autre langue, et ne réécrit qu'eux. Le texte d'une personne reste ; rien n'est déplacé ni renommé."
+        },
         "library-fix-orphan-files": {
           "title": "Réparer les fichiers orphelins",
           "description": "Rattache les fichiers sans release à celle que leur média possède déjà dans l'index, pour l'élément comme pour chaque épisode. Ne supprime rien."
@@ -5213,7 +5217,9 @@
       "dryRunAvailable": "disponible",
       "dryRunFirst": "obligatoire d'abord",
       "destructiveEmphasis": "Cette commande supprime.",
+      "rewriteEmphasis": "Cette commande réécrit des textes dans des fichiers.",
       "destructiveNote": " L'essai à blanc reste activé tant que rien n'a montré ce qui serait détruit : un « êtes-vous sûr ? » se répond sans lire, une liste se regarde. Lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
+      "rewriteNote": " Elle ne supprime rien, et le dernier passage peut être annulé en ligne de commande. L'essai à blanc reste obligatoire : lancez-la à blanc, lisez ce qu'elle nomme, puis relancez-la pour de vrai.",
       "runDry": "Lancer à blanc",
       "run": "Lancer",
       "asked": "Demande envoyée…",
@@ -5424,6 +5430,16 @@
           "subtitles_kept": "Sous-titres qui gardent leur nom",
           "plex_untold": "Médias dont Plex n'a pas pu être prévenu",
           "subtitle_groups": "Médias concernés",
+          "texts_to_rewrite": "Textes à réécrire",
+          "texts_rewritten": "Textes réécrits",
+          "texts_left": "Textes d'une personne, laissés",
+          "shows_compared": "Séries comparées",
+          "shows_without_tvdb_id": "Séries sans identifiant TVDB",
+          "shows_not_read": "Séries sans réponse de TVDB",
+          "nfo_groups": "Séries concernées",
+          "files_to_restore": "Fichiers à remettre",
+          "files_restored": "Fichiers remis",
+          "files_kept": "Fichiers laissés tels quels",
           "files_not_found": "Fichiers introuvables, encore comptés comme possédés",
           "reprojected": "Suivis recalculés",
           "follows": "Suivis concernés"
@@ -5572,6 +5588,8 @@
         "confirmText": "L'essai de {{from}} a nommé ce que la commande touche.",
         "confirmWarning": "Ce qui est supprimé ou réécrit ne revient pas.",
         "confirmWarningRest": " La commande agit sur la médiathèque telle qu'elle est maintenant.",
+        "confirmRewrite": "Des textes vont être réécrits dans des fichiers.",
+        "confirmRewriteRest": " Le dernier passage peut être annulé en ligne de commande. La commande agit sur la médiathèque telle qu'elle est maintenant.",
         "cancel": "Annuler"
       },
       "waiting": {
@@ -5601,7 +5619,8 @@
     "risks": {
       "ro": "ne change rien",
       "write": "écrit",
-      "destructive": "supprime"
+      "destructive": "supprime",
+      "rewrite": "réécrit des textes"
     },
     "secret": {
       "set": "définie",

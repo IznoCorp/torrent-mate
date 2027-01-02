@@ -25,6 +25,7 @@ from personalscraper.i18n import Language, _catalogue
 from personalscraper.indexer.failures import IndexerFailure
 from personalscraper.indexer.whole_videos import Fault
 from personalscraper.insights.reporter import AudioProfile, RecommendationPriority, ScanIssue, ValidationFinding
+from personalscraper.maintenance.nfo_language import Element, NotRewritten
 from personalscraper.maintenance.subtitle_names import NotNamed
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReasonCode
@@ -50,6 +51,8 @@ CODE_SETS: dict[str, type[StrEnum]] = {
     "cli_library.keep_best_copy.reason": KeptWhole,
     "cli_library.keep_best_copy.verdict": CopyVerdict,
     "cli_library.name_subtitles.kept": NotNamed,
+    "cli_library.nfo_language.element": Element,
+    "cli_library.nfo_language.kept": NotRewritten,
     "cli_library.recategorize.refused": Why,
     "cli_trailers.vertical": Outcome,
     "cli_library.trial.reason": UnreadReason,
