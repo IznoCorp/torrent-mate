@@ -15,8 +15,7 @@ import { reopenPanelWhenReady } from "./arrival";
 import { landOnPage, landOnScreen } from "./frame-verbs";
 import { registeredLayers } from "./layers";
 import { heldLeave } from "./leave-confirm";
-import { heldRights } from "../lib/account";
-import { mayRead } from "../lib/rights";
+import { askNeeds } from "./ask-needs";
 import { walk } from "./page-switch";
 import { askPanel, stillAsked } from "./panel-moves";
 
@@ -116,8 +115,7 @@ async function openNamedPanel(named: string, search: string): Promise<void> {
   if (!panel.holds(kind, subject)) {
     const asked = askPanel();
     // `prefetchQuery` never refuses: a read that failed is said by the reopening, which finds the subject missing.
-    await Promise.all(needsFor(kind, subject).filter((required) => mayRead(required, heldRights))
-      .map((required) => sharedQueryClient?.prefetchQuery({ ...required, staleTime: 0 })));
+    if (sharedQueryClient) await askNeeds(sharedQueryClient, needsFor(kind, subject).map((need) => ({ ...need, staleTime: () => 0 })));
     if (!stillAsked(asked)) return;
   }
   reopenPanelWhenReady(search, false);
