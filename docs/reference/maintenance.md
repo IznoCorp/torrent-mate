@@ -226,6 +226,26 @@ an episode correction under way; index work still owed to the folder; a folder h
 another medium; a torrent seeding from the folder, and any case where that cannot be told (the client not answering, or
 none configured). A writer running refuses the whole command, as for every hand command.
 
+## `nfo_language.py`
+
+`library-fix-nfo-language` repairs an old fault of the TVDB client, which read a locale such as `fr-FR` as English and
+wrote English titles and summaries into the NFOs of shows. For each show whose `tvshow.nfo` names a TVDB id it asks
+TVDB, in the configured language (`scraper.language`), in its default language, in English and in
+`scraper.fallback_language`, and reads every NFO of the folder:
+
+- `<title>`, `<showtitle>`, `<plot>` and `<outline>` are looked at, nothing else;
+- a text equal to the provider's in the configured language, an empty one, or one the provider has no text for in that
+  language is not named;
+- a text equal to the provider's in one of the other languages is the fault's, and is rewritten;
+- any other is taken for a person's edit: it stays, and is listed as left.
+
+Only the content of a rewritten element changes; every other byte stays, and no file is moved or renamed. Before a file
+is written its former bytes are kept in `<data_dir>/nfo_language/`, one record per run. `--undo` lists, and `--undo
+--apply` puts back, what the last run wrote; a file changed since is left and said. A show TVDB does not answer for is
+not written and is named as not read, as are a disk, a folder or an NFO that cannot be read. A show with no TVDB id is
+counted and not compared. Each show is written under its folder's lock, then the index owes it a reading and Plex is
+told. A configured language TVDB cannot be asked in refuses the run.
+
 ## The video that stays is proved before anything goes
 
 Both forms of `library-keep-best-copy`, and « keep this folder », ask one check of every video that stays
@@ -301,7 +321,7 @@ The interface runs the maintenance commands as **actions**: the same commands as
 
 ### The catalogue
 
-`app/maintenance/actions.py` builds v1's catalogue (34 actions) from the shared registry (`app/maintenance/registry.py`,
+`app/maintenance/actions.py` builds v1's catalogue (35 actions) from the shared registry (`app/maintenance/registry.py`,
 one `MaintenanceAction` per `library-*` command) less the actions with a mandatory option, which no request carries, plus
 two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-reproject`). An entry carries:
 
@@ -311,7 +331,7 @@ two acquisition commands (`acquisition-follow-duplicates`, `acquisition-follows-
 - whether it is long-running, and whether it offers a dry run.
 
 `library-reconcile` is treated as read-only in v1 (it sends no option, so its writing flag is never passed). The destructive
-actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`,
+actions are `library-clean`, `library-validate`, `library-rescrape`, `library-fix-nfo`, `library-fix-nfo-language`,
 `library-dedup-titles`, `library-keep-best-copy`, `library-remove-phantom-rows`, `library-merge-duplicate-items` and
 `library-retire-ghost-items`. `library-fix-orphan-files` is a write: its two purge flags are the command line's alone
 (no option is served), so the run the interface asks for re-links rows and deletes none. `library-name-subtitles` is a write too: it renames

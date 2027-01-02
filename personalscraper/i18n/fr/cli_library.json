@@ -723,5 +723,32 @@
     "season_posters": "Poster de saison manquant",
     "season_structure": "Pas de dossier Saison XX/ dans une série",
     "video_present": "Pas de fichier vidéo (audiobooks ou dossiers vides)"
+  },
+  "nfo_language": {
+    "command_help": "Réécrit les titres et les résumés des séries qu'un ancien défaut a écrits dans une autre langue que celle de la médiathèque.\n\nSeul un texte égal à celui de TVDB dans une autre langue est réécrit, dans la langue configurée. Tout autre est tenu pour la correction d'une personne et reste. Rien n'est déplacé ni renommé. Essai à blanc sauf avec ``--apply``.",
+    "apply_help": "Écrire (par défaut : essai à blanc).",
+    "undo_help": "Revenir sur le dernier passage.",
+    "unknown_language": "La langue configurée « {{language}} » n'est pas une langue qu'on peut demander à TVDB : rien n'a été fait.",
+    "element": {
+      "title": "titre",
+      "showtitle": "titre de la série",
+      "plot": "résumé",
+      "outline": "résumé"
+    },
+    "kept": {
+      "busy": "une autre opération est en cours sur ce média, à relancer ensuite",
+      "refused": "le fichier n'a pas pu être écrit",
+      "changed": "le fichier a changé depuis"
+    },
+    "rewrite_line": "{{file}} : à réécrire ({{elements}})",
+    "rewritten_line": "{{file}} : réécrit ({{elements}})",
+    "left_line": "{{file}} : laissé tel quel, texte d'une personne ({{elements}})",
+    "undo_kept_line": "{{file}} : {{reason}}",
+    "restored_title": "Anciens textes remis",
+    "kept_title": "Laissés tels quels",
+    "nothing_to_undo": "Il n'y a aucun passage sur lequel revenir.",
+    "plex_untold": "{{name}} : Plex n'a pas pu être prévenu, il montrera ces textes à sa prochaine analyse",
+    "summary_dry_run": "Essai à blanc : {{texts}} texte(s) à réécrire, {{left}} laissé(s) comme texte d'une personne, {{shows}} série(s) comparée(s), {{without}} sans identifiant TVDB, {{unanswered}} sans réponse de TVDB. Ajoutez --apply pour les réécrire.",
+    "summary_applied": "{{texts}} texte(s) réécrit(s), {{left}} laissé(s) comme texte d'une personne, {{shows}} série(s) comparée(s), {{without}} sans identifiant TVDB, {{unanswered}} sans réponse de TVDB."
   }
 }

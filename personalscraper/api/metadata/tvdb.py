@@ -54,6 +54,7 @@ from personalscraper.api.metadata._tvdb_parsers import (
     parse_videos,
     unwrap,
 )
+from personalscraper.api.metadata._tvdb_texts import EpisodeText, ProviderText
 from personalscraper.api.metadata._tvdb_translated import TranslatedLists
 from personalscraper.api.metadata.title_mode import TitleMode, current_title_mode
 from personalscraper.api.transport._auth import BearerAuth, NoAuth
@@ -570,6 +571,56 @@ class TVDBClient(
             )
         overview = translated.get("overview")
         return overview.strip() or None if isinstance(overview, str) else None
+
+    def series_text(self, series_id: int, language: str | None) -> ProviderText:
+        """Read a series' title and synopsis as TVDB holds them in one language, nothing overlaid.
+
+        NOT fail-soft: « this language has none » (a 404) is an empty answer, anything else raises.
+
+        Args:
+            series_id: TVDB series ID.
+            language: 3-letter TVDB code; ``None`` for the record's default language.
+
+        Returns:
+            The two texts, empty where the language holds none.
+
+        Raises:
+            ApiError: The call failed, or TVDB answered something else than a JSON object.
+        """
+        path = f"/series/{series_id}/extended" if language is None else f"/series/{series_id}/translations/{language}"
+        try:
+            raw = self._get(path)
+        except ApiError as exc:
+            if language is not None and exc.http_status == 404:
+                return ProviderText()
+            raise
+        if not isinstance(raw, dict):
+            raise ApiError(provider="tvdb", http_status=0, message=f"Expected JSON object, got {type(raw).__name__}")
+        return ProviderText.of(raw)
+
+    def episode_texts(self, series_id: int, language: str | None) -> list[EpisodeText]:
+        """Read every episode's title and synopsis as TVDB holds them in one language.
+
+        NOT fail-soft: a language with no list (a 404) is an empty answer, anything else raises.
+
+        Args:
+            series_id: TVDB series ID.
+            language: 3-letter TVDB code; ``None`` for the default list.
+
+        Returns:
+            The episodes placed in a season, each with its id and number.
+
+        Raises:
+            ApiError: The call failed, or the list runs past the pages read of one show.
+        """
+        path = f"/series/{series_id}/episodes/default" + (f"/{language}" if language else "")
+        try:
+            _, episodes = self._season_episode_pages(path, None)
+        except ApiError as exc:
+            if language is not None and exc.http_status == 404:
+                return []
+            raise
+        return [EpisodeText.of(episode) for episode in episodes]
 
     def get_series(self, series_id: int, *, include_episodes: bool = False) -> MediaDetails:
         """Fetch extended series details (configured-language title/overview).

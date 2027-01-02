@@ -120,6 +120,19 @@ def map_language(pipeline_code: str) -> str:
     return _LANG_MAP.get(primary, "eng")
 
 
+def knows_language(pipeline_code: str) -> bool:
+    """Whether :func:`map_language` reads a code as itself, and not as its English default.
+
+    Args:
+        pipeline_code: A code or a locale.
+
+    Returns:
+        Whether it is a 3-letter code, or a language the map names.
+    """
+    primary = pipeline_code.lower().replace("_", "-").split("-")[0]
+    return len(pipeline_code) == 3 or primary in _LANG_MAP
+
+
 # -- Envelope handling -------------------------------------------------------
 
 

@@ -3760,6 +3760,10 @@
           "title": "Repair malformed NFOs",
           "description": "Truncates the content outside the XML root in NFO files (stray TVDB links)."
         },
+        "library-fix-nfo-language": {
+          "title": "Put show texts back in the library's language",
+          "description": "Finds the titles and summaries of shows that an old fault wrote in another language, and rewrites them alone. A person's own text is left; nothing is moved or renamed."
+        },
         "library-fix-orphan-files": {
           "title": "Repair orphan files",
           "description": "Links the files with no release to the one their medium already holds in the index, for the item and for each episode. Deletes nothing."
@@ -5392,6 +5396,16 @@
           "subtitles_kept": "Subtitles that keep their name",
           "plex_untold": "Titles Plex could not be told of",
           "subtitle_groups": "Titles concerned",
+          "texts_to_rewrite": "Texts to rewrite",
+          "texts_rewritten": "Texts rewritten",
+          "texts_left": "Someone's own texts, left",
+          "shows_compared": "Shows compared",
+          "shows_without_tvdb_id": "Shows without a TVDB id",
+          "shows_not_read": "Shows TVDB did not answer for",
+          "nfo_groups": "Shows concerned",
+          "files_to_restore": "Files to put back",
+          "files_restored": "Files put back",
+          "files_kept": "Files left as they are",
           "files_not_found": "Files not found, still counted as owned",
           "reprojected": "Follows recomputed",
           "follows": "Follows involved"

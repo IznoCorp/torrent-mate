@@ -723,5 +723,32 @@
     "season_posters": "Season poster missing",
     "season_structure": "No Season XX/ folder in a TV show",
     "video_present": "No video file (audiobooks or empty folders)"
+  },
+  "nfo_language": {
+    "command_help": "Rewrite the shows' titles and summaries an old fault wrote in another language than the library's.\n\nOnly a text equal to TVDB's in another language is rewritten, in the configured language. Any other is taken for a person's edit and left. Nothing is moved or renamed. Dry run unless ``--apply``.",
+    "apply_help": "Write (default: dry run).",
+    "undo_help": "Take the last run back.",
+    "unknown_language": "The configured language “{{language}}” is not one TVDB can be asked in: nothing was done.",
+    "element": {
+      "title": "title",
+      "showtitle": "show title",
+      "plot": "summary",
+      "outline": "summary"
+    },
+    "kept": {
+      "busy": "another operation is under way on this title, run it again afterwards",
+      "refused": "the file could not be written",
+      "changed": "the file has changed since"
+    },
+    "rewrite_line": "{{file}}: to rewrite ({{elements}})",
+    "rewritten_line": "{{file}}: rewritten ({{elements}})",
+    "left_line": "{{file}}: left as it is, someone's own text ({{elements}})",
+    "undo_kept_line": "{{file}}: {{reason}}",
+    "restored_title": "Former texts put back",
+    "kept_title": "Left as they are",
+    "nothing_to_undo": "There is no run to take back.",
+    "plex_untold": "{{name}}: Plex could not be told, it will show these texts at its next scan",
+    "summary_dry_run": "Dry run: {{texts}} text(s) to rewrite, {{left}} left as someone's own, {{shows}} show(s) compared, {{without}} without a TVDB id, {{unanswered}} TVDB did not answer for. Add --apply to rewrite them.",
+    "summary_applied": "{{texts}} text(s) rewritten, {{left}} left as someone's own, {{shows}} show(s) compared, {{without}} without a TVDB id, {{unanswered}} TVDB did not answer for."
   }
 }
