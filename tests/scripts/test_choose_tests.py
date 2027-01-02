@@ -440,6 +440,18 @@ def test_a_long_related_run_is_split_too() -> None:
     assert len(CHOOSER.shards_for(plan, index, dict.fromkeys(index, 1.0))) == 1
 
 
+def test_a_browser_test_makes_no_shard_of_its_own() -> None:
+    """A night measures it, its own job runs it: a shard that held it alone ran no test, which pytest ends in error."""
+    browser = "tests/app_e2e/test_screens_hold_still.py"
+    index = {browser: _file(), "tests/a/test_one.py": _file()}
+    durations = {browser: 10 * CHOOSER.SHARD_SECONDS, "tests/a/test_one.py": 1.0}
+    assert CHOOSER.shards_for(CHOOSER.Plan("related", "x", sorted(index)), index, durations) == [
+        ["tests/a/test_one.py"]
+    ]
+    assert CHOOSER.shards_for(CHOOSER.Plan("related", "x", [browser]), index, durations) == []
+    assert browser not in sum(CHOOSER.shards_for(CHOOSER.Plan("whole", "push"), index, durations), [])
+
+
 def test_the_durations_table_is_read_from_junit_reports(tmp_path: Path) -> None:
     """Seconds per file, summed over its cases, the file found from the dotted class name."""
     _write(tmp_path, {"tests/a/test_one.py": "", "tests/test_two.py": ""})

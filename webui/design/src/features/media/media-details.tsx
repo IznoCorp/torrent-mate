@@ -279,7 +279,7 @@ export function MediaDetails({
                 the quality that go and that the copy stays until the new one is filed (DOIT-8,
                 `replace-film.ts`). By the film's TMDB id, which is what the request sends. While a
                 replacement the account asks runs, the act is the way to its card. */}
-            {replaceId === null ? null : replacing !== null ? (
+            {replaceId === null && !acquiring ? null : replacing !== null ? (
               replacing.panel === null ? null : (
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={replacing.panel}>
                   <Icon paths={icons.right} />
