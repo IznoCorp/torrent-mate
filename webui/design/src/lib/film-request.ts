@@ -52,7 +52,7 @@ export function asksReplacement(
 ): boolean {
   if (follow?.replacing !== true || !followsIt(follow, rights)) return false;
   return rights.holds("library.delete")
-    || (follow.ownQuality != null && (held == null || parseInt(follow.ownQuality, 10) > parseInt(held, 10)));
+    || (follow.ownQuality != null && follow.ownQuality !== "any" && (held == null || parseInt(follow.ownQuality, 10) > parseInt(held, 10)));
 }
 
 /**

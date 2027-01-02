@@ -28,6 +28,7 @@ from personalscraper.http_v1.models.acquisition_reads import (
     SearchResults,
     SuggestionPageModel,
 )
+from personalscraper.http_v1.models.text import SearchText
 
 router = APIRouter()
 
@@ -123,7 +124,7 @@ def read_releases(
 def search_providers(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
-    query: Annotated[str | None, Query(description="what was typed")] = None,
+    query: Annotated[SearchText | None, Query(description="what was typed")] = None,
     kind: Annotated[str | None, Query(description="restrict to films or to shows")] = None,
     limit: Annotated[
         int, Query(ge=1, le=MAX_LIMIT, description="how many results the page carries, at most")

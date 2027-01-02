@@ -32,8 +32,9 @@ operations and the server serves them all. This is what a person can do on `deve
 
 - Follow a film or a show, or ask for one season, from the search, a suggestion or a media sheet. Every
   tracker is searched before a search concludes, under the spellings a release name uses.
-- Choose for one title what it changes in the quality profile: sources, codecs and French tracks it keeps
-  to, what comes first, a VOSTFR exception. The profile itself is never edited.
+- Choose for one title what it changes in the quality profile: minimum resolution, sources, codecs and
+  French tracks it keeps to, what comes first, a VOSTFR exception. The change holds for that title alone; the
+  general profile (1080p or better, every source, H.265 then H.264) is edited in « Réglages ».
 - Pick a release by hand, with its ratio cost shown. A film whose releases state no year is kept for a pick
   when another film bears its title.
 - Read why a request waits: a tracker silent, a key refused, no seeders, the size ceiling, freeleech only,
@@ -411,11 +412,16 @@ torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 
 ### After the switchover — his earlier rulings and the rest
 
-- **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
-  of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
-  existed; missing: a measurement on a normal day, and of the preprod.
-- **Everything he reports is noted and corrected, never forgotten** (2026-09-29). The rule is
-  `BUGS.md`'s (« enters here the same day, in their words »); missing: the two testers' reports left
-  « taken » since October closed or entered.
+- **One disk budget for everything** (torrent-mate#174) — the library disks, the staging area and RWK each hold
+  their own floor or ceiling. Missing: one authority that reads the free space for them all, a filing going
+  before what downloads to seed.
+- **RWK making room by itself** (torrent-mate#175) — nothing is removed before its seeding time, and nothing is
+  removed by RWK at all. Missing: his word for a removal without a gesture, the least profitable first, through
+  the deletion authority (`docs/features/rwk/DESIGN.md`, « When it is full »).
+- **A page of the verify checks** (torrent-mate#187) — « Maintenance » runs the library's validation whole. Missing:
+  the checks listed, one run by itself, its results read; a page he has not seen drawn.
+- **A tracker or provider order changed without a restart** (torrent-mate#188, torrent-mate#191) — what only a
+  search or a grab reads applies at the next pass; the web and the supervisor take the rest at a restart, asked
+  from the settings. Missing: a swap inside a running process, and his word that the restart is not enough.
 - **Not asked by him, listed by the earlier sessions:** admin impersonation,
   pausing one download from a screen.

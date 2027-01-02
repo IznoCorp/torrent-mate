@@ -863,7 +863,9 @@ class _FollowSubStore:
             ).fetchone()
             if row is not None and row["removed_at"] is not None and row["quality_profile_json"] is not None:
                 ended = quality_profile_from_json(row["quality_profile_json"])
-                anew = replace(ended, min_resolution=None, required_audio=frozenset(), override=ProfileOverride())
+                anew = replace(
+                    ended, min_resolution=None, or_general=False, required_audio=frozenset(), override=ProfileOverride()
+                )
                 self._conn.execute(
                     "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
                     (quality_profile_to_json(anew), followed_id),
@@ -892,7 +894,7 @@ class _FollowSubStore:
             )
 
     def clear_quality_profile(self, followed_id: int) -> None:
-        """Drop a follow's stored profile, so the permissive default stands in its place.
+        """Drop a follow's stored profile, so the follow goes by the general profile.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -2354,8 +2356,8 @@ class ConcreteAcquireStore:
         # looked for at every opening.
         conn = open_acquire_db(self._db_path)
 
+        # No line for an opening or a closing: a supervisor opens a store several times a minute.
         self._conn = conn
-        log.info("acquire.store.opened", db_path=str(self._db_path))
         return conn
 
     @property
@@ -2603,9 +2605,6 @@ class ConcreteAcquireStore:
             self._conn.close()
         except Exception as exc:  # noqa: BLE001 — fail-soft close contract
             log.warning("acquire.store.close_conn_failed", error=str(exc))
-        if self._read_only:
-            return
-        log.info("acquire.store.closed", db_path=str(self._db_path))
 
 
 def build_acquire_store(config: AcquireConfig) -> ConcreteAcquireStore:

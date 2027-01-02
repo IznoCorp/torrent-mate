@@ -72,7 +72,7 @@ class SlidingWindowRateLimiter:
 
         Args:
             max_attempts: Failures permitted per key within the window before
-                :meth:`allow` starts returning ``False``.
+                :meth:`take` starts returning ``None``.
             window_seconds: Length of the rolling window in seconds.
             clock: Monotonic time source (injected for deterministic testing).
         """
@@ -102,31 +102,41 @@ class SlidingWindowRateLimiter:
             self._failures.pop(key, None)
         return kept
 
-    def allow(self, key: str) -> bool:
-        """Return whether another attempt is permitted for *key* right now.
+    def take(self, key: str) -> float | None:
+        """Take one place of *key*'s budget before an attempt whose outcome is not known yet.
+
+        Reading the count and spending the place are one step, so attempts made at once
+        cannot all pass on the same count.
 
         Args:
-            key: The client identity (e.g. IP address).
+            key: The client identity.
 
         Returns:
-            ``True`` while *key* has fewer than ``max_attempts`` failures in the
-            current window; ``False`` once the threshold is reached.
-        """
-        now = self._clock()
-        with self._lock:
-            return len(self._prune_locked(key, now)) < self._max_attempts
-
-    def record_failure(self, key: str) -> None:
-        """Record one failed attempt for *key* at the current time.
-
-        Args:
-            key: The client identity to penalise.
+            The place taken, counted as a failure unless :meth:`give_back` returns it;
+            ``None`` when the budget is spent, and nothing is recorded.
         """
         now = self._clock()
         with self._lock:
             kept = self._prune_locked(key, now)
+            if len(kept) >= self._max_attempts:
+                return None
             kept.append(now)
             self._failures[key] = kept
+            return now
+
+    def give_back(self, key: str, place: float) -> None:
+        """Return the place of an attempt that did not fail; the others stay.
+
+        Args:
+            key: The client identity.
+            place: What :meth:`take` answered.
+        """
+        with self._lock:
+            kept = self._failures.get(key)
+            if kept is not None and place in kept:
+                kept.remove(place)
+                if not kept:
+                    del self._failures[key]
 
     def reset(self, key: str) -> None:
         """Clear all recorded failures for *key* (e.g. after a success).

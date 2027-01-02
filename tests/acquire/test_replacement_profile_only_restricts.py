@@ -100,9 +100,12 @@ def _accepted(held: HeldCopy, profile: QualityProfile) -> set[str]:
 
 
 def test_every_field_of_the_profile_is_walked() -> None:
-    """A field added to the override or to the profile gets a sample here, and the walk below holds it."""
-    assert {one.name for one in fields(ProfileOverride)} == set(OVERRIDE_SAMPLES)
-    assert {one.name for one in fields(QualityProfile)} == {*PROFILE_SAMPLES, "override"}
+    """A field added to the override or to the profile gets a sample here, and the walk below holds it.
+
+    ``inherited`` and ``or_general`` are no choice: they say what comes from the general profile.
+    """
+    assert {one.name for one in fields(ProfileOverride)} == {*OVERRIDE_SAMPLES, "inherited"}
+    assert {one.name for one in fields(QualityProfile)} == {*PROFILE_SAMPLES, "override", "or_general"}
 
 
 @pytest.mark.parametrize("held", COPIES, ids=["known", "source-unread", "unread"])

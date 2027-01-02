@@ -147,8 +147,9 @@ TRACKER_FAILURE_AUTH: Final = "auth"
 #: The ``stats_refusal`` of an account read refused for want of a right while the key itself is good (C411's key
 #: without ``profile:read``): not an identifier refusal, so it counts toward no switch-off.
 TRACKER_STATS_REFUSAL_SCOPE: Final = "scope"
-#: The quality floors a requester can set, as vertical resolutions.
-REQUESTER_FLOORS: frozenset[int] = frozenset({720, 1080, 2160})
+#: The quality floors a requester can set, as vertical resolutions: 0 asks for every one, ``None`` follows the general
+#: profile.
+REQUESTER_FLOORS: frozenset[int] = frozenset({0, 720, 1080, 2160})
 
 #: The ``wanted`` statuses that describe an acquisition still in flight — the
 #: ONE definition of « open », so no reader can invent its own. ``done`` and

@@ -19,6 +19,12 @@ the page. RWK is the ratio module's form C (`IMPLEMENTATION.md`, « The ratio mo
 What this settles: freeleech first, one disk ceiling for all trackers together, 100 GB, changed in the RWK module;
 its own tag per environment; its own screen.
 
+2027-01-02, asked whether it stops once a tracker stands at its target, verbatim:
+
+> On s'arrête pas y'a pas de limite haute au ratio, plus on à de ratio mieux c'est !
+
+So nothing but the room and the daily number ends a pass (torrent-mate#173, closed).
+
 The same day, to « may steps 1 and 2 be written before the switchover, arriving switched off? »:
 
 > 1. Oui 2. Il ne sont pas dans la documentation du projet TorrentMate ? J'ai deja tout fournit

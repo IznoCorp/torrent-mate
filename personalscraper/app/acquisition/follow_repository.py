@@ -107,10 +107,11 @@ def legacy_settings(row: FollowedSeries) -> InForce:
         The floor (``None`` when the profile names none, or one no requester can set) and the
         pause (``not active``).
     """
-    floor = quality_profile_from_json(row.quality_profile_json).min_resolution
+    profile = quality_profile_from_json(row.quality_profile_json)
+    floor = profile.min_resolution
     if floor is None or int(floor) not in {int(one) for one in QualityFloor}:
         return InForce(floor=None, paused=not row.active)
-    return InForce(floor=QualityFloor(int(floor)), paused=not row.active)
+    return InForce(floor=QualityFloor(int(floor)), paused=not row.active, or_general=profile.or_general)
 
 
 def _settings_read(row: FollowedSeries) -> InForce:
@@ -257,6 +258,7 @@ class FollowRepository:
             [_stored(follow.id, one) for one in follow.requesters],
             removed_at=follow.removed_at,
             min_resolution=int(in_force.floor) if in_force.floor is not None else None,
+            or_general=in_force.or_general,
             active=active,
             scope=follow.scope.value,
             left_ask=None if left_ask is None else _stored(follow.id, left_ask),

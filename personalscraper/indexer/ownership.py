@@ -540,7 +540,6 @@ class IndexerOwnershipChecker:
             raise
         self._conn = conn
         self._opened_file = self._file_identity()
-        log.info("indexer.ownership.opened", db_path=str(self._db_path))
         return conn
 
     def _file_identity(self) -> tuple[int, int] | None:
@@ -856,7 +855,6 @@ class IndexerOwnershipChecker:
             self._conn.close()
         except Exception as exc:  # noqa: BLE001 — fail-soft close contract
             log.warning("indexer.ownership.close_conn_failed", error=str(exc))
-        log.info("indexer.ownership.closed", db_path=str(self._db_path))
 
 
 __all__ = [

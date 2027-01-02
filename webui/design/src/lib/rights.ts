@@ -196,6 +196,28 @@ export function sameRole(one: Role, other: Role): boolean {
 }
 
 /**
+ * Whether an account is KNOWN not to hold a right: what hides a word or a door. Before the account is read, nothing is
+ * withdrawn; no page that says these words is drawn then.
+ *
+ * @param rights What the account may do.
+ * @param right The right asked about.
+ * @returns True for an account read that does not hold it.
+ */
+export function lacks(rights: Rights, right: Right): boolean {
+  return rights.known && !rights.holds(right);
+}
+
+/**
+ * Whether a medium's sheet opens for an account: its reads are the library's.
+ *
+ * @param rights What the account may do.
+ * @returns False for an account known not to read the library.
+ */
+export function sheetsOpen(rights: Rights): boolean {
+  return !lacks(rights, "library.read");
+}
+
+/**
  * Whether an account may make a read that states the rights its address asks, any one of them.
  *
  * @param need The read; one that states none is any signed-in account's.

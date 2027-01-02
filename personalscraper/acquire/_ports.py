@@ -153,7 +153,7 @@ class FollowSubStore(Protocol):
         ...
 
     def clear_quality_profile(self, followed_id: int) -> None:
-        """Drop a follow's stored profile, so the permissive default stands in its place.
+        """Drop a follow's stored profile, so the follow goes by the general profile.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -1127,6 +1127,7 @@ class RequesterSubStore(Protocol):
         active: bool,
         scope: FollowScope | None = None,
         left_ask: FollowRequester | None = None,
+        or_general: bool = False,
     ) -> bool:
         """Write a follow's requesters, projection and scope in one transaction; return the prior ``active``."""
         ...

@@ -393,7 +393,8 @@ class TestRequesterLessFollow:
             _requester(BOB, since=500),
         )
         holds = _holds({OWNER: set(Right), BOB: {Right.ACQUISITION_QUALITY_OWN}})
-        assert joined.in_force(holds) == self.V0
+        # The joiner chose no quality: the general profile's counts beside the owner's.
+        assert joined.in_force(holds) == replace(self.V0, or_general=True)
 
     def test_the_owner_sets_its_own_setting(self) -> None:
         """The owner acts on a requester-less follow as its requester."""
