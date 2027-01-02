@@ -12,6 +12,7 @@ from typing import Final, Literal
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.app.library.one_title import TitleBook
@@ -33,7 +34,7 @@ from personalscraper.app.playback.model import (
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.identity import MediaRef
 
-__all__ = ["PlaybackService", "PlaybackView"]
+__all__ = ["PlaybackService", "PlaybackView", "people_of"]
 
 #: Past this silence the server is said away.
 _AWAY_S: Final = IDLE_S + 60.0
@@ -60,6 +61,24 @@ def _never(actor: Actor, device: DeviceRow) -> bool:
         ``False``.
     """
     return False
+
+
+def people_of(store: AppStore, account_id: str) -> set[int]:
+    """Say who of those who watch an account is.
+
+    Args:
+        store: The environment's ``app.db``.
+        account_id: The account.
+
+    Returns:
+        Their numbers; none for an account with no Plex identity or whose access is cut.
+    """
+    account = store.accounts.account(AccountId(account_id))
+    link = None if account is None or not account.sign_in_allowed else store.accounts.plex_link(account.id)
+    if link is None:
+        return set()
+    told = (link.plex_id, link.server_access == "owner", link.plex_uuid)
+    return {row.id for row in store.playback.people() if _is(row, told)}
 
 
 class PlaybackView:

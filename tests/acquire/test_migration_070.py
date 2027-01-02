@@ -68,7 +68,8 @@ def test_the_rules_go_and_what_they_asked_for_stays(tmp_path: Path) -> None:
 
     assert conn.execute("SELECT name FROM sqlite_master WHERE name LIKE '%follow_rule%'").fetchall() == []
     assert conn.execute("SELECT name FROM sqlite_sequence WHERE name LIKE 'follow_rule%'").fetchall() == []
-    assert _everything_else(conn) == before
+    after = _everything_else(conn)
+    assert {name: after[name] for name in before} == before  # later migrations add tables of their own
     asked = conn.execute("SELECT followed_id, account_id, via FROM acquisition_requester ORDER BY 1, 2").fetchall()
     assert asked == [(1, "alice", "follow"), (2, "bob", "follow"), (2, "carol", "follow"), (3, "carol", "follow")]
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

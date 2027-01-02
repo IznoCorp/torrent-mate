@@ -128,6 +128,23 @@ export function useMediaSeasons(
   });
 }
 
+/** What a read says of its refusals. */
+type RefusalState = { data?: unknown; isError: boolean; isPlaceholderData?: boolean; errorUpdateCount?: number };
+
+/**
+ * Whether a read was refused and has answered nothing since.
+ *
+ * IT HOLDS WHILE THE READ IS ASKED AGAIN (`lib/unread.ts`, the same rule): the query library then says « pending », as
+ * of a read never made, and a page that took it for one went back to its waiting lines, and the reader to its top.
+ * What a tap knew stands in for an answer and is none.
+ *
+ * @param read The read.
+ * @returns True from its refusal until it has answered.
+ */
+export function refusedSince(read: RefusalState): boolean {
+  return read.isError || ((read.errorUpdateCount ?? 0) > 0 && (read.data === undefined || read.isPlaceholderData === true));
+}
+
 /** What a read says of itself, as far as the sheet's episodes are concerned. */
 type Landed = { data?: unknown; dataUpdatedAt: number };
 

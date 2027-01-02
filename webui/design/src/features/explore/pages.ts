@@ -21,9 +21,12 @@ function usePages<Page extends Paged, Key extends QueryKey>(
 ) {
   const answer = useInfiniteQuery({ ...options, enabled });
   const { hasNextPage, isFetching, isError, fetchNextPage } = answer;
+  // HOW MANY PAGES ARE HELD, beside « reading »: an answer come at once turns that on and off between two drawings, and
+  // the next page was then never asked.
+  const held = answer.data?.pages.length ?? 0;
   useEffect(() => {
     if (enabled && whole && hasNextPage && !isFetching && !isError) void fetchNextPage();
-  }, [enabled, whole, hasNextPage, isFetching, isError, fetchNextPage]);
+  }, [enabled, whole, held, hasNextPage, isFetching, isError, fetchNextPage]);
   return answer;
 }
 

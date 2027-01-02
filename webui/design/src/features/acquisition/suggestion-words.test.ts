@@ -34,6 +34,12 @@ describe("a suggestion's reason", () => {
     expect(emphasised(why)).toEqual(["Supergirl"]);
   });
 
+  it("names the title watched", () => {
+    const why: Reason = { code: "similar_to_viewed", titles: ["Silo"], count: null, season: null, airsOn: null };
+    expect(whole(why)).toBe("Parce que vous avez vu Silo.");
+    expect(emphasised(why)).toEqual(["Silo"]);
+  });
+
   it("names the followed title", () => {
     const why: Reason = { code: "similar_to_followed", titles: ["Silo"], count: null, season: null, airsOn: null };
     expect(whole(why)).toBe("Parce que vous suivez Silo.");
@@ -52,7 +58,7 @@ describe("a suggestion's reason", () => {
     expect(emphasised(why)).toEqual(["1"]);
   });
 
-  it.each(["similar_to_owned", "similar_to_followed"] as const)(
+  it.each(["similar_to_viewed", "similar_to_owned", "similar_to_followed"] as const)(
     "says a whole sentence for %s when the server can name no title",
     (code) => {
       const why: Reason = { code, titles: [], count: null, season: null, airsOn: null };

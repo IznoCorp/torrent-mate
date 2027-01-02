@@ -47,3 +47,11 @@ describe("the follow a sheet says", () => {
     expect(sheet()).toContain(i18next.t("states.inactive"));
   });
 });
+
+describe("the foot of a sheet that offers this account no act", () => {
+  it("draws no rule over nothing", () => {
+    account.rights = ["library.read"];
+
+    expect(sheet()).toMatch(/class="[^"]*not-has-\[&gt;\*\]:hidden[^"]*" data-part="sheet\/actions"/);
+  });
+});
