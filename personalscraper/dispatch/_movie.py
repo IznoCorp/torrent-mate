@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core import disk_space
 from personalscraper.core.media_types import film_trailers
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import replace_identity_conflict
@@ -357,6 +358,7 @@ def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path, origin: dic
         sync_files(copied.values())
         files = {str(one.relative_to(tmp_new)): one.lstat().st_size for one in copied.values()}
         filing.write(Commit("replace", source, dest, tmp_new, tmp_old, files, origin=origin))
+        disk_space.promise_landed()
         if dest.exists():
             os.rename(dest, tmp_old)
         os.rename(tmp_new, dest)

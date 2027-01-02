@@ -27,14 +27,13 @@ Plex has no probe without a ``PLEX_TOKEN``, and a tracker has none without a hea
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
-from personalscraper.core import refuses_key
+from personalscraper.core import disk_space, refuses_key
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
@@ -199,13 +198,17 @@ class EngineLiftProbes:
         from personalscraper.dispatch.disk_scanner import get_disk_configs, get_disk_status  # noqa: PLC0415
 
         ingest_dir = staging_path(self._config, find_ingest_dir(self._config))
-        staging_free = shutil.disk_usage(ingest_dir if ingest_dir.exists() else self._config.paths.staging_dir).free
+        staging_free = disk_space.free_for_filing(ingest_dir if ingest_dir.exists() else self._config.paths.staging_dir)
         disks = get_disk_configs(self._config)
         free: dict[str, float] = {}
         category_disks: dict[str, list[str]] = {}
         for disk in disks:
             status = get_disk_status(disk)
-            free[disk.id] = status.free_space_gb if status.is_mounted else 0.0
+            free[disk.id] = (
+                status.free_space_gb - (disk_space.promised_by_filings(disk.path) or 0) / 1024**3
+                if status.is_mounted
+                else 0.0
+            )
             for category in disk.categories:
                 category_disks.setdefault(category, []).append(disk.id)
         return SpaceReading(

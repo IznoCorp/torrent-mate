@@ -231,7 +231,7 @@ def test_dispatch_movie_publishes_no_outbox_row(
                 return _FakeUsage()
         return _real_disk_usage(path)
 
-    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake_disk_usage)
+    monkeypatch.setattr("shutil.disk_usage", _fake_disk_usage)
 
     # --- Place a verified movie in the staging movies subdirectory ---
     movies_staging = staging_tree / folder_name(find_by_file_type(integration_config, FileType.MOVIE))

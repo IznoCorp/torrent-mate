@@ -10,7 +10,6 @@ Key design decisions:
 """
 
 import os
-import shutil
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -18,6 +17,7 @@ from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_sandbox_root
+from personalscraper.core import disk_space
 from personalscraper.core.sqlite._fs_probe import is_mounted as _volume_is_mounted
 from personalscraper.logger import get_logger
 
@@ -66,7 +66,7 @@ def disk_fault(config: DiskConfig) -> DiskFault | None:
         return DiskFault.UNREADABLE
     try:
         os.listdir(config.path)
-        flags = os.statvfs(config.path).f_flag
+        flags = disk_space.mount_flags(config.path)
     except OSError as exc:
         log.warning("disk_unreadable", disk=config.id, error=str(exc))
         return DiskFault.UNREADABLE
@@ -108,7 +108,7 @@ def get_disk_status(config: DiskConfig) -> DiskStatus:
 
     if is_mounted:
         try:
-            usage = shutil.disk_usage(config.path)
+            usage = disk_space.usage(config.path)
             free_space_gb = usage.free / (1024**3)
         except OSError as exc:
             # Cannot read disk usage — treat as unmounted to avoid

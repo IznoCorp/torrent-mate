@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
+from personalscraper.core import disk_space
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
@@ -481,6 +482,7 @@ def _commit_new(
         sync_files(copied.values())
         files = {str(one.relative_to(tmp_dir)): one.lstat().st_size for one in copied.values()}
         filing.write(Commit("new", source, dest, tmp_dir, None, files, origin=origin, leave=leave))
+        disk_space.promise_landed()
         os.rename(tmp_dir, dest)
     except OSError as e:
         log.error("move_failed", error=str(e), exc_info=True)
