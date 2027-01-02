@@ -67,7 +67,13 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.playback.remote.time.h", "screens.playback.remote.time.min", "screens.playback.remote.time.s",
   // « Film » is the word in both, and a length of time is figures and unit symbols.
   "screens.playback.film", "screens.playback.filmYear", "screens.playback.filter.kind",
-  "screens.playback.duration.m", "screens.playback.duration.h", "screens.system.runHoursMinutes",
+  "screens.playback.duration.m",
+  "common.film", "settings.labels.movies", "settings.subjects.movies", "settings.structure.values.categories.movies",
+  "settings.structure.values.file_type.movie", "screens.playback.kind.movie", "screens.add.kindFilms",
+  "screens.system.indexPart.movies_one", "screens.system.indexPart.movies_other", "screens.library.lenses.movies",
+  "screens.acquisition.pillMovies", "screens.acquisition.movie", "screens.acquisition.headerFilms_one",
+  "screens.acquisition.headerFilms_other", "screens.acquisition.nowFilter.movies", "panels.follow.film",
+  "discover.kind.movie", "reasons.category.movies",
   // The French feminine of « inactif » is spelled as the English word.
   "states.inactive_feminine",
   // A count of phases and a pull request's number read the same in both languages.
@@ -115,8 +121,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.torrents.rate", "screens.torrents.volumes", "screens.torrents.downloadRate",
   "screens.torrents.uploadRate", "screens.torrents.selectorCountOff", "screens.media.minutesShort",
   "screens.system.arrow", "screens.system.runSeconds_one", "screens.system.runSeconds_other",
-  "screens.system.runMinutes_one", "screens.system.runMinutes_other", "screens.system.runMinutesSeconds_one",
-  "screens.system.runMinutesSeconds_other", "screens.run.stepStatus.unknown",
+  "screens.system.runMinutes_one", "screens.system.runMinutes_other", "screens.run.stepStatus.unknown",
   "screens.library.countCategory", "screens.library.emptySearchDot",
   "screens.library.rowLine", "screens.acquisition.followSort.az", "screens.acquisition.followSort.za",
   "screens.acquisition.nowSort.az", "screens.acquisition.nowSort.za",
@@ -133,7 +138,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "settings.units.minutes", "settings.units.m", "settings.units.ratio", "settings.genre",
   "settings.structure.values.applies_to.movie", "settings.field.structureWord", "screens.ranking.previewScore", "screens.trackers.ratio",
   "screens.trackers.trends.stable", "screens.trackers.panel.ratio", "screens.trackers.panel.volumes",
-  "screens.torrents.sources_one", "screens.torrents.sources_other", "screens.torrents.panel.tracker",
+  "screens.torrents.sources_one", "screens.torrents.sources_other", "screens.torrents.panel.tracker", "screens.torrents.panel.observedRatio",
   "screens.torrents.panel.obligation", "screens.torrents.panel.hours", "settingValue.duration.m_one", "settingValue.duration.m_other", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",
   "screens.releases.sourcesUnit", "screens.releases.scoreLabel", "screens.releases.freeleech", "screens.media.synopsis", "screens.media.catalogue",
   "screens.system.services", "screens.system.toAcquisitionLink", "screens.system.toMaintenanceLink",
@@ -141,7 +146,6 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.library.lenses.standup", "screens.acquisition.swipePause",
   "screens.accountPage.transport", "screens.accountPage.notifications.heading", "screens.notFound.menuLink",
   "surfaces.decision.heading",
-  "navigation.groups.supervision",
   "navigation.groups.configuration", "navigation.drawerLabel", "panels.add.meta", "panels.add.metaNoYear",
 ]);
 

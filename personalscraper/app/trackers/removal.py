@@ -26,9 +26,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
+from personalscraper.acquire.download_readings import DownloadReading
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.file_footprint import FileFootprints, folded, is_rootless, overlaps
 from personalscraper.acquire.obligations import leaving_of
+from personalscraper.acquire.reconcile import ABSENT_SINCE
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
@@ -260,6 +262,8 @@ class DownloadRemoval:
                 )
             )
             self._end_replacement(item_hash)
+            if item.progress < 1.0:
+                self._read_removed(item_hash, item.progress)
 
         kept = [hash_ for hash_ in files_kept if hash_ in removed]
         log.info(
@@ -276,6 +280,27 @@ class DownloadRemoval:
             files_kept=tuple(kept),
             files_kept_because=because if kept else (),
         )
+
+    def _read_removed(self, info_hash: str, progress: float) -> None:
+        """Write that a download removed here, short of its end, is no longer in the client, fail-soft.
+
+        The watcher proves a removal by two answers a minute apart; this one needs no proof, and until then every
+        screen said the download still ran. The request itself is left as it is: the engine searches it again by
+        itself once its reconciliation confirms the removal.
+
+        Args:
+            info_hash: The removed entry's lower-case hash.
+            progress: How far it was, ``0.0`` to ``1.0``.
+        """
+        now = int(self._clock())
+        try:
+            self._store.download_readings.settle(
+                [DownloadReading(info_hash, progress=progress, answered_at=now, missed_at=now, removed_at=now)]
+            )
+            # The first of the reconciliation's two readings: the watcher, which sees no change, would not write it.
+            self._store.watch.set_marks(ABSENT_SINCE, {info_hash: float(now)})
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done
+            log.error("app.trackers.removal.reading_failed", info_hash=info_hash, error=type(exc).__name__)
 
     def _end_replacement(self, info_hash: str) -> None:
         """End the replacement whose film want holds a removed entry, fail-soft (row 1012).

@@ -1,4 +1,4 @@
-"""Maintenance action registry — typed models for the 33 ``library-*`` CLI commands.
+"""Maintenance action registry — typed models for the 37 ``library-*`` CLI commands.
 
 Each :class:`MaintenanceAction` entry models a single Typer-registered
 ``library-*`` command with its risk classification, dry-run capability,
@@ -17,6 +17,8 @@ Category mapping (from module to registry category):
 * ``gc.py`` → ``"fix"`` (mutating cleanup of ``index_outbox``)
 * ``fix_canonical_provider.py`` → ``"fix"``
 * ``fix_nfo.py`` → ``"fix"``
+* ``fix_nfo_language.py`` → ``"fix"`` (rewrites the titles and summaries an old fault wrote in another
+  language than the library's; reversible with ``--undo``)
 * ``fix_orphan_files.py`` → ``"fix"``
 * ``fix_season_counts.py`` → ``"fix"``
 * ``dedup_titles.py`` → ``"fix"``
@@ -135,7 +137,7 @@ def canonical_options_json(options: dict[str, object]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Registry — 33 library-* commands registered on the Typer app.
+# Registry — 37 library-* commands registered on the Typer app.
 # Ground truth: @app.command decorators in personalscraper/commands/library/*.py
 # (NOT __all__, which is stale at 23 entries).
 # ---------------------------------------------------------------------------
@@ -568,6 +570,16 @@ REGISTRY: list[MaintenanceAction] = [
         long_running=True,
         dry_run="supported",
         options=[],
+    ),
+    # ── fix_nfo_language.py (1 command) ───────────────────────────────────
+    # It overwrites NFO files: a real run asked from the interface needs a recent preview, as a rescrape does.
+    MaintenanceAction(
+        id="library-fix-nfo-language",
+        category="fix",
+        risk="destructive",
+        long_running=True,
+        dry_run="supported",
+        options=[ActionOption(name="undo", type="bool", default=False)],
     ),
     # ── fix_orphan_files.py (1 command) ───────────────────────────────────
     # A WRITE, NOT A DELETION: the two purge flags are the command line's alone (no option is served here), and

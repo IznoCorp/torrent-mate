@@ -85,7 +85,7 @@ def test_an_archive_that_could_not_be_read_is_named_and_extracted_on_a_relaunch(
     page.get_by_role("tab", name=re.compile("^To handle")).or_(
         page.get_by_role("button", name=re.compile("^To handle"))
     ).click()
-    page.get_by_text(re.compile("film\\.rar: archive not extracted.*could not be read whole")).first.wait_for()
+    page.get_by_text(re.compile("film\\.rar: archive not extracted.*could not be read in full")).first.wait_for()
     (folder / "film.rar").write_bytes(_WHOLE)
     # « Rerun » leads the card's panel.
     page.locator('[data-part="card/body"]').click()

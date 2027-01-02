@@ -79,7 +79,7 @@ describe("the bar of a copy", () => {
 describe("what the pages add under it", () => {
   it("is the turn of a run that files several media, then the folder", () => {
     expect(filingDetails({ ...COPY, position: 3, queueLength: 12 })).toEqual([
-      "“An Invented Title (2024)”, medium 3 of 12 in this run",
+      "“An Invented Title (2024)”, title 3 of 12 in this run",
       "Destination: Disk1, folder movies/An Invented Title (2024)",
     ]);
   });

@@ -38,6 +38,7 @@ const OVERVIEW = "overview";
 // page and the panel read one derivation of « what does this command risk »
 // rather than a copy each (§13).
 import { riskLabel } from "./risks";
+import { deletingIn, saidRisk } from "./rewrites";
 import { actionLine, actionWords } from "./compose";
 import { JournalList } from "./journal-list";
 import { OwedSection } from "./owed";
@@ -117,7 +118,7 @@ export function MaintenancePage(): ReactElement | null {
           actions.map((action) => ({
             label: actionWords(action.id).title,
             fact: action.id,
-            value: riskLabel(action.risk),
+            value: riskLabel(saidRisk(action)),
             secondaryLine: actionLine(action),
             state: action.risk === "destructive" ? "danger" : "",
             // The row IS the control — see the note at the top of this file.
@@ -155,9 +156,7 @@ export function MaintenancePage(): ReactElement | null {
       {answering ? <OffCatalogueRow pane={beside} current={offCatalogue} /> : null}
       {MAINTENANCE_TOPICS.map((entry) => {
         const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
-        const destructive = inside.filter(
-          (action) => action.risk === "destructive",
-        ).length;
+        const destructive = deletingIn(inside);
         return (
           <TopicRow
             key={entry}

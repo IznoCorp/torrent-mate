@@ -134,6 +134,17 @@ def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8", mode
     _atomic_write_bytes(path, content.encode(encoding), mode=mode)
 
 
+def atomic_write_bytes(path: Path, payload: bytes, *, mode: int = 0o644) -> None:
+    """Atomically write bytes to ``path``, as :func:`atomic_write_text` does for text.
+
+    Args:
+        path: Destination file. Parent directory is created if missing.
+        payload: The bytes.
+        mode: Permission bits for the created file.
+    """
+    _atomic_write_bytes(path, payload, mode=mode)
+
+
 # --- Dataclass JSON serialization helpers ---
 
 

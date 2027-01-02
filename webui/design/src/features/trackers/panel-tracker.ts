@@ -271,7 +271,7 @@ registerProducer("tracker", {
   holds: (name, cache) => cache.held<Tracker[]>(TRACKERS_KEY)?.some((one) => one.name === name) ?? false,
   needs: () => [
     accountQuery,
-    { queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]) },
-    { queryKey: SETTINGS_KEY, queryFn: async () => read<Schemas["SettingsTopic"][]>(SETTINGS_KEY[0]) },
+    { queryKey: TRACKERS_KEY, queryFn: async () => read<Tracker[]>(TRACKERS_KEY[0]), right: "trackers.view" },
+    { queryKey: SETTINGS_KEY, queryFn: async () => read<Schemas["SettingsTopic"][]>(SETTINGS_KEY[0]), right: "trackers.view" },
   ],
 });

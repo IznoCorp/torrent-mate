@@ -53,7 +53,7 @@ describe("an answer", () => {
 describe("the pill", () => {
   it("says every filter in force, and how many more past two", () => {
     expect(filterWords({})).toBe("All");
-    expect(filterWords({ kind: "show", only: "held" })).toBe("Shows · Held");
+    expect(filterWords({ kind: "show", only: "held" })).toBe("Shows · In library");
     expect(filterWords({ kind: "show", only: "held", year: 2019 })).toBe("Shows + 2");
   });
 });

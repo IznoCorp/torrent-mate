@@ -17,6 +17,7 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import { accountQuery, heldRights } from "../../lib/account";
 import { maintenanceActionsQuery } from "./queries";
 import { riskLabel, riskPip } from "./risks";
+import { saidRisk } from "./rewrites";
 import { actionWords } from "./compose";
 import { flightOf } from "../../lib/acts-in-flight";
 import { runAct } from "./action-verbs";
@@ -59,6 +60,8 @@ function maintenancePanel(
   if (action === null) return null;
   const translate = i18next.t.bind(i18next);
   const deletes = action.risk === "destructive";
+  const risk = saidRisk(action);
+  const said = risk === "rewrite" ? "rewrite" : "destructive";
   // A DESTRUCTIVE COMMAND IS ALWAYS DRY at this point: the note below is the
   // whole reason, and its real run stands under its trial (`runForReal`). Any
   // other command is run for real by its own button, with a blank run beside it
@@ -110,7 +113,7 @@ function maintenancePanel(
     // THE COMMAND'S RAW ID IS NOT DRAWN: the title and the description say what it is, and `library-gc` under
     // them is the engine's name for it, not the reader's.
     meta: words.description,
-    puce: [riskPip(action.risk), riskLabel(action.risk)],
+    puce: [riskPip(risk), riskLabel(risk)],
     blocs: [
       {
         type: "faits",
@@ -119,8 +122,8 @@ function maintenancePanel(
         lignes: [
           {
             c: translate("panels.maintenance.whatItDoes"),
-            v: riskLabel(action.risk),
-            pipValue: riskPip(action.risk),
+            v: riskLabel(risk),
+            pipValue: riskPip(risk),
           },
           {
             c: translate("panels.maintenance.duration"),
@@ -142,8 +145,8 @@ function maintenancePanel(
         ? {
             type: "note",
             text: [
-              { e: translate("panels.maintenance.destructiveEmphasis") },
-              translate("panels.maintenance.destructiveNote"),
+              { e: translate(`panels.maintenance.${said}Emphasis`) },
+              translate(`panels.maintenance.${said}Note`),
             ],
           }
         : null,

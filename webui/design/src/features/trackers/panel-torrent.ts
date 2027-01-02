@@ -410,8 +410,8 @@ registerProducer("torrent", {
   // boot.
   needs: () => [
     accountQuery,
-    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]) },
-    { queryKey: OBLIGATIONS_KEY, queryFn: async () => read<Schemas["Obligations"]>(OBLIGATIONS_KEY[0]) },
+    { queryKey: DOWNLOADS_KEY, queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]), right: "trackers.view" },
+    { queryKey: OBLIGATIONS_KEY, queryFn: async () => read<Schemas["Obligations"]>(OBLIGATIONS_KEY[0]), right: "trackers.view" },
   ],
   // HELD while the client holds the entry OR the engine holds the pair's obligation.
   holds: (subject, cache) => {

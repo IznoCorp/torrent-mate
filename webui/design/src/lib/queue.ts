@@ -42,7 +42,8 @@ import { aimOf, decisionHeldWaits, NotAssociable, subjectName, type Aim, type De
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { onEachList } from "./card-lists";
 import { acquisitionKey } from "./arrival-slots";
-import { DECISIONS_KEY } from "./query-keys";
+import { ACCOUNT_KEY, DECISIONS_KEY } from "./query-keys";
+import { mayRead, rightsOf, type Right } from "./rights";
 
 /** The staging queue, as Arrivées and the deck both read it. */
 export type Staging = {
@@ -188,14 +189,19 @@ export function currentQueueQuery(): { queryKey: unknown[]; queryFn: () => Promi
   };
 }
 
+/** What the staging read asks of the account, any one: the perimeter's own words for it. */
+const STAGING_RIGHTS: readonly Right[] = ["acquisition.request", "acquisition.see.others"];
+
 /**
  * The staging of the world in force, as a query definition.
  *
  * @returns The query.
  */
-export function currentStagingQuery(): { queryKey: unknown[]; queryFn: () => Promise<Staging> } {
+export function currentStagingQuery(): {
+  queryKey: unknown[]; queryFn: () => Promise<Staging>; right: readonly Right[];
+} {
   const scenario = currentWorld();
-  return { queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) };
+  return { queryKey: stagingKey(scenario), queryFn: stagingRead(scenario), right: STAGING_RIGHTS };
 }
 
 /**
@@ -270,7 +276,11 @@ export async function servedCardWhere(which: (card: QueueCard) => boolean): Prom
   if (queued !== undefined && queued.closure == null) return queued;
   // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
   // folder as much as from the queue, so a cold open reads that answer too.
-  const staging = await answeredNow(client, currentStagingQuery());
+  // AN ACCOUNT KNOWN NOT TO READ THE STAGING asks nothing of it: its card is the queue's or none.
+  const account = client.getQueryData<Schemas["Account"]>(ACCOUNT_KEY);
+  const asked = currentStagingQuery();
+  if (account !== undefined && !mayRead(asked, () => rightsOf(account))) return queued;
+  const staging = await answeredNow(client, asked);
   return liveFirst(readableCards(queue, staging), which);
 }
 

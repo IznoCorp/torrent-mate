@@ -126,6 +126,7 @@ export function heldRights(): Rights {
 /** Every account and every role (demand F) — « Comptes » reads it, and the reassign chooser narrowly (F46). */
 export const accountsQuery = {
   queryKey: ACCOUNTS_KEY,
+  right: ["accounts.manage", "acquisition.reassign"] as const,
   queryFn: async () => read<Schemas["Roster"]>("/api/v1/accounts"),
 };
 

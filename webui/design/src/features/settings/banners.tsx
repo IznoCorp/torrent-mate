@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { useStoreContent } from "../../lib/store-access";
 import type { ReactElement } from "react";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
-import { useConfigurationStatus, useSettings, type ConfigurationStatus } from "./queries";
+import { heldDigest, useConfigurationStatus, useSettings, type ConfigurationStatus } from "./queries";
 import { flattenSettings, settingIdentifier } from "./catalog";
 import { changedElsewhere } from "./pending-edits";
 import { saidWithUnit, settingLabel, settingSaid } from "./labels";
@@ -49,11 +49,16 @@ function ConflictNotice(): ReactElement {
   );
 }
 
-// WHAT BOTH CHANGED, each with the value now in place: « Enregistrer » writes this person's over it, said first.
+// WHAT BOTH CHANGED, each with the value now in place, and what « Enregistrer » then does, said first.
 function ChangedElsewhere(): ReactElement | null {
   const { t } = useTranslation();
   const both = changedElsewhere();
   if (both.length === 0) return null;
+  // A FILE THAT MOVED SINCE THE EDIT is not written over: the save is a conflict until the settings are read again.
+  const reloadFirst = both.some((setting) => {
+    const pinned = SETTINGS_STATE.digests.get(setting.file);
+    return pinned !== undefined && pinned !== heldDigest(setting.file);
+  });
   return (
     <SurfaceError tone="warning" part="notice">
       <b>{t("screens.settings.changedElsewhereLead")}</b>{" "}
@@ -61,7 +66,9 @@ function ChangedElsewhere(): ReactElement | null {
         setting: settingLabel(setting),
         value: saidWithUnit(setting, setting.raw, settingSaid(setting, setting.raw, true)),
       })).join(" ")}{" "}
-      {t("screens.settings.changedElsewhereRest")}
+      <span data-part="settings/changed-elsewhere" data-save-writes={reloadFirst ? "after-reload" : "now"}>
+        {t(reloadFirst ? "screens.settings.changedElsewhereReloadFirst" : "screens.settings.changedElsewhereRest")}
+      </span>
     </SurfaceError>
   );
 }

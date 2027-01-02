@@ -20,7 +20,7 @@ describe("a season the engine asked whole", () => {
     const wholeSeason = { episodes: [21], aired: 22, held: 20 };
 
     expect(mediumCardMarkup({ ...CARD, wholeSeason }))
-      .toContain("Whole season asked for S15E21, as no other release was found. Already here: 20 of the 22 episodes.");
+      .toContain("Whole season requested to get S15E21, as no other release was found. Already here: 20 of the 22 episodes.");
     expect(mediumCardMarkup({ ...CARD, wholeSeason: { ...wholeSeason, sizeBytes: 45 * GIB } }))
       .toMatch(/Whole season taken for S15E21, as no other release was found: 45[^.]*GiB\. Already here: 20 of the 22/);
     expect(mediumCardMarkup({ ...CARD, wholeSeason: { ...wholeSeason, held: 0 } })).not.toContain("Already here");

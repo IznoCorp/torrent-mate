@@ -25,6 +25,7 @@ vi.mock("../lib/query-client", async (importOriginal) => {
     isRequestFailure: (failure: unknown) => (failure as { status?: number } | null)?.status !== undefined,
     read: async (path: string) => {
       server.asked.push(path);
+      if (path.includes("/auth/me")) return { id: "a", forbiddenWrites: [], role: { kind: "admin", rights: [] } };
       if (path.includes("/acquisition/journeys/")) {
         if (server.status !== 200) throw { status: server.status };
         return server.rungs;

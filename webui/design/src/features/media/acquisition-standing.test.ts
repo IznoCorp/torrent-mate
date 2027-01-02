@@ -31,6 +31,8 @@ describe("what a film's sheet says of its request", () => {
     ["idle until the next pass", card(1, false), undefined, "en attente d'une recherche", false], // french-ok: the rendered words, asserted
     ["being searched", card(1, true), undefined, "en cours", true], // french-ok: the rendered words, asserted
     ["downloading", card(3, true), undefined, "en cours", true], // french-ok: the rendered words, asserted
+    // LEFT THE CLIENT SHORT OF ITS END: nothing moves, whatever rung the card still stands on.
+    ["removed from the client", card(3, true, { ladder: [{ rung: "downloading", state: "now", download: { state: "removed", progress: 0.4 } }] }), undefined, "retiré de qBittorrent", false], // french-ok: the rendered words, asserted
   ])("%s", (_name, held, follow, label, moving) => {
     expect(acquisitionStanding(held, follow)).toMatchObject({ label, moving });
   });

@@ -17,6 +17,7 @@ from personalscraper.commands.library.doctor import library_doctor
 from personalscraper.commands.library.duplicates_by_id import library_duplicates_by_id
 from personalscraper.commands.library.fix_canonical_provider import library_fix_canonical_provider
 from personalscraper.commands.library.fix_nfo import library_fix_nfo
+from personalscraper.commands.library.fix_nfo_language import library_fix_nfo_language
 from personalscraper.commands.library.fix_orphan_files import library_fix_orphan_files
 from personalscraper.commands.library.fix_season_counts import library_fix_season_counts
 from personalscraper.commands.library.gc import library_gc
@@ -48,6 +49,7 @@ __all__ = [
     "library_index",
     "library_init_canonical",
     "library_keep_best_copy",
+    "library_fix_nfo_language",
     "library_name_subtitles",
     "library_merge_duplicate_items",
     "library_recategorize",

@@ -80,7 +80,7 @@ const WORDS_BY_CODE = [
   ["plex_correction.identity_not_held",
     // french-ok: the rendered copy the test asserts, fr.json's words
     "La correction n'a pas été faite : le choix envoyé n'est pas l'identité retenue pour ce média.",
-    "The correction was not made: the choice sent is not the identity held for this title."],
+    "The correction was not made: the choice sent is not the identity chosen for this title."],
   ["plex_correction.ambiguous",
     // french-ok: the rendered copy the test asserts, fr.json's words
     "La correction n'a pas été faite : Plex propose plusieurs matchs pour cette identité, aucun n'est choisi à votre place.",

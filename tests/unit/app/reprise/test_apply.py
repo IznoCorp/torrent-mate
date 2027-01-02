@@ -789,7 +789,7 @@ def test_two_v0_obligations_of_one_torrent_and_tracker(ready: World, second: dic
     assert build_report(first).blocking_obligations == int(blocks)
     assert build_report(second).blocking_obligations == int(blocks)
     # Named under its own heading, not only counted.
-    section = render(build_report(first, applied=True)).partition("## Obligations that stop the day")[2]
+    section = render(build_report(first, applied=True)).partition("## Obligations that block the switchover")[2]
     assert (f"{KNOWN_TRACKER} AA05" in section.partition("##")[0]) is blocks
 
 

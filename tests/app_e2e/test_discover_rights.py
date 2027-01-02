@@ -317,7 +317,7 @@ def test_an_account_without_the_viewings_right_is_never_told_they_are_kept(
     # The new seasons, as a device that left the filter there opens them.
     page.evaluate("localStorage.setItem('discover-filter', 'seasons')")
     page.reload()
-    page.get_by_text("No new season to propose.").wait_for()
+    page.get_by_text("No new season to suggest.").wait_for()
     page.locator("[data-discover-header]").click()
     shown.get_by_text("new season", exact=False).last.wait_for()
     assert "seen" not in shown.inner_text().lower()
@@ -335,7 +335,7 @@ def test_nothing_another_account_follows_reaches_the_member(accounts: _Accounts)
     page.locator('[data-part="suggestion/wrap"]').first.wait_for()
     said = page.locator("body").inner_text()
     assert _FROM_THEIRS not in said and _THEIRS not in said
-    assert "0 series and 2 movies to discover" in said
+    assert "0 shows and 2 films to discover" in said
     page.goto(f"{accounts.server.origin}/saga/1?name=Invented")
     page.get_by_text("Invented Tide").wait_for()
     assert "another account" not in page.locator("body").inner_text()
@@ -382,7 +382,7 @@ def test_no_door_to_a_sheet_stands_for_who_does_not_read_the_library(
     page.locator('[data-part="deck/card"]').first.wait_for()
     page.wait_for_load_state("networkidle")
     assert [answer.url for answer in refused if "/api/v1/media/" in answer.url] == []
-    assert "does not hold the right" not in page.locator("body").inner_text()
+    assert "does not allow you to" not in page.locator("body").inner_text()
     _keep(page, f"deck-unshelved-{width}")
 
 
@@ -390,11 +390,11 @@ def test_no_door_to_a_sheet_stands_for_who_does_not_read_the_library(
 def test_a_sheet_opened_by_its_address_answers_as_one_nobody_serves(
     accounts: _Accounts, width: int, height: int
 ) -> None:
-    """It drew the sheet's frame over « your role does not hold the right »."""
+    """It drew the sheet's frame over « your role does not allow you to »."""
     page, refused = accounts.page("unshelved", "/media/tmdb/949?kind=movie", width=width, height=height)
     page.get_by_text("This address leads nowhere.").last.wait_for()
     page.wait_for_load_state("networkidle")
-    assert "does not hold the right" not in page.locator("body").inner_text()
+    assert "does not allow you to" not in page.locator("body").inner_text()
     assert [answer.url for answer in refused if "/api/v1/media/" in answer.url] == []
     _keep(page, f"sheet-unshelved-{width}")
 
@@ -410,7 +410,7 @@ def test_a_missing_source_names_no_secret_to_who_does_not_read_the_configuration
     page, _ = accounts.page("member", "/discover", width=width, height=height)
     note = page.locator('[data-part="empty-state"]')
     note.wait_for()
-    assert note.inner_text().strip() == "No suggestion can come."
+    assert note.inner_text().strip() == "No suggestions are possible."
     _keep(page, f"no-source-member-{width}")
     page.close()
 
