@@ -401,6 +401,7 @@ def library_validate(
         personalscraper library-validate --fix --apply
         personalscraper library-validate --from-index
     """
+    from personalscraper.app.library.checks import record_results
     from personalscraper.io_utils import write_json
     from personalscraper.verify.library_checks import Correction, validate_from_index, validate_library
 
@@ -528,7 +529,12 @@ def library_validate(
             raise typer.BadParameter(str(exc)) from exc
 
     output_path = config.paths.data_dir / "library_validation.json"
-    write_json(result, output_path)
+    # A check the interface asks alone is no report of the whole verification: it does not replace it.
+    if not (for_interface() and only is not None):
+        write_json(result, output_path)
+    # What each check found is kept for the interface, by a verification of the whole library alone.
+    if disk is None and category is None and not from_index:
+        record_results(config.paths.data_dir, result, only, unread=len(unread))
 
     if for_interface():
         # THE MEDIA THEMSELVES, each with what is wrong with it, never the name of the file written on the server.

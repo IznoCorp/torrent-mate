@@ -83,6 +83,7 @@ const KNOWN_VALUE: Record<string, string> = {
   // A journey the layer holds, by the key its card serves (K4b-G1).
   journeyId: journeyIdOf("Lucky"),
   actionId: "library-status",
+  check: "poster_present",
   settingId: "paths.torrent_complete_dir",
   key: "paths.torrent_complete_dir",
   // A configuration file the layer holds the content of: the read answers it,

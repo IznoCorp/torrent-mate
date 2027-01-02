@@ -856,6 +856,7 @@ def _build_system_services(
         waiting_request,
     )
     from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — idem
+    from personalscraper.app.library.checks import LibraryChecks  # noqa: PLC0415 — idem
     from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.jobs import rwk_gates  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
@@ -863,6 +864,7 @@ def _build_system_services(
     from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     acquire_db = config.acquire.db_path
@@ -891,9 +893,13 @@ def _build_system_services(
         steps = completed_steps(app_store, row, data_dir=config.paths.data_dir, next_pass=next_pass)
         return with_what_became(acquire_db, steps)
 
+    maintenance = MaintenanceRuns(runs=runs, store=app_store, db_path=config.app_db_path)
     return SystemServices(
         reads=SystemService(reads),
-        maintenance=MaintenanceRuns(runs=runs, store=app_store, db_path=config.app_db_path),
+        maintenance=maintenance,
+        checks=LibraryChecks(
+            data_dir=config.paths.data_dir, index=LibraryIndex(index_db), store=app_store, maintenance=maintenance
+        ),
         history=RunHistory(
             config.app_db_path,
             index_db,

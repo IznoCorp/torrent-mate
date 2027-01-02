@@ -6254,6 +6254,10 @@
                   "dryRun": {
                     "type": "boolean",
                     "description": "preview the action without modifying anything. Absent, the run is the preview when the action has one (a read-only action, which has none, runs); a real run is asked by `false`, never by an empty body, and a writing action with no preview answers `request.invalid` when no mode is named"
+                  },
+                  "check": {
+                    "type": "string",
+                    "description": "one check of `library-validate` to run alone over the whole library, always as a blank run; absent, the whole action. A check asked of another action or with `dryRun` false answers `request.invalid`, an unknown one `maintenance.action_unknown`"
                   }
                 },
                 "required": []
@@ -6262,6 +6266,103 @@
           }
         },
         "x-unseeded": "the state the request left the action in, from this contract's own enum."
+      }
+    },
+    "/maintenance/checks": {
+      "get": {
+        "operationId": "readMaintenanceChecks",
+        "x-rights": "system.view",
+        "summary": "The library's checks, each with its last result",
+        "tags": [
+          "maintenance"
+        ],
+        "responses": {
+          "200": {
+            "description": "the checks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MaintenanceCheck"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/maintenance/checks/{check}": {
+      "get": {
+        "operationId": "readMaintenanceCheck",
+        "x-rights": "system.view",
+        "summary": "One check, and the media it found fault with",
+        "tags": [
+          "maintenance"
+        ],
+        "parameters": [
+          {
+            "name": "check",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the check"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceCheckReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
       }
     },
     "/maintenance/destructive-log": {
@@ -26302,6 +26403,126 @@
         "required": [
           "id",
           "name"
+        ]
+      },
+      "MaintenanceCheck": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "type": "string",
+            "description": "the check; the interface words it"
+          },
+          "checkedAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when it last ran over the whole library, epoch seconds; null when it never did"
+          },
+          "findings": {
+            "type": "integer",
+            "description": "how many media it found fault with then"
+          },
+          "unread": {
+            "type": "integer",
+            "description": "how many disks and folders that run could not read"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "whether a run of it waits or runs now"
+          }
+        },
+        "required": [
+          "check",
+          "checkedAt",
+          "findings",
+          "unread",
+          "running"
+        ]
+      },
+      "MaintenanceCheckReport": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "type": "string",
+            "description": "the check; the interface words it"
+          },
+          "checkedAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when it last ran over the whole library, epoch seconds; null when it never did"
+          },
+          "findings": {
+            "type": "integer",
+            "description": "how many media it found fault with then"
+          },
+          "unread": {
+            "type": "integer",
+            "description": "how many disks and folders that run could not read"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "whether a run of it waits or runs now"
+          },
+          "media": {
+            "type": "array",
+            "description": "the media it found fault with, by title",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "year": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "movie",
+                    "show"
+                  ]
+                },
+                "ref": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "providerId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "providerId"
+                  ]
+                }
+              },
+              "required": [
+                "title",
+                "year",
+                "kind",
+                "ref"
+              ]
+            }
+          }
+        },
+        "required": [
+          "check",
+          "checkedAt",
+          "findings",
+          "unread",
+          "running",
+          "media"
         ]
       }
     },

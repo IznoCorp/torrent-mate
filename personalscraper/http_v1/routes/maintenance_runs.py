@@ -14,7 +14,12 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
-from personalscraper.http_v1.models.maintenance_runs import MaintenanceActionModel, RunActionBody
+from personalscraper.http_v1.models.maintenance_runs import (
+    MaintenanceActionModel,
+    MaintenanceCheckModel,
+    MaintenanceCheckReportModel,
+    RunActionBody,
+)
 from personalscraper.http_v1.models.pipeline import RunAnswer
 
 router = APIRouter()
@@ -77,5 +82,64 @@ def run_maintenance_action(
         AppConflict: ``maintenance.duplicate`` or ``maintenance.dry_run_first``.
         AppUnavailable: ``maintenance.journal_unavailable`` or ``library.unavailable``.
     """
-    asked = app_services.system.maintenance.run(signed_in, action_id, dry_run=body.dry_run)
+    if body.check is None:
+        asked = app_services.system.maintenance.run(signed_in, action_id, dry_run=body.dry_run)
+    else:
+        asked = app_services.system.checks.run(signed_in, action_id, body.check, dry_run=body.dry_run)
     return RunAnswer(state=asked.state, uid=asked.uid)
+
+
+@router.get(
+    "/maintenance/checks",
+    operation_id="readMaintenanceChecks",
+    response_model=list[MaintenanceCheckModel],
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_maintenance_checks(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> list[MaintenanceCheckModel]:
+    """The library's checks, each with its last result.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Every check, in its declared order.
+
+    Raises:
+        AppForbidden: ``right.missing`` (``system.view``).
+    """
+    return [MaintenanceCheckModel.of(state) for state in app_services.system.checks.list(signed_in)]
+
+
+@router.get(
+    "/maintenance/checks/{check}",
+    operation_id="readMaintenanceCheck",
+    response_model=MaintenanceCheckReportModel,
+    status_code=200,
+    responses={**PROBLEM_RESPONSES, 404: PROBLEM_RESPONSES[400]},
+)
+def read_maintenance_check(
+    check: Annotated[str, Path(description="the check")],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> MaintenanceCheckReportModel:
+    """One check with the media it found fault with.
+
+    Args:
+        check: The check.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The report.
+
+    Raises:
+        AppForbidden: ``right.missing`` (``system.view``).
+        AppNotFound: ``maintenance.action_unknown``.
+        AppUnavailable: ``library.unavailable``.
+    """
+    return MaintenanceCheckReportModel.of(app_services.system.checks.read(signed_in, check))

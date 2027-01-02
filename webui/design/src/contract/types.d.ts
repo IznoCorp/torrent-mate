@@ -1439,6 +1439,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maintenance/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The library's checks, each with its last result */
+        get: operations["readMaintenanceChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/checks/{check}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One check, and the media it found fault with */
+        get: operations["readMaintenanceCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/maintenance/destructive-log": {
         parameters: {
             query?: never;
@@ -6889,6 +6923,41 @@ export interface components {
             /** @description its name in Plex */
             name: string;
         };
+        MaintenanceCheck: {
+            /** @description the check; the interface words it */
+            check: string;
+            /** @description when it last ran over the whole library, epoch seconds; null when it never did */
+            checkedAt: number | null;
+            /** @description how many media it found fault with then */
+            findings: number;
+            /** @description how many disks and folders that run could not read */
+            unread: number;
+            /** @description whether a run of it waits or runs now */
+            running: boolean;
+        };
+        MaintenanceCheckReport: {
+            /** @description the check; the interface words it */
+            check: string;
+            /** @description when it last ran over the whole library, epoch seconds; null when it never did */
+            checkedAt: number | null;
+            /** @description how many media it found fault with then */
+            findings: number;
+            /** @description how many disks and folders that run could not read */
+            unread: number;
+            /** @description whether a run of it waits or runs now */
+            running: boolean;
+            /** @description the media it found fault with, by title */
+            media: {
+                title: string;
+                year: number | null;
+                /** @enum {string} */
+                kind: "movie" | "show";
+                ref: {
+                    provider: string;
+                    providerId: string;
+                } | null;
+            }[];
+        };
     };
     responses: {
         /** @description the request failed, and the reason is the real one (NE-DOIT-PAS-4, NE-DOIT-PAS-5) */
@@ -9952,6 +10021,8 @@ export interface operations {
                 "application/json": {
                     /** @description preview the action without modifying anything. Absent, the run is the preview when the action has one (a read-only action, which has none, runs); a real run is asked by `false`, never by an empty body, and a writing action with no preview answers `request.invalid` when no mode is named */
                     dryRun?: boolean;
+                    /** @description one check of `library-validate` to run alone over the whole library, always as a blank run; absent, the whole action. A check asked of another action or with `dryRun` false answers `request.invalid`, an unknown one `maintenance.action_unknown` */
+                    check?: string;
                 };
             };
         };
@@ -9967,6 +10038,62 @@ export interface operations {
                         /** @description the identifier of the run this ask queued, and the same one when the ask is replayed under its idempotency key. Never another run's identifier; null when the server holds no run for the ask */
                         uid: string | null;
                     };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readMaintenanceChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the checks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceCheck"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readMaintenanceCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the check */
+                check: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the check */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceCheckReport"];
                 };
             };
             400: components["responses"]["Problem"];

@@ -204,6 +204,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readDisks: "system.view",
   readIndexHealth: "system.view",
   readMaintenanceActions: "system.view",
+  readMaintenanceChecks: "system.view",
+  readMaintenanceCheck: "system.view",
   readQuarantine: "system.view",
   readOwedMedia: "system.view",
   readDeletionJournal: "system.view",

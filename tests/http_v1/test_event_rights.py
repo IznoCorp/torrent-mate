@@ -68,6 +68,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/trackers/yields": ("readTorrentYields",),
     "/api/v1/media/cross-seed": ("readMediaCrossSeed",),
     "/api/v1/maintenance/actions": ("readMaintenanceActions",),
+    "/api/v1/maintenance/checks": ("readMaintenanceChecks", "readMaintenanceCheck"),
     "/api/v1/maintenance/destructive-log": ("readDeletionJournal",),
     "/api/v1/maintenance/schedulers": ("readSchedulers",),
     "/api/v1/maintenance/disks": ("readDisks",),

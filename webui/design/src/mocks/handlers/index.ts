@@ -19,6 +19,7 @@ import { offCatalogueRoutes } from "./off-catalogue";
 import { playbackRoutes } from "./playback";
 import { remoteRoutes } from "./remote";
 import { maintenanceRoutes } from "./maintenance";
+import { checkRoutes } from "./checks";
 import { membershipRoutes } from "./membership";
 import { notificationRoutes } from "./notifications";
 import { ownSessionRoutes } from "./own-sessions";
@@ -62,6 +63,7 @@ export function routes(): MockRoute[] {
     ...decisionRoutes(),
     ...systemRoutes(),
     ...maintenanceRoutes(),
+    ...checkRoutes(),
     ...configurationRoutes(),
     ...trackerRoutes(),
     ...crossSeedRoutes(),

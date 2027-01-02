@@ -3993,6 +3993,127 @@
             "still_listed": "Plex a accepté la demande et l'affiche encore."
           }
         }
+      },
+      "checks": {
+        "title": "Vérifications",
+        "explanation": "Chaque règle de la médiathèque, une à une, avec ce qu'elle a trouvé.",
+        "guidance": "Une vérification lit la médiathèque : rien n'est renommé, déplacé ni supprimé.",
+        "errorSubject": "Les vérifications",
+        "never": "Jamais lancée",
+        "clean": "Rien à signaler",
+        "incomplete": "Lecture incomplète",
+        "running": "En cours…",
+        "found_one": "{{count}} à revoir",
+        "found_other": "{{count}} à revoir",
+        "flagged_one": "{{count}} à regarder",
+        "flagged_other": "{{count}} à regarder",
+        "lastResult": "Dernier résultat",
+        "lastRun": "Vérifiée le",
+        "run": "Lancer la vérification",
+        "queued": "Vérification en file.",
+        "held": "Vérification demandée — en attente du réseau.",
+        "failed": "La dernière vérification lancée n'a pas abouti : ce qui est dit ici date d'avant.",
+        "unread_one": "{{count}} disque ou dossier n'a pas pu être lu : le résultat ne le compte pas.",
+        "unread_other": "{{count}} disques ou dossiers n'ont pas pu être lus : le résultat ne les compte pas.",
+        "noFinding": "Aucun média à revoir.",
+        "neverHint": "Lancez la vérification pour voir ce qu'elle trouve.",
+        "unidentified": "Pas encore identifié : ce dossier n'a pas de fiche.",
+        "sheet": "Voir la fiche",
+        "more": "Afficher la suite ({{count}})",
+        "names": {
+          "category": {
+            "title": "Catégorie reconnue",
+            "explanation": "La fiche dit un genre qui range le média dans une catégorie."
+          },
+          "ntfs_safe_names": {
+            "title": "Noms de fichiers acceptés",
+            "explanation": "Aucun nom ne porte un caractère que le disque refuse."
+          },
+          "nfo_present": {
+            "title": "Fiche présente",
+            "explanation": "Le dossier a son fichier de fiche (NFO)."
+          },
+          "nfo_valid": {
+            "title": "Fiche complète",
+            "explanation": "La fiche porte un titre, et une année pour un film."
+          },
+          "nfo_ids": {
+            "title": "Identifiants dans la fiche",
+            "explanation": "La fiche dit quel média c'est chez les fournisseurs."
+          },
+          "episode_nfo": {
+            "title": "Fiches des épisodes",
+            "explanation": "Les épisodes ont chacun leur fiche."
+          },
+          "episode_canonical_uniqueid_present": {
+            "title": "Identifiant principal des épisodes",
+            "explanation": "Chaque fiche d'épisode porte l'identifiant du fournisseur de référence."
+          },
+          "episode_xref_secondary_id_present": {
+            "title": "Second identifiant des épisodes",
+            "explanation": "Les fiches d'épisodes portent aussi l'identifiant de l'autre fournisseur."
+          },
+          "episode_xref_imdb_id_present": {
+            "title": "Identifiant IMDb des épisodes",
+            "explanation": "Les fiches d'épisodes portent l'identifiant IMDb."
+          },
+          "streamdetails": {
+            "title": "Détails des pistes",
+            "explanation": "La fiche dit les pistes vidéo, son et sous-titres."
+          },
+          "poster_present": {
+            "title": "Affiche présente",
+            "explanation": "Le dossier a son affiche."
+          },
+          "artwork_landscape": {
+            "title": "Visuel horizontal présent",
+            "explanation": "Le dossier a son image en largeur."
+          },
+          "season_posters": {
+            "title": "Affiches des saisons",
+            "explanation": "Chaque saison a son affiche."
+          },
+          "no_duplicate_videos": {
+            "title": "Une seule vidéo par film",
+            "explanation": "Un dossier de film ne contient qu'un film."
+          },
+          "dir_naming": {
+            "title": "Nom du dossier",
+            "explanation": "Le dossier s'appelle « Titre (Année) »."
+          },
+          "video_present": {
+            "title": "Vidéo présente",
+            "explanation": "Le dossier contient au moins une vidéo."
+          },
+          "not_sample": {
+            "title": "Pas un simple extrait",
+            "explanation": "La plus grande vidéo n'est pas un échantillon."
+          },
+          "no_empty_dirs": {
+            "title": "Aucun dossier vide",
+            "explanation": "Aucun sous-dossier n'est vide."
+          },
+          "season_structure": {
+            "title": "Dossiers de saison",
+            "explanation": "Les épisodes sont rangés par saison et bien nommés."
+          },
+          "episode_renamed": {
+            "title": "Épisodes renommés",
+            "explanation": "Chaque épisode porte son numéro de saison et d'épisode."
+          },
+          "movie_video_renamed": {
+            "title": "Vidéo du film renommée",
+            "explanation": "La vidéo porte le titre du film."
+          },
+          "root_video_files": {
+            "title": "Vidéos hors des saisons",
+            "explanation": "Aucune vidéo ne traîne à la racine d'une série."
+          },
+          "no_archive_files": {
+            "title": "Aucune archive restante",
+            "explanation": "Aucune archive n'est restée sans être extraite."
+          }
+        }
       }
     },
     "settings": {

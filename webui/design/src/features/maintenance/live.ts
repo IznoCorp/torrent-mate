@@ -8,8 +8,17 @@ const OFF_CATALOGUE_KEY = ["/api/v1/library/off-catalogue"];
 /** A destructive command's last trial, read from the history. */
 const TRIAL_KEY = [...HISTORY_KEY, "trial"];
 
+/** The library's checks, and under their key each one's findings. */
+const CHECKS_KEY = ["/api/v1/maintenance/checks"];
+
 /** What a server event refreshes on maintenance. */
 export const maintenanceLiveRules: readonly LiveRule[] = [
+  {
+    types: ["RunQueued", "RunAdmitted", "RunSettled"],
+    keys: [CHECKS_KEY],
+    because:
+      "a check says whether a run of it waits or runs, and its settlement leaves the result and the media it found",
+  },
   {
     types: ["RunQueued", "RunAdmitted", "RunSettled"],
     keys: [MAINTENANCE_ACTIONS_KEY],
