@@ -8,16 +8,20 @@ import { describe, expect, it } from "vitest";
 import FR from "./fr.json";
 import EN from "./en.json";
 
+import { RIGHTS } from "../lib/rights";
 import BASELINE from "../../../../personalscraper/app/store/migrations/028_baseline.sql?raw";
+import COMMAND from "../../../../personalscraper/app/store/migrations/057_playback_command_right.sql?raw";
 
 // The ordinary roles, in the order the sentences name them. The admin holds every right and is named first.
 const ORDINARY = ["household", "plex-guest", "requester", "local-guest"] as const;
 
-/** The ordinary roles the baseline seeds with one right. */
+/** The ordinary roles the migrations seed with one right. */
 function seededWith(right: string): string[] {
   const held = [...BASELINE.matchAll(/INSERT INTO role_right \(role_id, right_name\) VALUES \('([^']+)', '([^']+)'\);/g)]
     .filter((match) => match[2] === right).map((match) => match[1]);
-  return ORDINARY.filter((role) => held.includes(role));
+  const added = [...COMMAND.matchAll(/SELECT id, '([^']+)' FROM role WHERE id = '([^']+)'/g)]
+    .filter((match) => match[1] === right).map((match) => match[2]);
+  return ORDINARY.filter((role) => held.includes(role) || added.includes(role));
 }
 
 /** Every right a holders table words, with its sentence. */
@@ -39,7 +43,13 @@ describe.each([["fr", FR], ["en", EN]] as const)("the default holders of each ri
     }
   });
 
-  it("reads the baseline's seeds", () => {
+  // A RIGHT WITH NO SENTENCE printed its key under its name on « Nouveau rôle » (read as each account, 2027-01-02).
+  it("words every right there is", () => {
+    expect(sentences(catalogue.access.holders).map(([right]) => right).sort()).toEqual([...RIGHTS].sort());
+  });
+
+  it("reads the migrations' seeds", () => {
+    expect(seededWith("playback.command")).toEqual(["household"]);
     expect(seededWith("library.read")).toEqual([...ORDINARY]);
     expect(seededWith("acquisition.request")).toEqual(["household", "requester"]);
   });

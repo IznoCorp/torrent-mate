@@ -6638,6 +6638,11 @@
       },
       "accounts": {
         "manage": "By default, only the Admin role holds it."
+      },
+      "playback": {
+        "view": "By default, only the Admin role holds it.",
+        "command": "By default: Admin and Member.",
+        "stop": "By default, only the Admin role holds it."
       }
     },
     "ceilingEvery": "This instance is read-only: no write is allowed on it, for any account.",

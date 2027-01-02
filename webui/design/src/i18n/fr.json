@@ -6638,6 +6638,11 @@
       },
       "accounts": {
         "manage": "Par défaut, seul le rôle Admin le détient."
+      },
+      "playback": {
+        "view": "Par défaut, seul le rôle Admin le détient.",
+        "command": "Par défaut : Admin et Membre.",
+        "stop": "Par défaut, seul le rôle Admin le détient."
       }
     },
     "ceilingEvery": "Cette instance est en lecture seule : aucune écriture n'y est permise, pour aucun compte.",

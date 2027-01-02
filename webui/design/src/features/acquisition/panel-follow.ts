@@ -475,7 +475,8 @@ function followPanel(
     // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
     // NOR A MEDIUM NOTHING SAYS ANYTHING OF: neither followed, nor on its way, nor held, it wore « Acquis ».
     puce: target.libraryFolder !== undefined || !facts.statusKnown ? null : [facts.ended || facts.triageWait != null ? CLOSED_TONE
-      : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[shownStatus(follow)],
+      : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE
+      : facts.stageStopped === true && facts.stage !== null ? "danger" : STATUS_TONE[shownStatus(follow)],
       // A FOLLOW'S JOURNEY HELD UP IS NOT « en cours »: the chip says what holds it, over the sentence below.
       facts.stage ?? (facts.heldUp !== null && follow.status === "acquiring"
         ? translate(`surfaces.ladder.causeShort.${facts.heldUp}`) : followStatusLabel(follow))],
