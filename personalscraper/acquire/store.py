@@ -2347,8 +2347,8 @@ class ConcreteAcquireStore:
         # looked for at every opening.
         conn = open_acquire_db(self._db_path)
 
+        # No line for an opening or a closing: a supervisor opens a store several times a minute.
         self._conn = conn
-        log.info("acquire.store.opened", db_path=str(self._db_path))
         return conn
 
     @property
@@ -2596,9 +2596,6 @@ class ConcreteAcquireStore:
             self._conn.close()
         except Exception as exc:  # noqa: BLE001 — fail-soft close contract
             log.warning("acquire.store.close_conn_failed", error=str(exc))
-        if self._read_only:
-            return
-        log.info("acquire.store.closed", db_path=str(self._db_path))
 
 
 def build_acquire_store(config: AcquireConfig) -> ConcreteAcquireStore:
