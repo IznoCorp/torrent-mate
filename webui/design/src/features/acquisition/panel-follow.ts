@@ -359,7 +359,7 @@ function standingNotes(facts: FollowFacts, cache: PanelCache): string[] {
 }
 
 /**
- * Whether the medium's card says what its last search met: its sentence then ends with the next search.
+ * Whether the medium's card says what its last search met: its sentence then ends with the next search, if it has one.
  *
  * @param facts What is true about the medium.
  * @returns True when it does.
@@ -370,8 +370,8 @@ const saysItsSearch = (facts: FollowFacts): boolean =>
 /**
  * What the follow's asks say, beside what its card's sentence said.
  *
- * ONE ASK IS THE CARD'S OWN: its sentence holds the count, the cause and the next search. Several are counted, without
- * the next search said above.
+ * ONE ASK IS THE CARD'S OWN: its sentence holds the count, the cause and the next search. Several are counted. The next
+ * search is said here where the card's sentence has none: none is scheduled, or its card holds no date.
  *
  * @param facts What is true about the medium.
  * @param follow The follow.
@@ -383,7 +383,8 @@ function askedNote(facts: FollowFacts, follow: FollowFacts["follow"], fire: stri
   if (!saysItsSearch(facts) || counts === undefined) return askSentence(follow, fire);
   const line = counts.foundNothing + counts.allFiltered + counts.inconclusive + counts.notSearched > 1
     ? askLine(counts, follow.searchRefusals) : null;
-  return line === null ? null : `${line}.`;
+  const next = fire == null || facts.drawn?.card.nextSearchAt == null ? nextSearchSentence(follow, fire) : null;
+  return [line === null ? null : `${line}.`, next].filter(Boolean).join(" ") || null;
 }
 
 /**

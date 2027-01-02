@@ -52,7 +52,7 @@ const card = (more: Record<string, unknown> = {}): QueueCard => ({
 } as unknown as QueueCard);
 
 /** The notes of the follow's panel, in order. */
-function notes(follow: Follow, one: QueueCard): string[] {
+function notes(follow: Follow, one: QueueCard, nextSearch: string | null = NEXT.toISOString()): string[] {
   held.queue = { blocked: [one] };
   const [, kind, subject] = /data-panel="([^":]+):([^"]+)"/.exec(mediumCardMarkup(one as never, { list: "stopped" })) ?? [];
   const cache: PanelCache = {
@@ -60,7 +60,7 @@ function notes(follow: Follow, one: QueueCard): string[] {
       const address = String(key[0]);
       if (address === "/api/v1/acquisition/to-handle") return { arrivals: [], inFlight: [], takeable: [], ...held.queue } as Result;
       if (address === "/api/v1/acquisition/followed") return (key[2] === "completeness" ? undefined : [follow]) as Result;
-      if (address === "/api/v1/acquisition/status") return { cadence: "", nextSearch: NEXT.toISOString(), runState: null } as Result;
+      if (address === "/api/v1/acquisition/status") return { cadence: "", nextSearch, runState: null } as Result;
       if (address === "/api/v1/decisions/") return { pending: [], settled: [] } as Result;
       if (address.includes("incomplete")) return [] as Result;
       if (address.includes("membership")) return { inLibrary: false, kind: "movie" } as Result;
@@ -103,6 +103,13 @@ describe("the panel of a follow whose search was refused", () => {
 
     expect(counted(said, /4.en attente/)).toBe(1); // french-ok: the rendered words
     expect(counted(said, /prochaine recherche/)).toBe(1); // french-ok: the rendered words
+  });
+
+  it("still says that no search is scheduled, which its card does not", () => {
+    const said = notes(film(), card(), null);
+
+    expect(counted(said, /6.trouvées/)).toBe(1); // french-ok: the rendered words
+    expect(said).toContain("Aucune recherche automatique programmée."); // french-ok: the rendered words
   });
 
   it("names on the card's chip the cause its sentence names", () => {
