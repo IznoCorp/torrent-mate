@@ -40,6 +40,7 @@ def _held(season: int, count: int) -> set[tuple[int, int]]:
 
 
 _TWO_YEARS_AGO = date(2025, 1, 2)
+_THREE_YEARS_AGO = date(2024, 1, 2)
 _LATELY = date(2026, 11, 2)
 
 
@@ -64,7 +65,7 @@ _LATELY = date(2026, 11, 2)
         # The one announced does not bring back, months before, an older one nobody took; its month does.
         pytest.param(
             _held(1, 10),
-            _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _TWO_YEARS_AGO) + _season(3, 8, date(2027, 7, 9)),
+            _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _THREE_YEARS_AGO) + _season(3, 8, date(2027, 7, 9)),
             None,
             id="an-old-one-waits-for-the-next",
         ),
@@ -72,6 +73,13 @@ _LATELY = date(2026, 11, 2)
         pytest.param(
             _held(1, 9), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), (2, _LATELY), id="one-short"
         ),
+        pytest.param(
+            _held(1, 7),
+            _season(1, 10, _THREE_YEARS_AGO) + _season(2, 8, _TWO_YEARS_AGO),
+            (2, _TWO_YEARS_AGO),
+            id="set-on-73-shows",
+        ),
+        pytest.param(_held(1, 6), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), None, id="too-many-missing"),
         pytest.param(_held(1, 3), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, _LATELY), None, id="merely-tried"),
         pytest.param(_held(1, 9), _season(1, 10, _LATELY), None, id="a-hole-is-no-season"),
         pytest.param(
@@ -91,7 +99,7 @@ _LATELY = date(2026, 11, 2)
             id="one-season-in-four",
         ),
         pytest.param(
-            _held(1, 10), _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _TWO_YEARS_AGO), None, id="out-long-ago"
+            _held(1, 10), _season(1, 10, date(2019, 1, 2)) + _season(2, 8, _THREE_YEARS_AGO), None, id="out-long-ago"
         ),
         pytest.param(_held(1, 10), _season(1, 10, _TWO_YEARS_AGO) + _season(2, 8, None), None, id="no-date"),
         pytest.param(_held(0, 2), _season(1, 10, _LATELY), None, id="specials-alone"),

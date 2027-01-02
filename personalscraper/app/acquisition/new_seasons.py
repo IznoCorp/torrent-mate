@@ -31,15 +31,15 @@ __all__ = ["NewSeason", "NewSeasons", "season_to_propose"]
 
 log = get_logger("app.acquisition.new_seasons")
 
-#: For how long a season out is still new.
-NEW_FOR: Final = timedelta(days=365)
+#: For how long a season out is still new (judged by the operator on 73 shows, 2027-01-02, as the next ones are).
+NEW_FOR: Final = timedelta(days=730)
 
 #: How long before its first episode an announced season is proposed (the operator, 2027-01-02: « 1 mois avant »).
 AHEAD: Final = timedelta(days=30)
 
-#: The share of the last season held that says the show is kept up, not merely tried: one or two episodes apart, which
-#: a file holding two of them explains.
-KEPT_UP: Final = 0.8
+#: The share of the last season held that says the show is kept up, not merely tried: a few episodes may be missing, or
+#: two be in one file.
+KEPT_UP: Final = 0.65
 
 #: The share of the seasons up to the last one held that says so too.
 SEASONS_KEPT: Final = 0.5
