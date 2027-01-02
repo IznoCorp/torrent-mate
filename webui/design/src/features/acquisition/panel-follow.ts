@@ -515,6 +515,8 @@ function followPanel(
       // WHAT « SUIVRE » BRINGS TO A SERIES, held in part or not at all, in the words of the search result's own panel.
       primary[0]?.target?.follow !== undefined && !isFilm
         ? { type: "note", text: translate(facts.inLibrary ? "panels.add.ownedShow" : "panels.add.unownedShow") } : null,
+      // A DOUBT IS SAID HERE ALONE: its tile and its card leave their line to the role.
+      target.possessionUnknown === true && !facts.inLibrary ? { type: "note", text: translate("panels.follow.possessionUnknown") } : null,
       // OTHERS FOLLOW IT, AND THE ACCOUNT MAY TOO: who they are, what following it does.
       theirs === null ? null : { type: "note", text: joinNote(follow, theirs) },
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,

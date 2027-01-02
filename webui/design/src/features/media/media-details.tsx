@@ -161,7 +161,11 @@ export function MediaDetails({
     ) : null}
   </>);
   const replaceId = isFilm === true && !requestUnread && (remove || rights.holds("acquisition.quality.own")) && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
-  const information = (
+  // THE PROVIDERS' NUMBERS AND WHEN THE METADATA WERE READ are advanced information; with no follow to tell of either,
+  // the section has no line and is not drawn.
+  const isDetailed = rights.holds("library.details");
+  const followTold = rights.holdsAny(FOLLOW_READERS);
+  const information = !isDetailed && !followTold ? null : (
       <div key="information">
         <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
           {t("screens.media.information")}
@@ -169,7 +173,7 @@ export function MediaDetails({
         <div className={factsPanel()} data-part="panel">
           {/* AN ACCOUNT WITH NO FOLLOW TO SEE IS TOLD NONE: « inactif » of a followed medium is a verdict
               nobody gave it. */}
-          {!rights.holdsAny(FOLLOW_READERS) ? null : (
+          {!followTold ? null : (
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.follow")}</span>
               {/* THE SCREEN'S OWN READING, passed down (`followedAs`, B-676): this row
@@ -184,13 +188,13 @@ export function MediaDetails({
               </span>
             </div>
           )}
-          {inFlight && Object.keys(prov).length === 0 ? (
+          {isDetailed && inFlight && Object.keys(prov).length === 0 ? (
             <div className={keyValueRow()} data-part="key-value">
               <span><SkeletonLine width="short" /></span>
               <span><SkeletonLine width="half" /></span>
             </div>
           ) : null}
-          {Object.entries(prov).map(([key, value]) => (
+          {(isDetailed ? Object.entries(prov) : []).map(([key, value]) => (
             <div className={keyValueRow()} data-part="key-value" key={key}>
               <span>{key.toUpperCase()}</span>
               <span className={factKey()}>
@@ -208,7 +212,7 @@ export function MediaDetails({
               this screen's whole subject is what a surface may claim about data
               it has not got. */}
           {/* The constant is the mocks' sample's: a server that holds no date gets no row. */}
-          {metadataRefreshedAt || readsTheMocksSample() ? (
+          {isDetailed && (metadataRefreshedAt || readsTheMocksSample()) ? (
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.metadataRefreshed")}</span>
               <span data-part="media/refreshed">

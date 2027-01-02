@@ -3,7 +3,7 @@
 // The address (`lib/medium-address.ts`) names the medium; its title and its poster are read off the list that drew
 // it, and off the medium's sheet where no list is held (a reload).
 import { followKeyOf } from "../../lib/follow-key";
-import { carriesIdentity, heldMedium } from "../../lib/held-identity";
+import { carriesIdentity, heldMedium, isPossessionUnknown } from "../../lib/held-identity";
 import { mediaSheetQuery } from "../../lib/media-sheet";
 import { mediumOfSubject } from "../../lib/medium-address";
 import type { PanelCache } from "../../ui/panel/contract";
@@ -33,6 +33,7 @@ export function targetOfSubject(subject: string, followed: readonly Follow[] | u
     title: answer.title,
     own: (card) => carriesIdentity(card, named),
     follow: followed?.find((one) => carriesIdentity(one, named)) ?? null,
+    ...(isPossessionUnknown(named) ? { possessionUnknown: true } : {}),
     identity: {
       ids: keyed && answer.ids != null ? answer.ids : { [named.provider]: named.id }, kind: named.kind,
       poster: typeof answer.poster === "string" ? answer.poster : null,

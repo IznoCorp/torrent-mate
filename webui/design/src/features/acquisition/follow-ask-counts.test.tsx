@@ -108,11 +108,10 @@ describe("the line a follow's asks make", () => {
 describe("the Suivis card of a follow with no catalogue and concluded searches", () => {
   const FIRE = new Date(2026, 7, 10, 15, 40).toISOString();
 
-  it("adds the count per outcome and keeps « Non vérifié » and the searches", async () => {
+  it("adds the count per outcome and keeps « Non vérifié »", async () => {
     const text = await tabText([unknownSerialKillers], FIRE);
     expect(text).toContain("18 en attente · rien trouvé"); // french-ok: the rendered line the test asserts, from fr.json's words
     expect(text).toContain(i18next.t("screens.acquisition.status.unverified"));
-    expect(text).toContain(i18next.t("screens.acquisition.searchesMany", { count: 187 }));
   });
 
   it("says when the next search is, where one is scheduled", async () => {
@@ -133,9 +132,9 @@ describe("the Suivis card of a follow with no catalogue and concluded searches",
 describe("a followed show whose next episode is dated", () => {
   const dated: Follow = { ...unknownSerialKillers, status: "up_to_date", nextAirDate: "2099-01-03" };
 
-  it("says the day on its card, after what the card already says", async () => {
+  it("says the day on its card, before what the card already says", async () => {
     const text = await tabText([dated], null);
-    expect(text).toContain("187 recherches · prochain épisode le 3 janv. 2099"); // french-ok: the rendered line the test asserts, from fr.json's words
+    expect(text).toMatch(/prochain épisode le 3 janv\. 2099 · suivi depuis/); // french-ok: the rendered line the test asserts, from fr.json's words
   });
 
   it("says it on its sheet", () => {

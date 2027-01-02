@@ -17,6 +17,7 @@ import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/varia
 import { Chip } from "../../ui/chip";
 import { type FollowStanding } from "./follow-of";
 import { trackLines } from "./video-tracks";
+import { useRights } from "../../lib/account";
 import { lacksOf } from "../../lib/lacks";
 import { owedWords } from "../../lib/owed-words";
 import { wholly, type MediaFiles } from "../../lib/media-files";
@@ -227,6 +228,7 @@ export function MediaLibraryFacts({
   sheetInFlight: boolean;
 }) {
   const { t } = useTranslation();
+  const rights = useRights();
   const onlyAsked = onlyAskedInAll(asks);
   const known = knownCatalogue(catalog);
   const lacks = lacksOf(sheet?.lacks);
@@ -306,12 +308,15 @@ export function MediaLibraryFacts({
               <span>{t("screens.media.owned")}</span>
               <span><Chip tone="success" label={t("screens.media.yes")} /></span>
             </div>
-            <div className={keyValueRow()} data-part="key-value">
-              <span>{t("screens.media.file")}</span>
-              <span className={factKey()}>
-                {fileNames(files, t) ?? <SkeletonLine width="short" />}
-              </span>
-            </div>
+            {/* A FILE'S NAME is advanced information: what it holds is said in words below. */}
+            {rights.holds("library.details") ? (
+              <div className={keyValueRow()} data-part="key-value">
+                <span>{t("screens.media.file")}</span>
+                <span className={factKey()}>
+                  {fileNames(files, t) ?? <SkeletonLine width="short" />}
+                </span>
+              </div>
+            ) : null}
             <TrackRows files={files} />
             <UncountedVideosRow files={files} />
             <FreeleechRow stated={releaseFreeleech} />
