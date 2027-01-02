@@ -123,9 +123,7 @@ def shared_torrent_client(torrent_config: TorrentConfig) -> Iterator[TorrentClie
     with _lock:
         now = time.monotonic()
         if _silent_until is not None and now < _silent_until:
-            raise TorrentUnreachableError(
-                provider="torrent", http_status=0, message="no answer just now"
-            )
+            raise TorrentUnreachableError(provider="torrent", http_status=0, message="no answer just now")
         _silent_until = None
         if _client is None or now - _built_at > _TTL_SECONDS:
             _client = _build(torrent_config)
