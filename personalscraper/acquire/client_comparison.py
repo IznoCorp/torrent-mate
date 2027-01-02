@@ -31,6 +31,7 @@ __all__ = [
     "mark_compared",
     "mark_path",
     "read_held",
+    "was_compared",
 ]
 
 log = get_logger("acquire.client_comparison")
@@ -138,6 +139,22 @@ def is_compared(conn: sqlite3.Connection, db_path: Path) -> bool:
         return bool(kept == {"word": row[0], "inode": db_path.stat().st_ino})
     except (OSError, ValueError):
         return False
+
+
+def was_compared(conn: sqlite3.Connection) -> bool:
+    """Say whether a sweep ever read the client against this store, or the one it is a copy of.
+
+    Args:
+        conn: A connection to the store.
+
+    Returns:
+        ``True`` for a store put back from a backup; ``False`` for one no sweep of this application has read, as the
+        store the previous version left.
+
+    Raises:
+        sqlite3.Error: The store cannot be read.
+    """
+    return conn.execute("SELECT 1 FROM watch_state WHERE key = ?", (COMPARED_KEY,)).fetchone() is not None
 
 
 def mark_compared(conn: sqlite3.Connection, db_path: Path) -> None:

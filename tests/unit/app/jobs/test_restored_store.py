@@ -212,6 +212,24 @@ def test_nearly_all_of_what_owes_must_be_in_the_client(world: _World, owed: int,
     assert held == (None if trusted else ComparisonHeld("client_short", owed=owed, present=present))
 
 
+@pytest.mark.parametrize(("present", "trusted"), [(0, False), (49, False), (50, True), (79, True)])
+def test_a_store_no_sweep_ever_read_may_name_torrents_gone_long_ago(world: _World, present: int, trusted: bool) -> None:
+    """The previous version closed none of them: its first sweep would be refused at the switchover."""
+    with closing(sqlite3.connect(world.store.db_path)) as conn:
+        conn.execute("DELETE FROM watch_state")
+        conn.commit()
+    hashes = [f"{n:040x}" for n in range(100)]
+    for one in hashes:
+        world.store.seed.add(SeedObligation(one, "c411", 259_200, 1.0, 5))
+    there = SimpleNamespace(
+        get_by_hashes=lambda asked: [SimpleNamespace(hash=one) for one in hashes[:present] if one in asked]
+    )
+
+    held = client_short(world.store, there, scope=None)  # type: ignore[arg-type]
+
+    assert (held is None) is trusted
+
+
 def test_a_client_that_will_stay_empty_is_said_so_by_a_person(world: _World, tmp_path: Path) -> None:
     """The way out: without it every deletion would stay refused for good."""
     _held, other = _owing(world, tmp_path / "kept")

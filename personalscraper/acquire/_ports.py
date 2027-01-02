@@ -1444,6 +1444,11 @@ class AcquireStore(Protocol):
         """Whether a sweep read the torrent client against this very file."""
         ...
 
+    @property
+    def was_compared(self) -> bool:
+        """Whether a sweep ever read the client against this store, or the one it is a copy of."""
+        ...
+
     def mark_compared(self) -> None:
         """Record that the torrent client was read against this file."""
         ...

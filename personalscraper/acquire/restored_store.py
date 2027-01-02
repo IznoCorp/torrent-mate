@@ -83,6 +83,8 @@ def client_short(store: AcquireStore, client: HashLookup, *, scope: ClientScope 
     hour later their obligations are written as broken, for good. Counted are the torrents the store last saw there and
     that still owe: a broken one, and one already missing when the backup was made, are expected from nobody. A
     backup is a day old, so nearly all are there: one in ten may have been removed since, or one of a few, never all.
+    A store no sweep ever read, the previous version's at the switchover, is no backup of a day: it may still name
+    torrents gone long ago, which this sweep is there to close. Half of them are then enough.
 
     Args:
         store: The store put back.
@@ -104,7 +106,8 @@ def client_short(store: AcquireStore, client: HashLookup, *, scope: ClientScope 
         return None
     own, foreign = lookup_scoped(client, expected, scope)
     present = len(({item.hash.lower() for item in own} | foreign) & expected)
-    if present and len(expected) - present <= max(1, len(expected) // 10):
+    gone = max(1, len(expected) // 10) if store.was_compared else len(expected) // 2
+    if present and len(expected) - present <= gone:
         return None
     return ComparisonHeld("client_short", owed=len(expected), present=present)
 

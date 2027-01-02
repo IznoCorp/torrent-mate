@@ -17568,7 +17568,7 @@
               "unsettled",
               "unread"
             ],
-            "description": "`waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: more than a tenth of the torrents that still owe are not in it, so it is not whole yet; `disk_away`: a library disk is not there; `unsettled`: the name of a torrent taken in archives fits no folder of the library, and it may owe its seeding; `unread`: something else, which the log names"
+            "description": "`waiting`: the first sweep has not run yet, it is asked a minute after the start; `client_silent`: the torrent client did not answer; `client_short`: too many of the torrents that still owe are not in it (more than a tenth for a store put back from a backup, more than half for one never read against it), so it is not whole yet; `disk_away`: a library disk is not there; `unsettled`: the name of a torrent taken in archives fits no folder of the library, and it may owe its seeding; `unread`: something else, which the log names"
           },
           "disk": {
             "type": [

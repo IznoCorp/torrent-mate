@@ -98,6 +98,7 @@ from personalscraper.acquire.client_comparison import (
     is_compared,
     mark_compared,
     read_held,
+    was_compared,
 )
 from personalscraper.acquire.desired import (
     SUBTITLES_ACCEPTED,
@@ -2357,6 +2358,11 @@ class ConcreteAcquireStore:
     def compared(self) -> bool:
         """Whether a sweep read the torrent client against this very file (:mod:`.client_comparison`)."""
         return is_compared(self._ensure_open(), self._db_path)
+
+    @property
+    def was_compared(self) -> bool:
+        """Whether a sweep ever read the client against this store, or the one it is a copy of."""
+        return was_compared(self._ensure_open())
 
     def mark_compared(self) -> None:
         """Record that the torrent client was read against this file."""
