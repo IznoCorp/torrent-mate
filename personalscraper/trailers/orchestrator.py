@@ -7,7 +7,6 @@ SOT recheck), and SS12 (step budget + disk-space pre-check).
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -20,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from personalscraper.api._contracts import CircuitOpenError, MediaType
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
+from personalscraper.core import disk_space
 from personalscraper.indexer.db import open_db as _open_indexer_db
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
@@ -503,7 +503,7 @@ class TrailersOrchestrator:
         # "enough space" — the precheck never blocks on an inconclusive probe.
         disk_ok = True
         try:
-            free_bytes = shutil.disk_usage(expected_path.parent).free
+            free_bytes = disk_space.free_for_module(expected_path.parent)
             if free_bytes < ctx.required_free:
                 log.warning(
                     "trailers_disk_space_low",

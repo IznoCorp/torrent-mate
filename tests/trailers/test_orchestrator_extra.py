@@ -224,7 +224,7 @@ class TestDiskUsageOSError:
             patch.object(orch._finder, "candidates", return_value=["https://yt/X"]),
             patch.object(orch._downloader, "download", return_value=result),
             patch(
-                "personalscraper.trailers.orchestrator.shutil.disk_usage",
+                "shutil.disk_usage",
                 side_effect=OSError("broken mount"),
             ),
         ):

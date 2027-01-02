@@ -9,11 +9,11 @@ disk that reads at or over its threshold is re-armed. Nothing is written on a di
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.core import disk_space
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch.disk_scanner import get_disk_configs, get_disk_status
 from personalscraper.indexer.events import DiskFullWarning
@@ -53,10 +53,7 @@ def _readings(config: Config) -> Iterator[tuple[Path, int | None, int]]:
     staging = config.paths.staging_dir
     staging_free: int | None = None
     if is_mounted(staging):
-        try:
-            staging_free = shutil.disk_usage(staging).free
-        except OSError as exc:
-            log.warning("disk_full_staging_unreadable", path=str(staging), error=str(exc))
+        staging_free = disk_space.free_bytes(staging)
     yield staging, staging_free, config.thresholds.min_free_space_staging_gb * _GIB
 
     threshold = int(config.thresholds.min_free_space_disk_gb * _GIB)

@@ -10,7 +10,6 @@ space is put on the bus as a disk-full warning, which the push relay delivers to
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -26,6 +25,7 @@ from personalscraper.api.torrent import (
     scoped_hashes,
     triage_skip_reason,
 )
+from personalscraper.core import disk_space
 from personalscraper.core.outages import OUTAGES
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.ingest.deferral import REASON_INSUFFICIENT_SPACE, classify_deferrals, deferral_probe_dirs
@@ -471,10 +471,7 @@ def _alert_followed_space_deferrals(
             continue
         if row is None:
             continue
-        try:
-            free_bytes: int | None = shutil.disk_usage(ingest_dir).free
-        except OSError:
-            free_bytes = None
+        free_bytes = disk_space.free_bytes(ingest_dir)
         if free_bytes is None:
             if info_hash in told_unreadable:
                 continue  # read again at the next poll; already told while this failure lasts

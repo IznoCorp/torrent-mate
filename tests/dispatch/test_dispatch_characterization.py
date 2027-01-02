@@ -252,7 +252,7 @@ def _patch_disk_usage(monkeypatch: pytest.MonkeyPatch, free_by_path: dict[str, i
                 return _Usage()
         return real_disk_usage(path)
 
-    monkeypatch.setattr("personalscraper.dispatch.disk_scanner.shutil.disk_usage", _fake)
+    monkeypatch.setattr("shutil.disk_usage", _fake)
 
 
 def _residue(disk_root: Path) -> list[Path]:

@@ -11,13 +11,13 @@ minimum, so every completed followed episode (Loups garous, Nocturne, Dexter) wa
 
 from __future__ import annotations
 
+import shutil
 from collections import namedtuple
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-import personalscraper.app.supervisor.watching as watch_module
 from personalscraper.acquire._provenance_store import ProvenanceRow
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import RoleKind
@@ -111,7 +111,7 @@ class _Client:
 @pytest.fixture
 def staging_31_gib_free(monkeypatch: pytest.MonkeyPatch) -> None:
     """The staging disk holds 31 GiB free (prod, 2026-12-18)."""
-    monkeypatch.setattr(watch_module.shutil, "disk_usage", lambda _path: _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB))
 
 
 def _alert(
@@ -212,7 +212,7 @@ def test_an_unreadable_staging_space_is_logged_and_the_next_row_is_still_read(
             raise OSError("staging unreachable")
         return _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB)
 
-    monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
     bus = _Bus()
     alerted: set[str] = set()
 
@@ -244,7 +244,7 @@ def _staging_reads(monkeypatch: pytest.MonkeyPatch, answers: list[bool]) -> None
             raise OSError("staging unreachable")
         return _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB)
 
-    monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
 
 
 def _told(bus: _Bus) -> list[tuple[int | None, tuple[str, ...]]]:

@@ -80,6 +80,27 @@ What an interrupted filing already copied onto a disk counts as free there: the 
 `get_disk_status()` returns a `DiskStatus` with the free space. Movie and TV routing is inline in the dispatcher:
 `dispatch_movie()` replaces, `dispatch_tvshow()` merges.
 
+## Free space: one authority
+
+`core/disk_space.py` is the only reader of a disk's free space (`tests/architecture/test_one_reader_of_free_space.py`
+refuses another `disk_usage` or `statvfs`). What is **promised** is not free to everybody:
+
+| Who asks | Counts on |
+| --- | --- |
+| Shown to a person, warned about, a database write | what the disk says now |
+| A filing, an ingest, a wait and its lift, an episode correction | free, less what the other filings under way have still to write |
+| The ratio module, the trailers | free, less the filings and the downloads under way |
+
+- **A filing goes first.** No download and no module's torrent is held against it. The ratio module keeps its floor
+  (`rwk.free_space_floor_gb`) above what is left once the filings and every download of the client are taken off.
+- **A filing under way** is one file in `~/.cache/personalscraper/disk-promises/`, shared by the machine's
+  environments, held by its kernel lock for the time of the copy: a run that dies reserves nothing.
+- **Bytes count once**: a promise is the size less what is already written, a download what it has still to receive.
+- **An unreadable disk is unknown**, never zero nor endless. Promises that cannot be read hold the modules, never a
+  filing.
+- A disk is matched by its volume: two folders of one volume share one free space. A download whose folder is not
+  said counts on every disk.
+
 ## Filesystem capability layer
 
 The transfer and the scan adapt to the filesystem of each disk through a `FilesystemCapability` strategy table

@@ -142,7 +142,7 @@ class TestSpaceDeferral:
         t = _torrent(content_path=content, size=1_000)
         usage = MagicMock(free=1024**3 + 10)
         with (
-            patch("personalscraper.ingest.ingest.shutil.disk_usage", return_value=usage),
+            patch("shutil.disk_usage", return_value=usage),
             patch("personalscraper.ingest.deferral._clones_in_place", return_value=clones),
         ):
             out = classify_deferrals([t], min_ratio=0.0, ingest_dir=tmp_path, min_free_gb=1)

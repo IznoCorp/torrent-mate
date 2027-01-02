@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Final, cast
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
 from personalscraper.app.library.provider_episodes import ProviderEpisodes
 from personalscraper.conf import resolver
+from personalscraper.core import disk_space
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.repos import disk_repo, item_repo
@@ -217,7 +218,7 @@ class NewShows(ShowFolders):
             if disk.path.is_dir():
                 if os.path.lexists(resolver.folder_for(self._config, disk, category) / name):
                     return None
-                free[disk.id] = shutil.disk_usage(disk.path).free / _GIB
+                free[disk.id] = disk_space.free_for_filing(disk.path) / _GIB
         chosen = resolver.pick_disk_for(
             self._config, category, free, self._config.thresholds.min_free_space_disk_gb, size / _GIB
         )
