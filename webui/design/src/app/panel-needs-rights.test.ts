@@ -27,6 +27,7 @@ vi.mock("../lib/query-client", async (importOriginal) => {
 });
 
 import "../features/acquisition/panel-more";
+import "../features/library/panel-folders";
 import { ACCOUNT_KEY } from "../lib/query-keys";
 import { installSharedQueryClient } from "../lib/query-client";
 import { fillBridgeDoor } from "../lib/shell-doors";
@@ -34,6 +35,7 @@ import { installPanelHost, refillProducers } from "./panel-host";
 import { createStore } from "./store";
 
 const SCHEDULERS = "/api/v1/maintenance/schedulers";
+const DUPLICATES = "/api/v1/library/duplicates";
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 fillBridgeDoor({ pushLayer: () => undefined } as never);
 installSharedQueryClient(client);
@@ -60,5 +62,15 @@ describe("the reads the panels need", () => {
   it("asks them for an account that may", async () => {
     await booted(["system.view"]);
     expect(asked).toContain(SCHEDULERS);
+  });
+
+  it("asks no folders of one identifier for an account that may not delete from the library", async () => {
+    await booted(["library.read"]);
+    expect(asked).not.toContain(DUPLICATES);
+  });
+
+  it("asks them for an account that may", async () => {
+    await booted(["library.delete"]);
+    expect(asked).toContain(DUPLICATES);
   });
 });
