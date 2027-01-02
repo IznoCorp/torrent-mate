@@ -7274,7 +7274,7 @@
         "item_failed": "{{name}}: arrival failed ({{errorClass}})",
         "aborted_one": "Arrival stopped after {{count}} item ({{errorClass}})",
         "aborted_other": "Arrival stopped after {{count}} items ({{errorClass}})",
-        "no_torrent_client": "No torrent client is configured",
+        "no_torrent_client": "No torrent client is configured: nothing can be copied. Configure one, then run again.",
         "torrent_not_completed": "The download is not finished in qBittorrent: it cannot be copied. Let it finish, then run again.",
         "client_off": "The torrent client is switched off: no download to pick up",
         "client_locked_out": "The torrent client locked the access",
