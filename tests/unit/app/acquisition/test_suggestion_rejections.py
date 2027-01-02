@@ -315,7 +315,7 @@ class TestATitleOfSeveralIds:
         service.undo_rejection(_actor(), "show:trakt:the-show")
         assert len(service.read(_actor(), None).items) == 1
 
-    def test_a_card_refused_from_a_follow_rule_is_not_suggested(
+    def test_a_card_refused_from_an_exploration_page_is_not_suggested(
         self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
     ) -> None:
         """Refused by its TMDB id; the card bears a slug and that id beside it."""

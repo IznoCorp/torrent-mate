@@ -420,9 +420,8 @@ included) or an ISO date.
 - The torrents **RatioWormKeeper** holds stay the preprod's, with their seed obligations, their cost and their upload:
   the preprod goes on seeding them, and so its takes and passes (`ratio_take`, `ratio_pass`) stay too. Production's
   RatioWormKeeper starts with its own tag (`rwk-prod`) and folder.
-- The preprod's history (runs, journeys, closed obligations of removed media) stays. So do the **follow rules**, which ask
-  by themselves: the dry run counts them, and their owner makes them again. What becomes of each table of `acquire.db` and
-  `app.db` is listed, with why, in `personalscraper/app/handover/tables.py`.
+- The preprod's history (runs, journeys, closed obligations of removed media) stays. What becomes of each
+  table of `acquire.db` and `app.db` is listed, with why, in `personalscraper/app/handover/tables.py`.
 
 **What it does.**
 

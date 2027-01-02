@@ -45,7 +45,6 @@ _FIGURES: Final = _FEATURES.parent / "lib" / "live-rule.ts"
 #: The address each live key opens with, and the contract operations that read it.
 _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/acquisition/suggestions": ("readSuggestions",),
-    "/api/v1/acquisition/rules": ("readFollowRules",),
     "/api/v1/acquisition/followed": ("readFollows",),
     "/api/v1/acquisition/to-handle": ("readAcquisitionQueue",),
     "/api/v1/acquisition/journeys": ("readJourney",),
@@ -101,6 +100,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/media/viewings": ("readMediumViewings",),
     "/api/v1/people": ("readPerson", "readPersonTitles"),
     "/api/v1/studios": ("readStudio", "readStudioTitles"),
+    "/api/v1/sagas": ("readSagaTitles",),
 }
 
 #: The reads the interface refreshes on a type delivered to the accounts it lists. No right is
@@ -115,12 +115,11 @@ _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
         "readJourney",
         "readFollows",
         "readSuggestions",
-        "readFollowRules",
         "readQueuedActs",
         "readReleases",
     },
     "OwnAccountMoved": {"readAccount", "readNotificationPreferences", "readOwnSessions", "readNotices"},
-    "SuggestionsChanged": {"readSuggestions", "readFollowRules"},
+    "SuggestionsChanged": {"readSuggestions"},
 }
 
 

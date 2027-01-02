@@ -18,9 +18,9 @@ decision is written beside the class that applies it.
 | Path | What |
 | --- | --- |
 | `design/` | the served root and a Vite project — `index.html`, `src/`, `assets/`, `sw.js` |
-| `design/src/routes/` | one file per address: `/`, `/acquisition`, `/acquisition/rules`, `/acquisition/rules/new`, `/acquisition/rules/$ruleId`, `/media`, `/discover`, `/trackers`, `/system`, `/maintenance`, `/settings`, `/settings/ranking`, `/account`, `/accounts`, `/accounts/new`, `/accounts/roles/new`, `/add`, `/media/$provider/$id`, `/quality/$name`, `/releases/$title`, `/resolution/$folder`, `/run/$runUid` |
+| `design/src/routes/` | one file per address: `/`, `/acquisition`, `/media`, `/discover`, `/trackers`, `/system`, `/maintenance`, `/settings`, `/settings/ranking`, `/account`, `/accounts`, `/accounts/new`, `/accounts/roles/new`, `/add`, `/media/$provider/$id`, `/quality/$name`, `/releases/$title`, `/resolution/$folder`, `/run/$runUid` |
 | `design/src/app/` | the shell: frame, drawer, tab bar, layers, history bridge, page host, store, outbox, live relay |
-| `design/src/features/` | one directory per surface (acquisition, follow-rules, library, media, releases, trackers, system, maintenance, settings, account) |
+| `design/src/features/` | one directory per surface (acquisition, library, media, releases, trackers, system, maintenance, settings, account) |
 | `design/src/ui/` | the shared components and their `variants.ts` (card, chip, dialog, panel, popover, fact rows…) |
 | `design/src/lib/` | shared logic without markup (addresses, clock, relay, gestures, navigation entries…) |
 | `design/src/mocks/` | the mock layer that answers the contract in process (below) |

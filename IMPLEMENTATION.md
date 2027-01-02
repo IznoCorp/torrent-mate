@@ -34,9 +34,6 @@ operations and the server serves the 155. This is what a person can do on `devel
   tracker is searched before a search concludes, under the spellings a release name uses.
 - Choose for one title what it changes in the quality profile: sources, codecs and French tracks it keeps
   to, what comes first, a VOSTFR exception. The profile itself is never edited.
-- State a follow rule (a studio, a director, a collection, words of a title, an IMDb id) and accept its
-  titles one by one or together, under their count and size. « Demander automatiquement » is a switch of
-  the rule, off at first, for coming releases alone and within a number a week.
 - Pick a release by hand, with its ratio cost shown. A film whose releases state no year is kept for a pick
   when another film bears its title.
 - Read why a request waits: a tracker silent, a key refused, no seeders, the size ceiling, freeleech only,
@@ -197,8 +194,8 @@ What he asked and is in neither list is built afterwards, on v1 in production (�
 He ticked the four groups; none is dropped (detail in § 5):
 
 - **A** — never « busy », and the dispatch readable during the copy: delivered, save the acts § 5 names.
-- **B** — follow rules by criterion and the quality profile per acquisition: delivered
-  (torrent-mate#1594, torrent-mate#1593), for a season asked once included.
+- **B** — the quality profile per acquisition: delivered (torrent-mate#1593), for a season asked once
+  included. The follow rules by criterion were delivered, then removed on his word (2027-01-01).
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
 - **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
@@ -346,16 +343,11 @@ are still open.
   acts, the quarantine's deletions and the abandon of a filed journey queue. Still refused while a tunnel carries the medium:
   the reclassify and the restore of a staged folder, and the Plex match of a running journey.
 
-### After the switchover — B: the follow rules, the copy taken
+### After the switchover — B: the copy taken
 
-- **Follow rules by criterion** (studio, director, franchise, title, IMDb id), from the first roadmap
-  under his « choix du meilleur torrent selon plusieurs critères (ratio, qualité, piste audio…) »
-  (2026-06-01). Built (torrent-mate#1594, of torrent-mate#193: Acquisition › Suivis › « Règles de
-  suivi »): a rule's titles are proposed, accepted one by one or together under their count and size;
-  « demander automatiquement » is a switch of the rule, for coming releases alone, each asked for once
-  it is out, bounded by a number a week over all the account's rules (a film counts one, a show one for
-  each season out, then for each that starts; a show with more seasons out than the number is left to
-  the person). A title it could not ask for says why on its card. An account has 30 rules at most. Missing: a TV network as a criterion (a studio is a production company alone).
+- **Follow rules by criterion** (studio, director, franchise, title, IMDb id): built
+  (torrent-mate#1594), then ended by him on 2027-01-01 and deleted, back and front. What a rule asked for
+  stays, an ordinary follow of the account the rule belonged to.
 - **« The copy taken »** — his ruling A of 2026-12-23: between two copies of one release his ranking
   chooses, and the preview shows exactly the copy that would be taken. Built (`CopyChoice`,
   `acquire/_dedup.py`): the ranking's own score, then freeleech, the shorter seeding time, the

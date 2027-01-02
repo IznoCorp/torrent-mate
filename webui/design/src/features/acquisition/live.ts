@@ -6,13 +6,11 @@
 import { showFiguresRules, type LiveRule } from "../../lib/live-rule";
 import { ACQUISITION_STATUS_KEY, DECISIONS_KEY, FOLLOWS_KEY, JOURNEYS_KEY, QUEUE_KEY, RELEASES_KEY, STAGING_KEY, SUGGESTIONS_KEY } from "../../lib/query-keys";
 
-/** The follow rules and what they propose: a rule's titles follow in the key. */
-const RULES_KEY = ["/api/v1/acquisition/rules"];
 /** What a server event refreshes on acquisition. */
 export const acquisitionLiveRules: readonly LiveRule[] = [
   {
     types: ["AccountRightsChanged"],
-    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEYS_KEY, FOLLOWS_KEY, SUGGESTIONS_KEY, RULES_KEY,
+    keys: [QUEUE_KEY, STAGING_KEY, DECISIONS_KEY, JOURNEYS_KEY, FOLLOWS_KEY, SUGGESTIONS_KEY,
       RELEASES_KEY],
     forgets: true,
     because:
@@ -77,11 +75,10 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["SeriesFollowed", "SeriesUnfollowed"],
-    keys: [SUGGESTIONS_KEY, QUEUE_KEY, JOURNEYS_KEY, RULES_KEY],
+    keys: [SUGGESTIONS_KEY, QUEUE_KEY, JOURNEYS_KEY],
     because:
       "following a series removes it from what is proposed. The queue moves "
-      + "too: a removed follow's waiting cards leave it, a restored one's come back. "
-      + "And a followed title is no longer one a rule proposes",
+      + "too: a removed follow's waiting cards leave it, a restored one's come back",
   },
   {
     types: ["RunSettled"],
@@ -114,10 +111,9 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["SuggestionsChanged"],
-    keys: [SUGGESTIONS_KEY, RULES_KEY],
+    keys: [SUGGESTIONS_KEY],
     because:
-      "the account rejected a card or took the rejection back, or its follow rules "
-      + "moved (matched again, answered, changed), here or on another "
+      "the account rejected a card or took the rejection back, here or on another "
       + "screen of its own: the server delivers it to that account alone",
   },
   {
