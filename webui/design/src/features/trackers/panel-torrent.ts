@@ -333,7 +333,10 @@ function pairOf(subject: string, cache: PanelCache): { entry: Download | undefin
 function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
   const { entry, owed } = pairOf(subject, cache);
   const answer = cache.held<Schemas["Downloads"]>(DOWNLOADS_KEY);
-  if (answer !== undefined && listedEntries(answer) === undefined) return silentPanel(answer.clientOff, owed, subject);
+  if (answer !== undefined && listedEntries(answer) === undefined) {
+    // ITS OBLIGATION STILL ON ITS WAY, the panel waits for it: it carries the title.
+    return cache.held(OBLIGATIONS_KEY) === undefined ? null : silentPanel(answer.clientOff, owed, subject);
+  }
   if (entry === undefined) return owed === undefined ? null : gonePanel(owed, subject);
   // A LINKED ENTRY LEADS TO ITS MEDIUM'S SHEET; an unlinked one to its folder's
   // resolution, when the engine holds a folder for it — and says so when not.

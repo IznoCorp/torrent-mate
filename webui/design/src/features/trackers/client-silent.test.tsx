@@ -14,7 +14,7 @@ const OWED = {
   minimumSeedTimeSeconds: 3600, observedRatio: null, accumulatedSeedTimeSeconds: null, deadline: null, hitAndRunCount: null,
   dispatchedPath: null, breachCause: null, metEarlierAt: null, seedRule: "time_or_ratio", ruleShown: "same",
 };
-const held = vi.hoisted(() => ({ downloads: {} as unknown, toasts: [] as string[], opened: [] as unknown[] }));
+const held = vi.hoisted(() => ({ downloads: {} as unknown, owed: undefined as unknown, toasts: [] as string[], opened: [] as unknown[] }));
 
 vi.mock("../../lib/store-access", () => ({ useUiState: () => ({}), store: { read: () => ({ state: {} }) } }));
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
@@ -43,7 +43,7 @@ const cache = {
   held: (key: readonly unknown[]) => {
     const address = String(key[0]);
     if (address.endsWith("/downloads")) return held.downloads;
-    if (address.endsWith("/obligations")) return { items: [OWED] };
+    if (address.endsWith("/obligations")) return held.owed;
     return address.endsWith("/trackers") ? [{ name: "c411", disabled: null }] : undefined;
   },
 } as unknown as PanelCache;
@@ -51,14 +51,17 @@ const panel = (id: string, subject = "") => JSON.stringify(producerFor(id)?.(sub
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
-  Object.assign(held, { downloads: SILENT, toasts: [], opened: [] });
+  Object.assign(held, { downloads: SILENT, owed: { items: [OWED] }, toasts: [], opened: [] });
 });
 
 describe("a client that does not answer", () => {
   it("counts nothing on the pill nor in the choices, which still stand", () => {
     expect(renderToStaticMarkup(<TrackerSelector />)).not.toMatch(/>0</);
     expect(panel("trackers-selector")).toContain("C411");
-    for (const id of ["trackers-selector", "obligation-selector"]) expect(panel(id)).not.toContain("0 torrent");
+    for (const id of ["trackers-selector", "obligation-selector"]) {
+      expect(panel(id)).not.toContain("0 torrent");
+      expect(panel(id)).toContain(i18next.t("screens.torrents.clientUnavailable"));
+    }
   });
 
   it("does not say gone a torrent nobody could look for, and keeps what it owes", () => {
@@ -67,6 +70,11 @@ describe("a client that does not answer", () => {
     expect(said).toContain(i18next.t("screens.torrents.clientUnavailable"));
     expect(said).toContain("An Invented Film");
     expect(panel("torrent", "bb:c411")).toContain(i18next.t("screens.torrents.clientUnavailableBody"));
+  });
+
+  it("waits for the obligation that carries the torrent's title, on its way still", () => {
+    held.owed = undefined;
+    expect(producerFor("torrent")?.("aa:c411", cache)).toBeNull();
   });
 
   it.each([

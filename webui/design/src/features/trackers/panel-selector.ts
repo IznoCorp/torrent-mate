@@ -19,6 +19,14 @@ import { OBLIGATION_FILTERS, roomOf, torrentFilters, torrentsInView, weightOf } 
 import { DOWNLOADS_KEY, TRACKERS_KEY } from "../../lib/query-keys";
 
 /**
+ * Why the choices carry no figure.
+ *
+ * @param off Whether the client is switched off rather than silent.
+ * @returns The sentence.
+ */
+const silence = (off: boolean): string => i18next.t(`screens.torrents.${off ? "clientOff" : "clientUnavailable"}`);
+
+/**
  * Builds the selector's descriptor.
  *
  * @param _subject Unused: the panel has one subject, the page's filter.
@@ -48,7 +56,7 @@ function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | n
   });
   // THE HEAD SAYS WHAT THE COUNTS ARE, and it keeps the first choice clear of
   // the band a finger drags the panel by.
-  return choicesDescriptor(say("selectorTitle"), say("selectorMeta"), [
+  return choicesDescriptor(say("selectorTitle"), downloads === undefined ? silence(answer.clientOff) : say("selectorMeta"), [
     choice("", say("selectorAll"), kept("")),
     ...trackers.map((tracker) =>
       choice(tracker.name, trackerName(tracker.name), kept(tracker.name), offWord(tracker))),
@@ -90,7 +98,7 @@ function obligationPanel(_subject: string, cache: PanelCache): PanelDescriptor |
   const { tracker, obligation: current } = torrentFilters(store.read().state);
   return choicesDescriptor(
     i18next.t("screens.torrents.obligationFilter.title"),
-    i18next.t("screens.torrents.obligationFilter.meta"),
+    downloads === undefined ? silence(answer.clientOff) : i18next.t("screens.torrents.obligationFilter.meta"),
     OBLIGATION_FILTERS.map((obligation) => {
       const text = i18next.t(`screens.torrents.obligationFilter.${obligation || "all"}`);
       const chosen = { checked: current === obligation, target: { "obligation-choose": obligation } };
