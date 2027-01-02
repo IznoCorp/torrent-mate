@@ -17,6 +17,8 @@ import pytest
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.acquire.viewed_seeds import SeedWeight
+from personalscraper.acquire.viewed_suggestions import ViewedSeed
 from personalscraper.app.acquisition.new_seasons import NewSeasons, season_to_propose
 from personalscraper.app.acquisition.suggestions import Suggestions
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -137,7 +139,9 @@ def acquire(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
         store.close()
 
 
-def _service(tmp_path: Path, rejections: _Rejections) -> Suggestions:
+def _service(
+    tmp_path: Path, rejections: _Rejections, watched: dict[str, list[ViewedSeed]] | None = None
+) -> Suggestions:
     def open_store() -> ConcreteAcquireStore:
         return build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
 
@@ -150,6 +154,7 @@ def _service(tmp_path: Path, rejections: _Rejections) -> Suggestions:
         owner=lambda: "account-a",
         bus=EventBus(),
         new_seasons=NewSeasons(open_index=lambda: nullcontext(_Index()), open_store=open_store).read,
+        viewed=lambda actor, _store: (watched or {}).get(actor.account_id, []),
     )
 
 
@@ -196,3 +201,24 @@ def test_a_library_that_cannot_be_read_proposes_nothing(tmp_path: Path, acquire:
 
     assert found.read() == ()
     assert len(found.read()) == 2
+
+
+def test_a_season_out_for_months_is_proposed_to_who_watches_the_show_alone(
+    tmp_path: Path, acquire: ConcreteAcquireStore
+) -> None:
+    """The second show's season started 200 days ago: the account that watches it is told, by any id of the show."""
+    listed = _season(1, 10, date.today() - timedelta(days=700)) + _season(2, 8, date.today() - timedelta(days=200))
+    acquire.catalogue.replace_show(
+        "tvdb",
+        "2",
+        status="Continuing",
+        episodes=[CatalogueEpisode(season=s, episode=e, air_date=d, title=None) for s, e, d in listed],
+        fetched_at=int(time.time()),
+    )
+    watching = ViewedSeed(MediaRef(tmdb_id=102), "show", SeedWeight.PART, time.time(), "Show 2")
+    service = _service(tmp_path, _Rejections({}), {"account-a": [watching]})
+
+    def read(account: str) -> list[str]:
+        return [card.provider_id for card in service.read(_actor(account), None, apart="seasons").items]
+
+    assert (read("account-a"), read("account-b")) == (["1", "2"], ["1"])

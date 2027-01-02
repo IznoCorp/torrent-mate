@@ -51,6 +51,7 @@ import zlib
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, closing
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
@@ -69,8 +70,6 @@ from personalscraper.indexer.library_view import IndexUnavailable
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from datetime import date
-
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries, FollowKind, SuggestionReason, SuggestionRow
     from personalscraper.acquire.viewed_suggestions import ViewedSeed
@@ -604,7 +603,8 @@ class Suggestions:
         """The shows with a new season the reader neither follows nor rejected, the latest first.
 
         WHAT THE LIBRARY HOLDS IS EVERYBODY'S: the list says nothing of another account's follow. Rejected, a show never
-        comes back in it, whatever season follows.
+        comes back in it, whatever season follows. ONE OUT FOR LONGER IS FOR WHO WATCHES THE SHOW: the reader's own
+        viewing says so, a show merely tried is not one (the operator, 2027-01-02).
 
         Args:
             actor: The reader.
@@ -614,6 +614,10 @@ class Suggestions:
             Each as a card, with its season.
         """
         found = [] if self._new_seasons is None else list(self._new_seasons())
+        today = date.today()
+        watches: set[tuple[str, ...]] = set()
+        if self._viewed is not None and not all(one.out_lately(today) for one in found):
+            watches = {token for seed in self._viewed(actor, store) for token in seed.tokens}
         rows = [
             (
                 SuggestionRow(
@@ -642,7 +646,9 @@ class Suggestions:
         return [
             (row, one)
             for row, one in rows
-            if rejected.isdisjoint(_every_key(row)) and not self._follows(actor, store, row)
+            if (one.out_lately(today) or not row_tokens(row).isdisjoint(watches))
+            and rejected.isdisjoint(_every_key(row))
+            and not self._follows(actor, store, row)
         ]
 
     def _watched(
