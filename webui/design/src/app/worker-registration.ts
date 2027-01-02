@@ -69,6 +69,13 @@ declare const __BUILD_ID__: string;
 // `askTheHost` for the same one.
 const SERVED_BUILD = "/build.json";
 
+// WHAT ONLY THIS APPLICATION'S SERVER ANSWERS, asked where the build's address answered something else than a build.
+const OWN_HEALTH = "/api/v1/health";
+const NOT_FOUND = 404;
+
+/** What is remembered of a reload into another application: no build's identity. */
+const ANOTHER_APPLICATION = "another-application";
+
 // Production polls every 15 minutes and so does this. It is not a number
 // somebody liked: it is the interval an installed application can be left
 // running on a phone without the operator ever reloading it by hand.
@@ -182,7 +189,8 @@ function completeShell(container: ServiceWorkerContainer | null): void {
 /**
  * Asks the host which build it is serving.
  *
- * @returns The served build's identity, or null when the host cannot be
+ * @returns The served build's identity; `ANOTHER_APPLICATION` when the address is another's now, its former version
+ *     put back: it answers a page here, and does not know this one's server; or null when the host cannot be
  *     reached — which offline is the NORMAL case and must never be read as
  *     « the build changed ».
  */
@@ -194,8 +202,9 @@ async function servedBuild(): Promise<string | null> {
     // discipline would then be measuring its own cache.
     const answer = await askTheHost(SERVED_BUILD, { cache: "no-store" });
     if (!answer.ok) return null;
-    const body = (await answer.json()) as { build?: unknown };
-    return typeof body.build === "string" ? body.build : null;
+    const body = (await answer.json().catch(() => null)) as { build?: unknown } | null;
+    if (typeof body?.build === "string") return body.build;
+    return (await askTheHost(OWN_HEALTH, { cache: "no-store" })).status === NOT_FOUND ? ANOTHER_APPLICATION : null;
   } catch (unreachable) {
     return null;
   }
@@ -307,8 +316,11 @@ async function checkForUpdate(
   // this page was in the background, or before the listener was installed.
   await registration?.update().catch(() => undefined);
   if (alreadyInstalled()) {
+    const installed = await servedBuild();
+    // NO SERVER IS LEFT FOR THIS PAGE, and Profil offers no update into another application: it reloads by itself.
+    if (installed === ANOTHER_APPLICATION) whenCalm("reload", () => reloadOnce(registration, installed));
     // INSTALLED: said, never done by itself — the person applies it from Profil.
-    reportWaitingUpdate(registration, await servedBuild());
+    else reportWaitingUpdate(registration, installed);
     return;
   }
   // A TAB: ASKED, AND THE COMPARISON STILL RUNS. Returning once the waiting

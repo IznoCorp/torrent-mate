@@ -328,7 +328,11 @@ completion that failed once repairs itself the next time.
 **Over v0's worker, it does not wait.** v0 was installed on the same address and answers every
 navigation from its own precache. A `workbox-precache*` cache says it was there: the worker then
 takes over at once, deletes it, claims the open pages and reloads them once. Without
-one, a newer worker waits for the reader as before.
+one, a newer worker waits for the reader as before. A page is asked past the browser's own HTTP cache: v0's
+server gave its pages no lifetime, a browser kept them for days, and the page reloaded was v0's again.
+
+**Another application put back at this address takes its place** (v0, on the way back): `/build.json` answers no build
+and `/api/v1/health` is not found, so a page left open reloads once, installed or not.
 
 **The invitation is actually offered, and it has two forms, not cosmetic variants:**
 

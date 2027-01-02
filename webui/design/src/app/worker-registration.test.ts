@@ -136,6 +136,36 @@ describe("a server that changed under an open page", () => {
   });
 });
 
+// The former version put back at this address answers every page with its own, `/build.json` included, and nothing under
+// `/api/v1`: the page left open said for good that it was no longer up to date (played with the two builds, 2027-01-02).
+describe("another application served at this address", () => {
+  /** What the host answers from now on: a page at every address, and the given status for this application's health. */
+  function anotherPage(health: number): void {
+    vi.stubGlobal("fetch", async (address: string) => (address === "/api/v1/health"
+      ? new Response(null, { status: health })
+      : new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } })));
+  }
+
+  it.each([["a tab", false], ["an installed application", true]])("reloads %s into it, once", async (_name, standalone) => {
+    world({ standalone, served: __BUILD_ID__, hasWaiting: true });
+    anotherPage(404);
+    await boot();
+    expect(reload).toHaveBeenCalledTimes(1);
+    containerListeners.controllerchange();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not one where this application's server still answers, or nobody does", async () => {
+    for (const health of [200, 502]) {
+      vi.resetModules();
+      world({ standalone: true, served: __BUILD_ID__, hasWaiting: false });
+      anotherPage(health);
+      await boot();
+      expect(reload, `health ${health}`).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe("a tab under a person's hand", () => {
   it("neither swaps nor reloads while a field is being typed in", async () => {
     world({ standalone: false, served: "a-newer-build", hasWaiting: true });
