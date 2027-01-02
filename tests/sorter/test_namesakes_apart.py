@@ -164,6 +164,29 @@ def test_a_film_joins_only_its_own_folder(config: Config, folder: str, arriving:
     assert (_sort(config, arriving) == in_place) is one_work
 
 
+def test_an_undated_film_joins_neither_of_two_namesakes(config: Config) -> None:
+    """Which of two staged films of one title it is of is not said: neither is given it."""
+    for year in (1986, 1995):
+        (config.paths.staging_dir / "001-MOVIES" / f"Heat ({year})").mkdir(parents=True)
+
+    assert _sort(config, "Heat.1080p.BluRay.x264-GRP").name == "Heat"
+
+
+def test_an_undated_film_joins_the_namesake_it_was_grabbed_for(config: Config) -> None:
+    """Two staged films of one title, and the ids of the grab: they say which."""
+    provenance = _Grabs(
+        {
+            "Heat.1986.1080p.BluRay.x264-GRP": MediaRef(tmdb_id=1),
+            "Heat.1995.1080p.BluRay.x264-GRP": MediaRef(tmdb_id=2),
+            "Heat.2160p.BluRay.x265-GRP": MediaRef(tmdb_id=2),
+        }
+    )
+    _sort(config, "Heat.1986.1080p.BluRay.x264-GRP", provenance)
+    wanted = _sort(config, "Heat.1995.1080p.BluRay.x264-GRP", provenance)
+
+    assert _sort(config, "Heat.2160p.BluRay.x265-GRP", provenance) == wanted
+
+
 @pytest.mark.parametrize(("first", "arriving", "one_work"), _SHOWS)
 def test_an_episode_joins_only_its_own_show(config: Config, first: str, arriving: str, one_work: bool) -> None:
     """An episode finds the staged folder of the same show, never of its namesake."""

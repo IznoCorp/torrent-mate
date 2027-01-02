@@ -34,6 +34,10 @@ _ACTORS = ".actors"
 _RESOLUTION_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}x\d{3,4}(?!\d)", re.IGNORECASE)
 
 
+# The season or the episode the cleaner leaves at the end of a release's title (« Show S01 », « Show S01E04 »).
+_NUMBERING_SUFFIX = re.compile(r"\s+S\d{1,4}(?:E\d+)*$", re.IGNORECASE)
+
+
 def _local_show_seasons(show_dir: Path) -> set[int]:
     """Extract the set of seasons present in a TV show folder.
 
@@ -96,8 +100,16 @@ def _infer_year_from_child_names(show_dir: Path, title: str) -> int | None:
 
     Some staging folders use a clean localized parent name without a year,
     while the release directory below still carries the original year token.
-    Only accept years from child names whose cleaned title matches the parent
-    closely enough to avoid leaking an episode title or unrelated extra.
+    Only the years of names bearing the parent's very title count, and only when
+    they all say one: a longer title is another show's, and two years of one title
+    are two shows' or a season's.
+
+    Args:
+        show_dir: The staged show folder.
+        title: The show's title, as its folder says it.
+
+    Returns:
+        The year, or ``None`` when no name says one or several say different ones.
     """
     expected_title = media_processor(title)
     if not expected_title:
@@ -108,17 +120,20 @@ def _infer_year_from_child_names(show_dir: Path, title: str) -> int | None:
         f for f in show_dir.rglob("*") if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
     )
 
+    years: dict[int, str] = {}
     for child in candidates:
         name = child.stem if child.is_file() else child.name
         child_title, child_year = _parse_folder_name(name)
         if child_year is None:
             continue
-        parsed_title = media_processor(child_title)
-        if parsed_title == expected_title or expected_title in parsed_title:
-            log.info("show_year_inferred_from_child", directory=show_dir.name, child=name, year=child_year)
-            return child_year
+        if media_processor(_NUMBERING_SUFFIX.sub("", child_title)) == expected_title:
+            years.setdefault(child_year, name)
 
-    return None
+    if len(years) != 1:
+        return None
+    [(year, child_name)] = years.items()
+    log.info("show_year_inferred_from_child", directory=show_dir.name, child=child_name, year=year)
+    return year
 
 
 def _episode_nfo_has_canonical_uniqueid(nfo_path: Path, family: str) -> bool:

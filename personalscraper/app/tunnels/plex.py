@@ -44,7 +44,8 @@ scan is asked: a disagreement waits the same bound too, until Plex has read the 
 to read (:meth:`PlexMatchRung._read_again`).
 
 A ``plex_match`` block names what Plex matched (``match_title``, ``match_key``, ``rating_key``,
-read by the card and the correction), what is held (``held_title``, ``held_key``) and its ``cause``.
+read by the card and the correction; ``match_guid``, Plex's own guid, read by a later filing),
+what is held (``held_title``, ``held_key``) and its ``cause``.
 """
 
 from __future__ import annotations
@@ -132,6 +133,9 @@ _SETTLED_S: Final = 30
 
 #: The block detail naming the identity held, ``"<provider>:<id>"``.
 DETAIL_HELD_KEY: Final = "held_key"
+
+#: The detail naming what Plex matched by Plex's own guid, the one identity of a medium it lists no provider id for.
+_MATCH_GUID: Final = "match_guid"
 
 #: The cause of a folder no section of Plex covers: no scan will ever show it.
 CAUSE_NO_SECTION: Final = "no_section"
@@ -410,8 +414,10 @@ def _confirmed(earlier: Tunnel, finding: PlexGuardFinding) -> bool:
         return False
     said, key = lifted.details, _match_key(finding)
     held = f"{finding.canonical_provider}:{finding.canonical_id}"
-    same = said.get("match_key") == key and (key is not None or said.get("match_title") == finding.plex_title)
-    return said.get(DETAIL_HELD_KEY) == held and same
+    if said.get(DETAIL_HELD_KEY) != held or said.get("match_key") != key:
+        return False
+    # NO ID OF THE PROVIDER COMPARED: Plex's own guid names the medium. Its title may be another's, or have changed.
+    return key is not None or bool(finding.plex_own_guid) and said.get(_MATCH_GUID) == finding.plex_own_guid
 
 
 def _confirmed_last(earlier: Sequence[Tunnel], finding: PlexGuardFinding) -> bool:
@@ -788,4 +794,6 @@ def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -
     key = _match_key(finding)
     if key is not None:
         details["match_key"] = key
+    if finding.plex_own_guid:
+        details[_MATCH_GUID] = finding.plex_own_guid
     return details

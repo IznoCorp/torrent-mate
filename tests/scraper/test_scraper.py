@@ -149,6 +149,23 @@ class TestInferYearFromChildNames:
 
         assert _infer_year_from_child_names(show_dir, "Les secrets du Prince Andrew") is None
 
+    @pytest.mark.parametrize("child", ["Amber.Tide.Deep.Water.2023.S01.1080p.WEB", "Ambers.2023.S01.1080p.WEB"])
+    def test_a_longer_title_gives_no_year(self, tmp_path: Path, child: str) -> None:
+        """A show whose title holds the folder's is another show: its year is not this one's."""
+        title = "Amber Tide" if "Tide" in child else "Amber"
+        show_dir = tmp_path / title
+        (show_dir / child).mkdir(parents=True)
+
+        assert _infer_year_from_child_names(show_dir, title) is None
+
+    def test_two_years_of_one_title_give_none(self, tmp_path: Path) -> None:
+        """Two shows of one title, or a show and its season's year: nothing says which."""
+        show_dir = tmp_path / "Amber Tide"
+        for year in (2005, 2023):
+            (show_dir / f"Amber.Tide.{year}.S01.1080p.WEB").mkdir(parents=True)
+
+        assert _infer_year_from_child_names(show_dir, "Amber Tide") is None
+
 
 class TestScraperLanguage:
     """Tests for configured scraper metadata language."""

@@ -20,6 +20,7 @@ from personalscraper.conf.staging import find_by_file_type, staging_path
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.namesakes import YEAR_TOLERANCE, stated_years, years_apart, years_of_folder
+from personalscraper.nfo_utils import parse_title_year
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.matcher import find_matching_directory
 
@@ -144,9 +145,18 @@ class MovieStrategy(SortingStrategy):
         if movies_dir.is_dir():
             # A hidden folder is a parked or staged copy (``.tmp_sort_old_*``, ``.ingest_tmp_*``), never a film
             # to sort onto; a cleaned folder name never starts with a dot, so no film is lost from the match.
-            candidates, mark, _ = _by_ids(
+            candidates, mark, known = _by_ids(
                 (d for d in movies_dir.iterdir() if d.is_dir() and not d.name.startswith(".")), other_work
             )
+            years = {
+                d: parse_title_year(d.name)[1]
+                for d in candidates
+                if find_matching_directory(clean_name, [d], respect_year=True, fuzzy_config=config.fuzzy_match)
+            }
+            if not known and len(set(years.values())) > 1:
+                # Several films of one title: only the very year the release states, or leaves out, tells its own.
+                stated = parse_title_year(clean_name)[1]
+                candidates = [d for d, year in years.items() if year == stated]
             match = find_matching_directory(clean_name, candidates, respect_year=True, fuzzy_config=config.fuzzy_match)
             if match is not None:
                 return match
