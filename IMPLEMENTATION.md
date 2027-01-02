@@ -276,8 +276,9 @@ of his replaced, is not here.
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
   error.** Built: a tap detects, then searches and takes at once what it has just detected and nothing
   else (his ruling of 2026-12-26), under the scheduled passes' own limits; the figures fill in while it
-  goes and its end says why something was not taken. The scheduled detection only detects. Missing: a tap
-  played on the running application.
+  goes and its end says why something was not taken. The scheduled detection only detects. The tap is played
+  on the built application, its figures and its real error read (`tests/app_e2e/test_act_check_now.py`).
+  Missing: nothing in the code.
 - **No library medium without a provider id; delete by id only; a duplicated id refused until
   settled.** Built: the Médiathèque lists the ids several folders hold and settles each (« keep this
   one » through the ordinary deletion, or « this is another medium »). Missing: production's one such id
