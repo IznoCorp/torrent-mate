@@ -37,6 +37,8 @@ def test_a_namesake_of_a_refused_show_is_not_refused() -> None:
     assert by_tvdb.of(_show(2, tvdb_id=200)) == []
 
 
-def test_a_show_refused_by_its_slug_alone_is_refused() -> None:
-    """No id is known of the refusal: the slug is all there is."""
-    assert Refusals([(_BY_SLUG,)]).of(_show(1)) == [_BY_SLUG]
+def test_a_show_is_refused_by_its_title_and_year_alone() -> None:
+    """No id is known of the refusal: a slug that says no year is any show of that name."""
+    dated = ("trakt", "shameless-2011", "show")
+    assert Refusals([(dated,)]).of(_show(1)) == [dated]
+    assert Refusals([(_BY_SLUG,)]).of(_show(1)) == []
