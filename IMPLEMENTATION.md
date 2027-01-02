@@ -45,8 +45,8 @@ operations and the server serves the 155. This is what a person can do on `devel
 
 - Read each step on its card, the copy to the disk included: how much, onto which disk, the time left, and
   « nothing copied since » when it stalls.
-- Act without being told « busy »: a deletion, an act on a staged medium and an abandon say « En file »,
-  can be taken back while they wait, and say how they ended.
+- Act without being told « busy »: a deletion, an act on a staged medium, an abandon and the answer to a Plex
+  match say « En file », can be taken back while they wait, and say how they ended.
 - Answer what stopped a journey, with its reason: choose the identity, type the year of a film no source
   dates or correct the one typed, relaunch, set aside. « Relancer » says whether something keeps it from
   starting. A step cut short by a restart finds its folder again.
@@ -193,7 +193,8 @@ What he asked and is in neither list is built afterwards, on v1 in production (�
 
 He ticked the four groups; none is dropped (detail in § 5):
 
-- **A** — never « busy », and the dispatch readable during the copy: delivered, save the acts § 5 names.
+- **A** — never « busy », and the dispatch readable during the copy: delivered; what a journey
+  or a run holds waits its turn, the filing outside the media, its undo and the Plex answer included.
 - **B** — the quality profile per acquisition: delivered (torrent-mate#1593), for a season asked once
   included. The follow rules by criterion were delivered, then removed on his word (2027-01-01).
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
@@ -335,13 +336,6 @@ are still open.
   to seed » class, freeleech only, under a disk ceiling he sets, per tracker, switched on by him. It
   is sized on the measures of form B and brought back to him with figures before anything is built;
   only he spends his ratio.
-
-### After the switchover — A: never « busy »
-
-- **A legitimate act never answers « busy »**: it runs, or it is visibly queued (« En file »).
-  Runs, pipeline requests, the library deletion, the correction of an episode file, the staged media's
-  acts, the quarantine's deletions and the abandon of a filed journey queue. Still refused while a tunnel carries the medium:
-  the reclassify and the restore of a staged folder, and the Plex match of a running journey.
 
 ### After the switchover — B: the copy taken
 

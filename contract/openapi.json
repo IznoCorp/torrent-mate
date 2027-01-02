@@ -7169,7 +7169,7 @@
         "operationId": "reclassifyStagedMedia",
         "x-rights": "pipeline.control",
         "summary": "File a folder that is not a medium where the sort files its kind",
-        "description": "« Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; the request of a release left there as it is goes back to the search too. The replacement of a film the library holds ends instead. Refused (`staging.in_tunnel`) while a journey is at work on it; while a run is, 202: the act waits its turn. While several journeys use the folder, the files of the one named go alone and the others go on as they were. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.",
+        "description": "« Ce n'est pas un média » (ruling 5): the folder leaves the staging area for the non-media directory named, and its card leaves the acquisitions. The journey waiting on it ends, its request searched again without that release, and its decision is dismissed; the request of a release left there as it is goes back to the search too. The replacement of a film the library holds ends instead. While a journey or a run is at work on it, 202: the act waits its turn, the journey stopping at its next step for it; filed in the library meanwhile, it is refused then, nothing moved. While several journeys use the folder, the files of the one named go alone and the others go on as they were. Undone by the DELETE addressed by the `mediaId` it answers, the medium's id where it was filed.",
         "tags": [
           "staging"
         ],
@@ -7297,7 +7297,7 @@
         "operationId": "restoreReclassifiedMedia",
         "x-rights": "pipeline.control",
         "summary": "Put a reclassified folder back in the staging area",
-        "description": "Undoes a reclassification: the folder returns to where it stood, and its card with it; the journeys it ended, their question and their requests are as they stood before it, save a request that has taken another release since. The files of one journey come back into the folder it shares one by one, never over a file that came since (`left`); refused `staging.place_taken` when none of its videos can. While a run is at work, 202: the act waits its turn. Every resolve has its inverse (`backend-demands-architecture.md` § 9).",
+        "description": "Undoes a reclassification: the folder returns to where it stood, and its card with it; the journeys it ended, their question and their requests are as they stood before it, save a request that has taken another release since. The files of one journey come back into the folder it shares one by one, never over a file that came since (`left`); refused `staging.place_taken` when none of its videos can. A journey opened on the folder where it was filed ends with it. While a journey or a run is at work on it, 202: the act waits its turn. Every resolve has its inverse (`backend-demands-architecture.md` § 9).",
         "tags": [
           "staging"
         ],
@@ -7774,7 +7774,7 @@
         "tags": [
           "acquisition"
         ],
-        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card goes to « En cours », its check under way (`plexCheck`), until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
+        "description": "Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card goes to « En cours », its check under way (`plexCheck`), until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. While the match shown is being checked again, 202: the answer waits for the check's end; the match already made then, it ends done (`journey.ended`); a confirmation is refused `journey.plex_match_changed` when Plex shows another match than the one it was given on. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.",
         "parameters": [
           {
             "name": "journeyId",
@@ -7839,6 +7839,16 @@
                     "ok",
                     "outcome"
                   ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "something holds what it touches: the act waits its turn, in the queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
                 }
               }
             }
@@ -21304,6 +21314,7 @@
           "journey.year_not_awaited",
           "journey.audio_not_awaited",
           "journey.nothing_to_confirm",
+          "journey.plex_match_changed",
           "tunnel.medium_filed",
           "decision.not_found",
           "decision.not_pending",
@@ -21560,7 +21571,7 @@
       },
       "QueuedAct": {
         "type": "object",
-        "description": "One act asked by hand that waited its turn: a library deletion, the correction of an episode, its undo or its closing, an act on a staged medium, the abandon of a journey, the deletion of an entry of the quarantine, the return of a corrected folder's files. Several asks of one act on one medium by one account are one.",
+        "description": "One act asked by hand that waited its turn: a library deletion, the correction of an episode, its undo or its closing, an act on a staged medium, the abandon of a journey, the answer to its Plex match, the deletion of an entry of the quarantine, the return of a corrected folder's files. Several asks of one act on one medium by one account are one.",
         "properties": {
           "uid": {
             "type": "string",
@@ -21582,9 +21593,11 @@
               "return_quarantined",
               "reclassify_staged",
               "restore_reclassified",
+              "confirm_plex",
+              "correct_plex",
               "correct_identity"
             ],
-            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`, `reclassifyStagedMedia`, `restoreReclassifiedMedia`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended"
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`, `reclassifyStagedMedia`, `restoreReclassifiedMedia`, `resolvePlexMatch` by its two answers, `confirm_plex` and `correct_plex`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended"
           },
           "title": {
             "type": "string",

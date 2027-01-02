@@ -22,6 +22,7 @@ vi.mock("../../lib/queue", () => ({
   }),
 }));
 vi.mock("./verb-outcome", () => ({
+  queuedAct: () => null,
   sendVerb: async (_method: string, address: string) => {
     world.sent.push(address);
     return { kind: "ok" };
