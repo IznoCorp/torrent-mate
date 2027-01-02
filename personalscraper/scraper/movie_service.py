@@ -18,6 +18,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.whole_work import Piece
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
+from personalscraper.nfo_utils import provider_ids, read_nfo_root
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
 from personalscraper.scraper._extras import set_aside
@@ -357,6 +358,27 @@ class MovieServiceMixin:
         named = name_film_subtitles(movie_dir, video, result, **known)
         return attach_film_subtitles(movie_dir, video, result, **known) or named
 
+    def _hint_of_done(self, movie_dir: Path, nfo_path: Path) -> None:
+        """Write the Plex hint a staged film already scraped lacks.
+
+        A scrape killed right after the sheet left none, and the next one finds the film done.
+
+        Args:
+            movie_dir: The film's folder.
+            nfo_path: Its sheet, complete.
+        """
+        hint = movie_dir / PLEXMATCH_FILENAME
+        if self.dry_run or not self._is_staged(movie_dir) or (hint.exists() and hint.stat().st_size):
+            return
+        try:
+            sheet = read_nfo_root(nfo_path)
+        except (ElementTree.ParseError, OSError) as exc:
+            log.warning("plexmatch_sheet_unread", path=str(nfo_path), error=str(exc))
+            return
+        named, tmdb_id = (sheet.findtext("title") or "").strip(), provider_ids(sheet).get("tmdb", "")
+        if named and tmdb_id.isdigit() and write_plexmatch(movie_dir, title=named, tmdb_id=int(tmdb_id), dry_run=False):
+            self._written.note(hint)
+
     def scrape_movie(self, movie_dir: Path) -> ScrapeResult:
         """Scrape a single movie: match -> NFO -> artwork.
 
@@ -400,6 +422,7 @@ class MovieServiceMixin:
             # Repair pass: remove residual NFOs
             repaired = self._repair_movie_dir(movie_dir, title)
             repaired = self._name_subtitles_of_done(movie_dir, title, year, result) or repaired
+            self._hint_of_done(movie_dir, nfo_path)
             if repaired and result.action != "artwork_recovered":
                 result.action = "repaired"
             elif result.action != "artwork_recovered":

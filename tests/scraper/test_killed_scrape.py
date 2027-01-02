@@ -14,12 +14,16 @@ from collections.abc import Callable
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.orchestrator import Scraper
+from tests._images import jpeg
+from tests.scraper.test_scrape_forced import _MOVIE_DATA
 from tests.scraper.test_specials import _scrape, scraper
 
 __all__ = ["scraper"]
@@ -127,3 +131,71 @@ def test_a_scrape_killed_anywhere_is_ended_by_the_next(
         assert _tree(cut) == whole, at
         shutil.rmtree(cut)
     assert at > 8
+
+
+@pytest.mark.parametrize("folder", ["the.matrix.1999.1080p", "the matrix (1999)"])
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_film_s_scrape_killed_anywhere_is_ended_by_the_next(
+    scraper: Scraper, test_config: Config, by_hand: bool, folder: str
+) -> None:
+    """Its video, its subtitle and its sheet are under its name, in its one folder; a name changing its case too."""
+    test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(test_config.app_db_path)
+    match = MatchResult(api_id=603, api_title="The Matrix", api_year=1999, confidence=1.0, source="tmdb")
+    images = {"posters": [{"file_path": "/p.jpg", "iso_639_1": None}], "backdrops": [{"file_path": "/b.jpg"}]}
+
+    def lay(name: str) -> Path:
+        """Stage the film as it arrives.
+
+        Args:
+            name: The staging's name.
+
+        Returns:
+            The staging.
+        """
+        arrived = test_config.paths.staging_dir / name / folder
+        arrived.mkdir(parents=True)
+        (arrived / "the.matrix.1999.1080p.mkv").write_bytes(b"the film")
+        (arrived / "the.matrix.1999.1080p.fr.srt").write_bytes(b"1\n00:00:01,000 --> 00:00:02,000\nBonjour\n")
+        return arrived.parent
+
+    def download(_url: str, dest: Path, *, upright: bool | None = None) -> bool:
+        """Write an image.
+
+        Args:
+            _url: Its address.
+            dest: Its file.
+            upright: Whether it is a poster.
+
+        Returns:
+            That it was written.
+        """
+        dest.write_bytes(jpeg(size=(160, 90) if upright is False else (60, 90)))
+        return True
+
+    def scrape(root: Path) -> None:
+        """Scrape the one folder a staging holds.
+
+        Args:
+            root: The staging.
+        """
+        (held,) = (one for one in root.iterdir() if one.is_dir())
+        with (
+            patch.object(scraper._registry.get("tmdb"), "get_movie", return_value={**_MOVIE_DATA, "images": images}),
+            patch.object(scraper._artwork, "download_image", side_effect=download),
+            patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(match, [])),
+        ):
+            result = scraper.scrape_movie_forced(held, 603) if by_hand else scraper.scrape_movie(held)
+        assert result.action in ("scraped", "repaired", "artwork_recovered", "skipped_already_done"), result.error
+
+    uncut = lay("uncut")
+    scrape(uncut)
+    whole = _tree(uncut)
+    for at in range(1, 100):
+        cut = lay(f"cut-{at}")
+        if not _killed_before(partial(scrape, cut), cut, at):
+            break
+        scrape(cut)
+        assert _tree(cut) == whole, at
+        shutil.rmtree(cut)
+    assert at > 4
