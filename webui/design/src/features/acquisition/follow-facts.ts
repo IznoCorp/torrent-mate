@@ -250,6 +250,8 @@ export type MediumTarget = {
   card?: QueueCard;
   /** The medium's own identity, where the address names it by its ids (`medium-address.ts`). */
   identity?: { ids: Record<string, string | number> | null; kind: string; poster?: string | null };
+  /** The list it was opened from could not say whether the library holds it. */
+  possessionUnknown?: boolean;
   /**
    * A library folder nothing opens a sheet for (`dossier:`, `folderSubject`), with what its own listing row
    * serves: the panel withholds every act addressed by the title alone, and says only what that row says.

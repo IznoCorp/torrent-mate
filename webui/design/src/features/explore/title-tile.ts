@@ -13,16 +13,16 @@ import type { ChipTone } from "../../ui/variants";
 import { markOf, type FollowedKeys, type Mark } from "./shape";
 import type { ExploreTitle } from "./types";
 
-const TONES = { held: "success", followed: "info", partial: "warning", unknown: "neutral" } as const satisfies
-  Record<Exclude<Mark, "missing">, ChipTone>;
+const TONES = { held: "success", followed: "info", partial: "warning" } as const satisfies
+  Record<Exclude<Mark, "missing" | "unknown">, ChipTone>;
 
-/** What is said of where a title stands, empty for one that is only absent. */
+/** What is said of where a title stands, empty for one only absent, and for one nobody could look for: its panel says it. */
 function standing(title: ExploreTitle, mark: Mark): string {
   const word = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.explore.word.${key}`, values);
   if (mark === "partial" && title.heldSeasons !== undefined && title.totalSeasons !== undefined) {
     return word("seasons", { count: title.heldSeasons, total: title.totalSeasons });
   }
-  if (mark !== "missing") return word(mark);
+  if (mark !== "missing" && mark !== "unknown") return word(mark);
   return title.refused ? word("refused") : title.followedByOthers ? word("others") : "";
 }
 
@@ -87,6 +87,6 @@ export function titleCardMarkup(icons: EngineDrawing["icons"], title: ExploreTit
     body: { "data-panel": mediumAddress(title.title, title) },
     subtitle: line(title),
     caption: role && title.roles.length > 0 ? title.roles.join(", ") : undefined,
-    chip: said === "" ? null : { tone: mark === "missing" ? "neutral" : TONES[mark], label: said },
+    chip: said === "" ? null : { tone: mark === "missing" || mark === "unknown" ? "neutral" : TONES[mark], label: said },
   });
 }

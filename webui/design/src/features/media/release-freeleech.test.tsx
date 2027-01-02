@@ -10,6 +10,11 @@ import i18next from "../../lib/unit-words";
 import { freeleechOfFilm } from "./release-freeleech";
 import { MediaLibraryFacts } from "./media-library-facts";
 
+// WHO READS ADVANCED INFORMATION: a file's name is.
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+}));
 vi.mock("./season-list", () => ({ SeasonList: () => null }));
 
 type Props = Parameters<typeof MediaLibraryFacts>[0];
