@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
+from personalscraper.acquire.client_comparison import is_compared
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
@@ -82,6 +83,9 @@ if TYPE_CHECKING:
 
 
 log = get_logger("acquire.delete_authority")
+
+#: Why a store put back from a backup answers no deletion.
+NOT_COMPARED: Final = "acquire.db was not read against the torrent client since it was put here"
 
 #: Filing a replacement owes no seeding of the copy held: the permit allows.
 SEED_DUTY_NONE: Final = "none"
@@ -259,6 +263,7 @@ class DeleteAuthority:
         *,
         event_bus: EventBus,
         entry_tracker: EntryTracker | None = None,
+        awaits_client: bool = False,
     ) -> None:
         """Initialise with the acquire store, torrent client, and economy map.
 
@@ -276,7 +281,10 @@ class DeleteAuthority:
             entry_tracker: The resolver of a torrent's tracker, for the tracker arm of
                 :meth:`obligation_state`; ``None`` cannot read that arm, so :meth:`obligation_state`
                 never answers FREE (a met or released row reads UNKNOWN: the ingest copies).
+            awaits_client: Whether a torrent client is configured: the store must then have been read against it
+                since it was put here (:mod:`.client_comparison`), else every deletion consult raises.
         """
+        self._awaits_client = awaits_client
         self._store = store
         self._entry_tracker = entry_tracker
         self._torrent_client = torrent_client
@@ -416,6 +424,8 @@ class DeleteAuthority:
         # errno is not benign (ENAMETOOLONG on a >255-byte path, EACCES on an unreadable
         # parent): whatever fails, the deleter is handed one typed unknown, which it refuses.
         try:
+            if self._awaits_client and not self._store.compared:
+                raise ObligationsUnreadable(NOT_COMPARED)
             return self._evaluate_obligations(path, say=say)
         except Exception as exc:
             log.warning(
@@ -1382,6 +1392,7 @@ class StrictDeletePermit:
         db_path: Path,
         *,
         economies: Mapping[str, TrackerEconomyConfig] | Callable[[], Mapping[str, TrackerEconomyConfig]],
+        awaits_client: bool = False,
     ) -> None:
         """Hold the path of ``acquire.db`` and the trackers' economies; nothing is opened yet.
 
@@ -1391,7 +1402,10 @@ class StrictDeletePermit:
                 a tracker absent from it vetoes (:func:`_decide`). A callable is asked at EACH
                 decision (row 868): a long-lived process built with the map of its start went on
                 deciding on rules the files no longer hold.
+            awaits_client: Whether a torrent client is configured: the store must then have been read against it
+                since it was put here (:mod:`.client_comparison`), else every decision raises.
         """
+        self._awaits_client = awaits_client
         self._db_path = db_path
         self._economies = economies
 
@@ -1433,7 +1447,12 @@ class StrictDeletePermit:
             raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
+                if self._awaits_client and not is_compared(conn, self._db_path):
+                    raise ObligationsUnreadable(NOT_COMPARED)
                 return _decide(_SeedSubStore(conn), path, self._economies_now(), say=log.warning)
+        except ObligationsUnreadable as exc:
+            log.warning("acquire.delete_authority.store_not_compared", path=str(path), error=str(exc))
+            raise
         except Exception as exc:
             log.warning(
                 "acquire.delete_authority.store_unreadable",
@@ -1452,6 +1471,7 @@ def build_delete_authority(
     *,
     event_bus: EventBus,
     entry_tracker: EntryTracker | None = None,
+    awaits_client: bool = False,
 ) -> DeleteAuthority:
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
@@ -1463,6 +1483,7 @@ def build_delete_authority(
         scope: The instance's scope in a shared client, or None for the whole client.
         event_bus: The bus an obligation created is announced on.
         entry_tracker: The resolver of a torrent's tracker (the tracker arm of ``obligation_state``).
+        awaits_client: Whether a torrent client is configured (:class:`DeleteAuthority`).
 
     Returns:
         A DeleteAuthority ready for injection into dispatch/maintenance.
@@ -1474,6 +1495,7 @@ def build_delete_authority(
         scope=scope,
         event_bus=event_bus,
         entry_tracker=entry_tracker,
+        awaits_client=awaits_client,
     )
 
 

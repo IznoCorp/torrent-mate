@@ -2561,6 +2561,65 @@
         "title": "DeletionJournal",
         "type": "object"
       },
+      "DeletionsHeld": {
+        "additionalProperties": false,
+        "description": "Why every deletion is refused for now (the contract's ``DeletionsHeld``).\n\nAttributes:\n    cause: What is missing.\n    disk: The disk that is away, by its configured id; with ``disk_away``.\n    owed: How many torrents still owed their seeding in the restored store; with ``client_short``.\n    present: How many of them the client holds; with it.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "waiting",
+              "client_silent",
+              "client_short",
+              "disk_away",
+              "unsettled",
+              "unread"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "disk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk"
+          },
+          "owed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed"
+          },
+          "present": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Present"
+          }
+        },
+        "required": [
+          "cause",
+          "disk",
+          "owed",
+          "present"
+        ],
+        "title": "DeletionsHeld",
+        "type": "object"
+      },
       "DependencyFact": {
         "additionalProperties": false,
         "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.\n    key_refused: ``True`` for an offline dependency that refuses the key it is given (a metadata\n        provider answering 401 or 403): it answers, and only a new key repairs it; absent otherwise.\n    without_section: For a Plex that answers, the folders none of its sections covers: a medium filed there\n        never shows; absent when there is none.",
@@ -6904,8 +6963,18 @@
       },
       "Locks": {
         "additionalProperties": false,
-        "description": "``readLocks``' answer (the contract's ``Locks``).\n\nAttributes:\n    pipeline_lock: The lock.\n    sentinels: The pauses.\n    sweep: The walk's result.",
+        "description": "``readLocks``' answer (the contract's ``Locks``).\n\nAttributes:\n    pipeline_lock: The lock.\n    sentinels: The pauses.\n    sweep: The walk's result.\n    deletions_held: Why every deletion is refused for now; ``None`` when they are not.",
         "properties": {
+          "deletionsHeld": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletionsHeld"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pipelineLock": {
             "$ref": "#/components/schemas/LockState"
           },
@@ -6919,7 +6988,8 @@
         "required": [
           "pipelineLock",
           "sentinels",
-          "sweep"
+          "sweep",
+          "deletionsHeld"
         ],
         "title": "Locks",
         "type": "object"
@@ -8026,6 +8096,7 @@
               "system.service_down.disks_unmounted",
               "system.service_down.media_owed",
               "system.service_down.plex_gone",
+              "system.service_down.backup_old",
               "system.supervisor_down"
             ],
             "title": "Code",
@@ -20099,7 +20170,7 @@
     },
     "/acquisition/downloads/{infoHash}": {
       "delete": {
-        "description": "\u00ab Retirer de qBittorrent \u00bb: an entry and every entry sharing its files leave the client.\n\nArgs:\n    info_hash: The entry's own hash.\n    body: Whether the files leave the disk with it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The entries that left, the trackers whose obligation was released, the entries whose files stayed.\n\nRaises:\n    AppNotFound: ``download.not_found``, no entry of this instance holds that hash.\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "description": "\u00ab Retirer de qBittorrent \u00bb: an entry and every entry sharing its files leave the client.\n\nArgs:\n    info_hash: The entry's own hash.\n    body: Whether the files leave the disk with it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The entries that left, the trackers whose obligation was released, the entries whose files stayed.\n\nRaises:\n    AppNotFound: ``download.not_found``, no entry of this instance holds that hash.\n    AppUnavailable: ``download.client_unavailable``, no download client answers;\n        ``library.obligations_unreadable``, what the torrents owe is not known yet.",
         "operationId": "removeDownload",
         "parameters": [
           {

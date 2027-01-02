@@ -6,6 +6,7 @@ Usage, from any folder (the standard library and ``openssl`` only, so any ``pyth
     tm_secrets_backup.py list                               what is saved, by name: present or absent
     tm_secrets_backup.py key-command                        the command that makes the key pair
     tm_secrets_backup.py backup [--out DIR]                 write tm-secrets-<stamp>.tar.gz.cms
+    tm_secrets_backup.py client-backup --folder DIR --out DIR   the torrent client's own state, encrypted the same way
     tm_secrets_backup.py restore ARCHIVE --key KEY          decrypt and check, writing nothing
     tm_secrets_backup.py restore ARCHIVE --key KEY --into DIR    and write the files under DIR
 
@@ -16,9 +17,14 @@ machine or its backup disk reads nothing, and a machine that is lost does not ta
 - The archive is made in memory and piped to ``openssl``: no plain copy ever reaches a disk.
 - It begins with ``MANIFEST.json``: each file's path under the home folder, its mode, size and sha256.
   ``restore`` checks every file against it, and refuses an archive that does not match.
-- Names only are printed, never a value.
+- Names only are printed, never a value; of the torrent client's state, counts only.
+- ``client-backup`` takes what the client needs to seed again: one ``.torrent`` and one ``.fastresume`` a torrent, and
+  its queue. They hold private announce addresses. The client runs meanwhile and is only read: a file that changes
+  while it is read is taken again. The archive's name ends with how many torrents it holds, which a machine without
+  the private key can then say: ``tm-client-<stamp>-<torrents>.tar.gz.cms``.
 
-Exit status 0, or 1 with one line saying why.
+Exit status 0, or 1 with one line saying why; ``client-backup`` ends with 3 when its archive is written and torrents in
+it have no ``.fastresume``, which says where their files are.
 """
 
 from __future__ import annotations
@@ -46,6 +52,12 @@ KEY_COMMAND = (
 )
 
 MANIFEST = "MANIFEST.json"
+
+#: The folder the torrent client's state is archived under, whatever its own is called.
+CLIENT_FOLDER = "BT_backup"
+
+#: How many times the client's folder is read before it is said to move too much.
+CLIENT_TRIES = 5
 
 
 class Source(NamedTuple):
@@ -149,6 +161,18 @@ def pack(home: Path) -> tuple[bytes, list[str]]:
                 held.append((name, path.stat().st_mode & 0o777, path.read_bytes()))
             except OSError as exc:
                 raise Refused(f"{name} cannot be read: {exc.strerror}") from exc
+    return _tar(held), [name for name, _, _ in held]
+
+
+def _tar(held: Sequence[tuple[str, int, bytes]]) -> bytes:
+    """Make a plain archive, in memory, its manifest first.
+
+    Args:
+        held: Each file's path in it, its mode and its content.
+
+    Returns:
+        The ``.tar.gz``.
+    """
     manifest = {
         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "files": [
@@ -163,7 +187,98 @@ def pack(home: Path) -> tuple[bytes, list[str]]:
             entry = tarfile.TarInfo(name)
             entry.size, entry.mode, entry.mtime = len(content), mode, int(time.time())
             tar.addfile(entry, io.BytesIO(content))
-    return buffer.getvalue(), [name for name, _, _ in held]
+    return buffer.getvalue()
+
+
+def _unmoved(path: Path) -> bytes | None:
+    """Read a file another program may be writing.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Its content; ``None`` when it changed or went meanwhile.
+
+    Raises:
+        Refused: It is there and cannot be read. Its name is not said: it is a torrent's.
+    """
+    try:
+        before = path.stat()
+        content = path.read_bytes()
+        after = path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise Refused(f"a file of the torrent client's folder cannot be read: {exc.strerror}") from exc
+    same = (before.st_ino, before.st_mtime_ns, before.st_size) == (after.st_ino, after.st_mtime_ns, after.st_size)
+    return content if same and len(content) == after.st_size else None
+
+
+def read_client(folder: Path) -> tuple[dict[str, bytes], int, int]:
+    """Read the torrent client's state while it runs.
+
+    Args:
+        folder: The client's ``BT_backup``.
+
+    Returns:
+        Each file's content by its name, how many torrents there are, and how many of them lack their ``.fastresume``.
+
+    Raises:
+        Refused: The folder cannot be listed, holds no torrent, or never stood still long enough to be read.
+    """
+
+    def listed() -> set[str]:
+        try:
+            return {
+                path.name
+                for path in folder.iterdir()
+                if path.is_file() and (path.suffix in {".torrent", ".fastresume"} or path.name == "queue")
+            }
+        except OSError as exc:
+            raise Refused(f"the torrent client's folder cannot be listed: {exc.strerror}") from exc
+
+    held: dict[str, bytes] = {}
+    for attempt in range(CLIENT_TRIES):
+        if attempt:
+            time.sleep(1)
+        names = listed()
+        held = {name: content for name, content in held.items() if name in names}
+        for name in sorted(names - held.keys()):
+            content = _unmoved(folder / name)
+            if content is not None:
+                held[name] = content
+        if held.keys() == names == listed():
+            break
+    else:
+        raise Refused(f"the torrent client's folder changed during each of {CLIENT_TRIES} readings")
+    torrents = {name.removesuffix(".torrent") for name in held if name.endswith(".torrent")}
+    if not torrents:
+        raise Refused("the torrent client's folder holds no torrent: nothing is archived over the earlier ones")
+    return held, len(torrents), sum(f"{one}.fastresume" not in held for one in torrents)
+
+
+def write_client_backup(folder: Path, recipient: Path, out: Path, openssl: str, stamp: str) -> tuple[Path, int, int]:
+    """Write one encrypted archive of the torrent client's state.
+
+    Args:
+        folder: The client's ``BT_backup``, only read.
+        recipient: The operator's public certificate.
+        out: The folder the archive goes in, made if absent.
+        openssl: The openssl binary.
+        stamp: The archive's date, in its name.
+
+    Returns:
+        The archive, how many torrents it holds, and how many of them lack their ``.fastresume``.
+
+    Raises:
+        Refused: The certificate, the reading or the encryption fails. Nothing is written then.
+    """
+    check_recipient(recipient, openssl)
+    held, torrents, bare = read_client(folder)
+    plain = _tar([(f"{CLIENT_FOLDER}/{name}", 0o600, content) for name, content in sorted(held.items())])
+    archive = out / f"tm-client-{stamp}-{torrents}.tar.gz.cms"
+    _seal(plain, recipient, archive, openssl)
+    return archive, torrents, bare
 
 
 def write_backup(home: Path, recipient: Path, out: Path, openssl: str, stamp: str) -> tuple[Path, list[str]]:
@@ -184,13 +299,29 @@ def write_backup(home: Path, recipient: Path, out: Path, openssl: str, stamp: st
     """
     check_recipient(recipient, openssl)
     plain, names = pack(home)
+    archive = out / f"tm-secrets-{stamp}.tar.gz.cms"
+    _seal(plain, recipient, archive, openssl)
+    return archive, names
+
+
+def _seal(plain: bytes, recipient: Path, archive: Path, openssl: str) -> None:
+    """Encrypt a plain archive held in memory, and write it whole or not at all.
+
+    Args:
+        plain: The ``.tar.gz``.
+        recipient: The operator's public certificate.
+        archive: The file to write, its folder made if absent.
+        openssl: The openssl binary.
+
+    Raises:
+        Refused: The encryption fails. Nothing is written then.
+    """
     # AES-256, its key sealed to the certificate's; DER is openssl's own binary form of the message.
     command = [openssl, "cms", "-encrypt", "-binary", "-aes256", "-outform", "DER", str(recipient)]
     done = subprocess.run(command, input=plain, capture_output=True, check=False)
     if done.returncode != 0 or len(done.stdout) < len(plain):
         raise Refused("openssl did not encrypt the archive; nothing is written")
-    out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    archive = out / f"tm-secrets-{stamp}.tar.gz.cms"
+    archive.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     draft = archive.with_name(archive.name + ".tmp")
     descriptor = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "wb") as file:
@@ -198,7 +329,6 @@ def write_backup(home: Path, recipient: Path, out: Path, openssl: str, stamp: st
         file.flush()
         os.fsync(file.fileno())
     os.replace(draft, archive)
-    return archive, names
 
 
 def _entries(plain: bytes) -> Iterator[tuple[str, int, bytes]]:
@@ -286,13 +416,14 @@ def _listing(home: Path) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one of the four commands.
+    """Run one of the commands.
 
     Args:
         argv: The arguments, ``sys.argv[1:]`` when ``None``.
 
     Returns:
-        0, or 1 when the run was refused.
+        0, 1 when the run was refused, or 3 when the client's archive is written with torrents that lack their
+        ``.fastresume``.
     """
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--home", type=Path, default=Path.home(), help="the home folder (a test's own)")
@@ -304,6 +435,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     backup.add_argument("--recipient", type=Path, help="default: ~/.torrentmate/backups/backup-recipient.pem")
     backup.add_argument("--out", type=Path, help="default: ~/.torrentmate/backups/secrets")
     backup.add_argument("--stamp", default=time.strftime("%Y%m%d-%H%M%S"))
+    client = commands.add_parser("client-backup", help="write one encrypted archive of the torrent client's state")
+    client.add_argument("--folder", type=Path, required=True, help="the client's BT_backup")
+    client.add_argument("--recipient", type=Path, help="default: ~/.torrentmate/backups/backup-recipient.pem")
+    client.add_argument("--out", type=Path, help="default: ~/.torrentmate/backups/client")
+    client.add_argument("--stamp", default=time.strftime("%Y%m%d-%H%M%S"))
     back = commands.add_parser("restore", help="decrypt and check an archive, and write its files with --into")
     back.add_argument("archive", type=Path)
     back.add_argument("--key", type=Path, required=True, help="the private key")
@@ -322,9 +458,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.home, recipient, args.out or backups / "secrets", args.openssl, args.stamp
             )
             print(f"{archive} ({len(names)} files)")
+        elif args.command == "client-backup":
+            recipient = args.recipient or backups / "backup-recipient.pem"
+            archive, torrents, bare = write_client_backup(
+                args.folder, recipient, args.out or backups / "client", args.openssl, args.stamp
+            )
+            print(f"{archive.name} ({torrents} torrents, {bare} without their .fastresume)")
+            return 3 if bare else 0
         else:
             names = restore(args.archive, args.key, args.into, args.openssl, args.passin)
-            print("\n".join(names))
+            torrents = sum(name.startswith(f"{CLIENT_FOLDER}/") and name.endswith(".torrent") for name in names)
+            print(f"{torrents} torrents" if torrents else "\n".join(names))
             done = "checked, nothing written" if args.into is None else f"checked and written under {args.into}"
             print(f"{len(names)} files {done}")
     except Refused as refused:

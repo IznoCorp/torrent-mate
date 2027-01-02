@@ -1,4 +1,4 @@
-"""The ``health-check`` job: daemon liveness, recent log errors, a stuck lock, the disks and what media miss.
+"""The ``health-check`` job: daemon liveness, recent log errors, a stuck lock, the disks, the backup.
 
 Every check is fail-soft: one that itself errors is reported, never crashes. The push says one
 thing a run: the services that do not answer, named together, else what was found in the log
@@ -13,6 +13,7 @@ Firebase keeps one (:func:`revoke_stale_devices`): housekeeping, never a finding
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -61,6 +62,12 @@ _DISK_UNMOUNTED: Final = "system.service_down.disk_unmounted"
 _DISKS_UNMOUNTED: Final = "system.service_down.disks_unmounted"
 _MEDIA_OWED: Final = "system.service_down.media_owed"
 _PLEX_GONE: Final = "system.service_down.plex_gone"
+_BACKUP_OLD: Final = "system.service_down.backup_old"
+
+#: How old the last good snapshot of a data folder saved every night may be: one missed night, and the morning after.
+_BACKUP_MAX_AGE_S: Final = 36 * 3_600
+#: The date in a snapshot's name (``tm-data-snapshot.sh``): a copy of the file changes its own.
+_SNAPSHOT: Final = re.compile(r"tm-data-(\d{8}-\d{6})\.tar\.gz")
 
 
 class _Anomaly(str):
@@ -269,6 +276,53 @@ def check_media_owed(config: Config) -> list[str]:
     return found
 
 
+def check_backup(folder: Path, now: float) -> list[str]:
+    """Report that the nightly snapshot has not come.
+
+    The snapshot says itself that it failed (``scripts/tm-data-snapshot.sh``); one that never starts says nothing, and
+    nobody knew until the day it was needed.
+
+    Args:
+        folder: The snapshots' folder; a machine that has none keeps none, which is no anomaly.
+        now: The epoch of the check.
+
+    Returns:
+        A one-element anomaly list when no good snapshot is less than :data:`_BACKUP_MAX_AGE_S` old, else empty. A
+        file of another size than ``INDEX.tsv`` wrote of it was cut short: it does not count.
+    """
+    if not folder.is_dir():
+        return []
+    try:
+        index = (folder / "INDEX.tsv").read_text(encoding="utf-8").splitlines()
+        sizes = {row[1]: row[2] for row in (line.split("\t") for line in index) if len(row) == 4}
+        last = max(
+            (
+                datetime.strptime(named[1], "%Y%m%d-%H%M%S").timestamp()
+                for path in (folder / "daily").iterdir()
+                if (named := _SNAPSHOT.fullmatch(path.name))
+                and sizes.get(f"daily/{path.name}") == str(path.stat().st_size)
+            ),
+            default=0.0,
+        )
+    except (OSError, ValueError) as exc:
+        return [_Anomaly(f"the nightly snapshots cannot be read ({exc})", _BACKUP_OLD)]
+    if now - last <= _BACKUP_MAX_AGE_S:
+        return []
+    said = f"the last good one is {(now - last) / 3_600:.0f} h old" if last else "there is no good one"
+    return [_Anomaly(f"the nightly snapshot of the data has not come: {said}", _BACKUP_OLD)]
+
+
+def check_own_backup() -> list[str]:
+    """Report that this environment's nightly snapshot has not come (:func:`check_backup`).
+
+    Returns:
+        Its anomaly list; empty outside production, the one environment the snapshot saves.
+    """
+    if current_environment() is not Environment.PROD:
+        return []
+    return check_backup(Path.home() / ".torrentmate" / "backups", time.time())
+
+
 def revoke_stale_devices(config: Config) -> int:
     """Revoke the push subscriptions not refreshed for :data:`STALE_AFTER_SECONDS`: their tokens expired.
 
@@ -374,6 +428,7 @@ def run(
         anomalies += check_stuck_lock(config, max_run_minutes)
         anomalies += check_unmounted_disks(config)
         anomalies += check_media_owed(config)
+        anomalies += check_own_backup()
     else:
         anomalies = detect()
     # --no-alert signals nothing, and so leaves the next pass its crossing to signal.
@@ -427,7 +482,7 @@ def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
         ``count`` (the findings), and whichever of ``services`` (those that do not answer, joined by a
         comma), ``disks`` (those not mounted), ``log_errors`` (the error lines of the log),
         ``log_unreadable`` (``1``), ``media_owed`` (what the filed media miss) and ``plex_gone`` (the deleted media
-        Plex still lists) the check found.
+        Plex still lists) the check found, and ``backup_old`` (``1``).
     """
     found = [line for line in anomalies if isinstance(line, _Anomaly)]
     facts: dict[str, str | int] = {"count": len(found)}
@@ -446,4 +501,6 @@ def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
         facts["media_owed"] = owed
     if kept := sum(line.kept for line in found):
         facts["plex_gone"] = kept
+    if any(line.code == _BACKUP_OLD for line in found):
+        facts["backup_old"] = 1
     return facts

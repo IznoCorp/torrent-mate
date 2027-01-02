@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { diskName } from "../../lib/reasons";
 import { LocksBlock } from "./locks";
 
 const reads = vi.hoisted(() => ({ value: {} as { data?: unknown; isError: boolean } }));
@@ -26,6 +27,21 @@ describe("the locks block", () => {
     } });
     expect(text).toContain(i18next.t("screens.system.orphansCounting"));
     expect(text).not.toContain(i18next.t("screens.system.orphansNone"));
+  });
+
+  it("says every deletion is refused and what is missing, and that they are possible otherwise", () => {
+    const locks = { pipelineLock: { held: false, stale: false }, sentinels: {}, sweep: { status: "ready", ageS: 1, orphans: [] } };
+    const away = textOf({ isError: false, data: {
+      ...locks, deletionsHeld: { cause: "disk_away", disk: "disk_2", owed: null, present: null },
+    } });
+    expect(away).toContain(i18next.t("screens.system.deletionsHeld"));
+    expect(away).toContain(i18next.t("screens.system.deletionsHeldBy.disk_away", { disk: diskName("disk_2") }));
+    const short = textOf({ isError: false, data: {
+      ...locks, deletionsHeld: { cause: "client_short", disk: null, owed: 9, present: 2 },
+    } });
+    expect(short).toContain(i18next.t("screens.system.deletionsHeldBy.client_short", { owed: 9, present: 2 }));
+    expect(textOf({ isError: false, data: { ...locks, deletionsHeld: null } }))
+      .toContain(i18next.t("screens.system.deletionsPossible"));
   });
 
   it("says a read that failed could not be read, never that it is still out", () => {

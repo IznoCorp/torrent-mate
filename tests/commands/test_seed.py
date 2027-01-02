@@ -362,6 +362,7 @@ def _seed_one_obligation(tmp_path):
 
     seed_store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
     seed_store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5))
+    seed_store.mark_compared()  # swept before, as on any day but the first
     seed_store.close()
 
 
