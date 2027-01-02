@@ -735,6 +735,9 @@ async function failureOf(answer: Response, request: string): Promise<RequestFail
   return isRequestFailure(body) ? body : unreadable(answer, request);
 }
 
+/** How long a read may stay unanswered: longer than the server waits for any service it asks. */
+const READ_DEADLINE_MS = 60_000;
+
 /**
  * Reads one address the contract declares, and throws its named failure.
  *
@@ -757,7 +760,8 @@ export async function read<Result>(
 ): Promise<Result> {
   if (nobodyReads) throw NOBODY;
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
-  const answer = await (init === undefined ? globalThis.fetch(address) : globalThis.fetch(address, init));
+  // A NETWORK THAT SWALLOWS THE REQUEST answers nothing and refuses nothing, for minutes: past the deadline it is said.
+  const answer = await globalThis.fetch(address, { signal: AbortSignal.timeout(READ_DEADLINE_MS), ...init });
   noticeSession(answer);
   // NOR DOES THE PAGE BEING LEFT DRAW IT: what it read stays until the gate covers it.
   if (answer.status === NO_SESSION && sessionClosing()) throw new CancelledError({ silent: true });

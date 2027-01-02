@@ -75,6 +75,7 @@ import {
 } from "../lib/query-client";
 import { installDayTurn } from "../lib/day-turn";
 import { installForegroundRefresh } from "../lib/foreground-refresh";
+import { installReadRecovery } from "../lib/read-recovery";
 import { followAccountLanguage } from "../lib/account";
 import { installDecisionLookup } from "../features/acquisition/decision-queries";
 import {
@@ -174,6 +175,8 @@ const queryClient = createQueryClient();
 installSharedQueryClient(queryClient);
 // A screen put away and taken back reads everything again: the reload a phone never does.
 installForegroundRefresh(queryClient, document);
+// A read an outage refused is asked again by itself, until its service is back.
+installReadRecovery(queryClient, { page: document, network: window });
 // A screen left open past midnight says the new day.
 installDayTurn(queryClient, document);
 // The interface speaks the signed-in account's language from its first read on.
