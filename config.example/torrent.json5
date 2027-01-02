@@ -14,7 +14,7 @@
   //     enabled: true, host: "localhost", port: 8080,
   //     scope: {
   //       category: "tm-preprod",
-  //       download_root: "/Volumes/Disk3/tm-preprod/downloads",
+  //       download_root: "/path/to/drive_a/tm-preprod/downloads",
   //       instance_tags: ["tm-preprod"],
   //       ratio_tag: "rwk-preprod",
   //     },

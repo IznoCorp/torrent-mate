@@ -680,6 +680,21 @@
     "playback": {
       "remote": {
         "network": "Plex players are looked for on the server's local network. Only the Plex applications that accept a remote appear.",
+        "continue": {
+          "act": "Continue on…",
+          "hint": "Playback goes on from the same place, then stops on {{from}}.",
+          "screenMessage": "Playback continues on {{device}}.",
+          "moving": "Starting on {{device}}…",
+          "moved": "Playback continues on {{device}}.",
+          "both": "{{device}} has started, but playback on {{from}} could not be stopped: it runs on both.",
+          "notStarted": "{{device}} did not start. Playback continues on {{from}}.",
+          "refused": "{{device}} refused. Playback continues on {{from}}.",
+          "noAnswer": "{{device}} did not answer. Playback continues on {{from}}.",
+          "gone": "{{device}} can no longer be reached. Playback continues on {{from}}.",
+          "changed": "Playback has just changed: nothing was started.",
+          "lost": "Connection lost before the answer. Check both players.",
+          "nothing": "Nothing was started."
+        },
         "msg": {
           "notAnswered": "The television did not answer. Nothing changed here.",
           "retry": "Try again",
@@ -3339,6 +3354,7 @@
       "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case, accents and punctuation.",
       "pickDoor": "Choose a release",
       "answeredBy": "The file that came for this film was “{{other}}”. This film is neither in the library nor searched for.",
+      "repairAskFoot": "Ask again",
       "askAgainFoot": "Search “{{title}}” again"
     },
     "accountPage": {
@@ -4697,6 +4713,8 @@
       "searchFilteredToday": "Searched, releases exist but none passes the profile — next search at {{time}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
+      "criteriaUnreadableState": "to ask again",
+      "criteriaUnreadable": "Unreadable settings: nothing is searched. \"Ask again\" resets them.",
       "trackerKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
@@ -6816,6 +6834,7 @@
       "not_listed": "This device is not commanded from here.",
       "moved": "The playback changed meanwhile: nothing was sent.",
       "not_accepted": "The device did not take the command.",
+      "not_started": "The device never started playing it.",
       "no_answer": "The device did not answer in time.",
       "episode_needed": "Who is watching is not known: choose an episode."
     },

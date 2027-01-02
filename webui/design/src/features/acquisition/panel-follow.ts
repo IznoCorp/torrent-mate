@@ -456,7 +456,10 @@ function followPanel(
   // A FILM AWAITED SAYS ITS RELEASE, paused or not, though no ask of it is counted yet.
   const awaited = follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled");
   const standing = standingNotes(facts, cache);
-  const asks = askedNote(facts, follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
+  // NOTHING SEARCHES WHAT CANNOT BE READ: no count of asks nor next search is said over it.
+  const unreadable = follow.criteriaUnreadable === true || facts.criteriaUnreadable === true;
+  const asks = unreadable ? null
+    : askedNote(facts, follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
   const nextEpisode = nextEpisodeDay(follow);
   const setAside = setAsideSentence(follow, translate);
   const unanswered = unansweredSentence(
@@ -577,6 +580,9 @@ function followPanel(
       facts.isFollowed && pause.note ? { type: "note", text: pause.note } : null,
       taken ? { type: "note", text: taken } : null,
       // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the card's own sentence.
+      // ITS SAVED SETTINGS CANNOT BE READ: its card's own sentence.
+      unreadable && !standing.includes(translate("surfaces.card.criteriaUnreadable"))
+        ? { type: "note", text: translate("surfaces.card.criteriaUnreadable") } : null,
       follow.pickHeld ? { type: "note", text: heldPickSentence(follow.pickHeld, i18next.t) ?? "" } : null,
       follow.grabFailed ? { type: "note", text: grabFailedSentence(follow.grabFailed, i18next.t) ?? "" } : null,
       // WHAT THE SEARCH THAT TOOK A RELEASE REFUSED BESIDE IT: the size ceiling, a freeleech-only tracker.

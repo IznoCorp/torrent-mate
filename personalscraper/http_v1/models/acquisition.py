@@ -401,6 +401,7 @@ class FollowModel(ContractModel):
         search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;
             left out otherwise.
         search_unread: What stopped the latest search that concluded nothing; left out otherwise.
+        criteria_unreadable: A waiting request's stored criteria cannot be read; left out otherwise.
         ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
@@ -449,6 +450,7 @@ class FollowModel(ContractModel):
     search_inconclusive: bool | None = None
     search_key_refused: bool | None = None
     search_unread: SearchUnread | None = None
+    criteria_unreadable: bool | None = None
     ask_counts: AskCountsModel | None = None
     owned: int | None = None
     aired: int | None = None
@@ -512,6 +514,8 @@ class FollowModel(ContractModel):
             inconclusive["search_key_refused"] = True
         if view.search_unread is not None:
             inconclusive["search_unread"] = view.search_unread
+        if view.criteria_unreadable:
+            inconclusive["criteria_unreadable"] = True
         # Left out, not null, where no row waits on a search: the same reading.
         asks: dict[str, Any] = (
             {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}

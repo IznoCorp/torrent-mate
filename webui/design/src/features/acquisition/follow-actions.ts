@@ -7,6 +7,7 @@
 // NO VERB IS ADDED HERE. « Récupérer cette saison », « Remettre en file » and
 // « Re-scraper » from the journey belong to the lot that wires the tunnel's
 // verbs; what this file does is offer exactly what the engine's producer did.
+import { repairAskAction } from "./search-again-act";
 import { TRACKERS_PAGE, TRACKERS_TAB, trackersListDoor } from "./card-markup";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -187,6 +188,10 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: say("requeue"), icone: icons.refresh, ton: "primary", ...ofItem(facts.stopItem),
       target: { "journey-requeue": follow.title, ...onJourney(facts) },
     };
+  // CRITERIA NOTHING CAN READ: no other act of a search would do anything.
+  if ((follow.criteriaUnreadable === true || facts.criteriaUnreadable === true) && idOffered(facts.followKey)
+    && rights !== undefined && actOffered("search-again", follow, rights))
+    return repairAskAction(follow.title, facts.followKey);
   const trackers = facts.keyRefused === true && rights !== undefined ? trackersListDoor(rights) : undefined;
   if (trackers !== undefined)
     return {

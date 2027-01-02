@@ -2624,6 +2624,21 @@ def test_a_search_every_tracker_refused_is_not_read_as_made(reads: CardReads, ac
     assert searched.state is StageState.WAITING
 
 
+def test_a_request_whose_criteria_cannot_be_read_waits_for_a_hand(
+    reads: CardReads, acquisitions: FakeAcquisitions
+) -> None:
+    """A damaged row is in « À traiter », says so, and « cherché » waits: a row never searched included."""
+    acquisitions.add(
+        _acquisition(1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, criteria_unreadable=True)
+    )
+
+    (card,) = reads.queue(_actor(ALICE)).blocked
+
+    assert card.criteria_unreadable
+    searched = next(stage for stage in card.ladder if stage.rung is LadderRung.SEARCHED)
+    assert searched.state is StageState.WAITING
+
+
 def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:

@@ -264,3 +264,17 @@ class TestRankingPreview:
         """No session at all: ``auth.required``."""
         with pytest.raises(AppUnauthenticated):
             RankingPreview(standing_of=lambda _tracker: None).preview(None, RankingConfig())  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("enabled", "shown"),
+    [(["v3x"], {"v3x"}), (["c411", "draupnirr", "v3x"], {"c411", "draupnirr"}), ([], {"tracker-1", "tracker-2"})],
+)
+def test_the_samples_stand_for_the_enabled_trackers(enabled: list[str], shown: set[str]) -> None:
+    """No tracker is supposed present: a sample names an enabled one, or no real one when none is."""
+    preview = RankingPreview(standing_of=lambda _tracker: None, enabled_trackers=enabled)
+
+    rows = preview.preview(_admin(), RankingConfig())
+
+    assert {row.provider for row in rows} == shown
+    assert all(row.title.endswith(f" — {row.provider}") for row in rows)

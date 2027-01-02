@@ -13263,6 +13263,76 @@
         "x-unseeded": "an acknowledgement."
       }
     },
+    "/remote/devices/{deviceId}/continue": {
+      "post": {
+        "operationId": "continuePlayback",
+        "x-rights": "playback.command",
+        "summary": "Move a playback to this device",
+        "description": "Starts on this device what `fromDevice` plays, at the same place, with the same language and subtitles where this device takes them and what follows in its queue, then ends it there with `message` on its screen. This device starts first: the first playback is ended only once this one is seen playing the medium, within a bounded wait, else 409 `remote.not_started` and nothing is ended. `both` says the first one could not be ended. Needs `playback.stop` too (403 `right.missing`). Refused 404 `playback.ended` when nothing plays on `fromDevice`, 409 `remote.moved` when `expects` or `replaces` no longer match.",
+        "tags": [
+          "remote"
+        ],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinuePlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the playback moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinuePlaybackAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "an act on players."
+      }
+    },
     "/remote/devices/{deviceId}/queue": {
       "post": {
         "operationId": "changeRemoteQueue",
@@ -13953,6 +14023,10 @@
             "type": "boolean",
             "description": "a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise."
           },
+          "criteriaUnreadable": {
+            "type": "boolean",
+            "description": "its request waits with stored criteria nothing can read: no pass searches it until a search is asked again, which writes ordinary ones in their place. Served only when true"
+          },
           "trackerKeyRefused": {
             "type": "boolean",
             "description": "the last search of this waiting acquisition was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): the card is blocked, no wait repairs it, and the interface says the trackers' identifier is to be corrected. Served only when true"
@@ -14578,6 +14652,10 @@
           "searchInconclusive": {
             "type": "boolean",
             "description": "a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise"
+          },
+          "criteriaUnreadable": {
+            "type": "boolean",
+            "description": "a waiting row holds stored criteria nothing can read: no pass searches it until a search is asked (`searchForFollow`), which writes ordinary ones in their place. Left out otherwise"
           },
           "searchKeyRefused": {
             "type": "boolean",
@@ -21964,6 +22042,7 @@
           "remote.not_listed",
           "remote.moved",
           "remote.not_accepted",
+          "remote.not_started",
           "remote.no_answer",
           "remote.episode_needed"
         ],
@@ -26364,6 +26443,69 @@
         },
         "required": [
           "message"
+        ],
+        "type": "object"
+      },
+      "ContinuePlaybackRequest": {
+        "properties": {
+          "fromDevice": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807,
+            "description": "the device that plays it"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "expects": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "`now.item` of that device, when its remote was read"
+          },
+          "playId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "the playback, when it was read among what plays"
+          },
+          "replaces": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "`now.item` of the device it goes to, when it already plays something"
+          }
+        },
+        "required": [
+          "fromDevice",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ContinuePlaybackAnswer": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "moved",
+              "both"
+            ],
+            "description": "`both`: this one plays and the first could not be ended"
+          }
+        },
+        "required": [
+          "outcome"
         ],
         "type": "object"
       },

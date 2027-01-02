@@ -1,4 +1,4 @@
-"""Quiet nights: from 22:00 to 8:30, Paris, no push rings nor shows, save three emergencies (the operator, 2027-01-02).
+"""Quiet nights: from 22:00 to 8:30 no push rings nor shows, save three emergencies (the operator, 2027-01-02).
 
 THE ONE PLACE THAT DECIDES WHAT WAITS is :class:`QuietChannel`, the push channel of every process: whatever sends a
 push sends it through here, so no kind of push has a night of its own. By day it passes through. At night it sends
@@ -12,19 +12,18 @@ words and page; several are counted, the first named, and the tap opens the plac
 true by then is left out (:class:`StandingProofs`). A machine off at 8:30 tells at its return, unless it is night
 again. Each thing is marked as it is sent, so a supervisor stopped in between repeats it in silence.
 
-The hours are Paris's, summer time included, and are read at the send: a process that ends after 8:30 what it began
-before is not held.
+The hours are those of the machine's time zone, summer time included, and are read at the send: a
+process that ends after 8:30 what it began before is not held.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from datetime import time as clock_time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
-from zoneinfo import ZoneInfo
 
 from personalscraper.api.notify.fcm import PushMessage, urgency_of
 from personalscraper.app.notifications.push_memory import (
@@ -49,10 +48,9 @@ __all__ = ["MorningPush", "QuietChannel", "StandingProofs", "is_quiet", "is_urge
 
 log = get_logger("app.notifications.quiet_nights")
 
-#: The night, Europe/Paris: from the first, until the second, which is already day.
+#: The night, in the machine's time zone: from the first, until the second, which is already day.
 _QUIET_FROM: Final = clock_time(22, 0)
 _QUIET_UNTIL: Final = clock_time(8, 30)
-_HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
 
 #: What the memory's entry of a thing that waits starts with.
 _HELD: Final = "held:"
@@ -89,10 +87,22 @@ def is_quiet(now: float) -> bool:
         now: Epoch seconds.
 
     Returns:
-        Whether it is from 22:00 to 8:30 in Paris.
+        Whether it is from 22:00 to 8:30 here.
     """
-    at = datetime.fromtimestamp(now, _HOUSEHOLD_ZONE).time()
+    at = _local(now).time()
     return at >= _QUIET_FROM or at < _QUIET_UNTIL
+
+
+def _local(now: float) -> datetime:
+    """Read an instant on the machine's own clock.
+
+    Args:
+        now: Epoch seconds.
+
+    Returns:
+        It, in the machine's time zone.
+    """
+    return datetime.fromtimestamp(now, UTC).astimezone()
 
 
 def is_urgent(message: PushMessage) -> bool:
@@ -352,7 +362,7 @@ def _grouped(things: Sequence[Mapping[str, Any]], *, now: float, resent: bool) -
         params=params,
         link=_TO_HANDLE_LINK if to_handle else _NOTICES_LINK,
         # One a morning: sent again, it takes the former's place.
-        tag=f"night.grouped:{datetime.fromtimestamp(now, _HOUSEHOLD_ZONE):%Y-%m-%d}",
+        tag=f"night.grouped:{_local(now):%Y-%m-%d}",
         urgency="high" if any(urgency_of(str(thing["code"])) == "high" for thing in things) else "normal",
         language=things[-1]["language"],
         resent=resent,

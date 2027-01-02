@@ -209,6 +209,33 @@ function play(request: MockRequest) {
   return { taken: true };
 }
 
+/** « Continuer sur… »: the other television plays what the first did, at its place, and the first stops. */
+function move(request: MockRequest) {
+  if (remoteDials.off) return off();
+  const one = found(request);
+  if (!one) return gone();
+  const body = request.body as Schemas["ContinuePlaybackRequest"];
+  const from = listed().find((other) => other.device.id === body.fromDevice);
+  const now = from && place(from);
+  if (!from || !now) return refused(404, "This playback has ended.", "playback.ended");
+  if (remoteDials.refuses) return refused(409, "The television refused.", "remote.not_accepted");
+  if (remoteDials.unanswered) return refused(503, "The television did not answer.", "remote.no_answer");
+  if (body.expects && body.expects !== now.item) return refused(409, "The playback moved.", "remote.moved");
+  if (one.now && body.replaces !== one.now.item) return refused(409, "The playback moved.", "remote.moved");
+  if (remoteDials.stuck) return refused(409, "The television never played it.", "remote.not_started");
+  one.now = { ...now };
+  one.at = Date.now();
+  one.queue = from.queue && structuredClone(from.queue);
+  one.held = undefined;
+  one.version += 1;
+  one.audio = structuredClone(from.audio);
+  one.subtitles = structuredClone(from.subtitles);
+  if (remoteDials.both) return { outcome: "both" };
+  from.now = undefined;
+  from.lastAct = { verb: "stop", at: Date.now() / SECOND, mine: true };
+  return { outcome: "moved" };
+}
+
 function change(request: MockRequest) {
   if (remoteDials.off) return off();
   const one = found(request);
@@ -275,6 +302,7 @@ export function remoteRoutes(): MockRoute[] {
     route("commandRemote", POST, "/remote/devices/{deviceId}/commands", command),
     route("playOnDevice", POST, "/remote/devices/{deviceId}/play", play),
     route("changeRemoteQueue", POST, "/remote/devices/{deviceId}/queue", change),
+    route("continuePlayback", POST, "/remote/devices/{deviceId}/continue", move),
     route("stopPlayback", POST, "/playback/now/{playId}/stop", off),
   ];
 }

@@ -206,7 +206,7 @@ function MessageLine({ line, remote, ui, at, layout }: {
   if (silent) return layout === "screen" ? null : <div className="min-h-[46px]" />;
   const icon = line.kind === "net" ? icons.wifiOff : line.tone === "warn" ? icons.warning : null;
   const drawn = (
-    <div className={layout === "screen" ? plate({ tone: line.tone ?? "plain" }) : "flex items-center gap-4 min-h-[46px] text-4 text-muted-foreground"}
+    <div className={layout === "screen" ? plate({ tone: line.tone ?? "plain" }) : "flex items-center gap-4 min-h-[46px] text-4 text-muted-foreground [&_svg]:w-[17px] [&_svg]:h-[17px] [&_svg]:flex-none"}
       data-part="remote/line" data-line={line.kind}>
       {icon ? <Icon paths={icon} /> : null}
       <span className="min-w-0 flex-1">{line.text}</span>

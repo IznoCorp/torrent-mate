@@ -91,6 +91,7 @@ from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS, 
 from personalscraper.acquire.events import AcquisitionChanged
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.acquire.season import SeasonRecovery
+from personalscraper.acquire.stored_criteria import left_in_queue
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -460,6 +461,10 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
 
             cadence = self._cadence_for(item, follow_map, global_cadence)
 
+            if left_in_queue(self._store, item, self._store.follow.get(item.followed_id), now):
+                skipped += 1
+                continue
+
             # Per-item error isolation (DESIGN §6.2): ONE item's store/decode
             # failure must never abort the batch — the run_complete summary MUST
             # still fire. We catch only the specific store-lock / corrupt-JSON
@@ -823,6 +828,10 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             wanted_id = item.id
 
             cadence = self._cadence_for(item, follow_map, global_cadence)
+
+            if left_in_queue(self._store, item, self._store.follow.get(item.followed_id), now):
+                skipped += 1
+                continue
 
             # Per-item error isolation (DESIGN §6.2), identical to run(): ONE
             # item's store/decode failure must never abort the pass — the

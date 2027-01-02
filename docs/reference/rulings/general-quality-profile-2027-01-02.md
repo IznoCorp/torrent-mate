@@ -9,8 +9,14 @@
   réglages. Et ça, il n'y a que l'admin ou les personnes ayant le droit de le faire […] la source, on accepte par défaut
   n'importe quel type de source. Le codec vidéo, on accepte par défaut H265, H264. On va pas accepter AV1 pour
   l'instant. Avec une préférence H265. Pour la source, on va prendre pas de préférence, donc comme le classement. »
+- **2027-01-02, 13:35 Paris**, asked whether the library should renew itself to fit the profile, verbatim: « Non le profil
+  qualité c'est seulement pour les suivis et les acquisitions, ce qui est déjà en médiathèque ça ne s'applique pas on garde
+  le format (qualité, taille) qu'on a. »
 
 How it is read:
+
+- What the library holds keeps its quality and its size. Nothing asks for it again nor replaces it by itself: a replacement
+  is a person's own act (torrent-mate#194, closed).
 
 - The general profile is in the configuration, and its defaults are the code's, so every environment has them:
   `acquire.min_resolution` `1080p`, `accepted_sources` all five, `accepted_codecs` H.265 and H.264, `preferred_source`

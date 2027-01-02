@@ -10,7 +10,6 @@ from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -375,7 +374,7 @@ def test_a_medium_shown_at_night_and_deleted_before_morning_is_not_announced(
     category = tmp_path / "Series"
     folder = category / _SHOW
     folder.mkdir(parents=True)
-    night = datetime(2027, 1, 4, 23, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+    night = datetime(2027, 1, 4, 23).astimezone().timestamp()
     channel = QuietChannel(
         environment.push, lambda _account: 1, push_memory_of(environment.config), clock=lambda: night
     )

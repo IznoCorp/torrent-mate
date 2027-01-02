@@ -56,6 +56,13 @@ reading of Plex Companion and on the study's trial script, against a fake server
   (`type=video`), `/player/timeline/poll?wait=0`, `/player/playback/playMedia` with a temporary token from
   `/security/token` (never the owner's) and the server's address on the route to the device when `PLEX_URL` is a
   loopback, `/playQueues`, `/status/sessions/terminate`.
+- `/status/sessions/terminate` is sent as a POST, as developer.plex.tv documents it (`sessionId`, `reason`). Where
+  that is refused or unknown it is sent again as a GET, which is what python-plexapi sends. Neither was tried on the
+  real server.
+- « Continue on » (`POST /remote/devices/{deviceId}/continue`): the new player starts first (`playMedia` at the
+  position read just before), its timeline is polled for 15 s at most until it plays the item, its audio and
+  subtitle streams are set, and only then is the first playback terminated. A start never seen leaves the first one
+  playing; no `stop` is sent to the new one.
 - `/clients` at most every 10 s, and only when the remote, its devices or a playback is read by one who commands.
 - `conf/remote_scope.may_command` is asked before each request: every announced device, and in development the listed
   ones alone.

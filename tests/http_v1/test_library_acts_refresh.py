@@ -89,7 +89,7 @@ _LEAVE_IT: Final = frozenset(
     "deleteAccount createRole updateRole deleteRole resetAccountPassword setAccountAccess updateSecrets "
     "setAccountSharedProfile updateConfigurationFile restartWeb pausePipeline resumePipeline killPipeline setWatcher "
     # The remote acts on players, never on the library.
-    "commandRemote playOnDevice changeRemoteQueue stopPlayback "
+    "commandRemote playOnDevice changeRemoteQueue continuePlayback stopPlayback "
     # The follows, the searches and the downloads: what they bring is filed by a journey.
     "createFollow updateFollow deleteFollow keepFollow restoreFollow searchForFollow setEpisodeAside resumeSeason "
     "grabSeasonForFollow grabForFollow rejectSuggestion undoSuggestionRejection "

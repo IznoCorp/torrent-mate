@@ -260,8 +260,9 @@ of his replaced, is not here.
 - **Nothing silent**: every skip, wait, deferral and error shown with its reason. Built: the follow and
   the card say why a request still waits after a grab that took nothing (torrent file not downloaded,
   client that refused it, identifier refused, nobody sharing it…), after a download that disappeared, and
-  after a stalled one replaced; a paused follow says only its pause. Left: a request whose stored criteria
-  cannot be read goes back to the queue with a log line alone (a damaged store, never seen).
+  after a stalled one replaced; a paused follow says only its pause. A request whose stored criteria cannot be
+  read says it on its card and its follow's, and « Redemander » writes ordinary ones in their place; the log says
+  it once an hour. Missing: nothing in the code.
 - **The interface reflects the real state of the data**, with an executable cross-check at zero
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
   `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
@@ -411,13 +412,6 @@ torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 
 ### After the switchover — his earlier rulings and the rest
 
-- **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
-  of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
-  existed; missing: a measurement on a normal day, and of the preprod.
-- **An account's ratio kept up** (torrent-mate#173) — the account's figures are read and
-  RWK takes free releases. Missing: his choice whether RWK stops once a tracker stands at its target, and whether
-  each tracker gets its own disk ceiling besides the shared one; no reading from the client replaces a missing
-  one from the tracker.
 - **One disk budget for everything** (torrent-mate#174) — the library disks, the staging area and RWK each hold
   their own floor or ceiling. Missing: one authority that reads the free space for them all, a filing going
   before what downloads to seed.
@@ -429,10 +423,5 @@ torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 - **A tracker or provider order changed without a restart** (torrent-mate#188, torrent-mate#191) — what only a
   search or a grab reads applies at the next pass; the web and the supervisor take the rest at a restart, asked
   from the settings. Missing: a swap inside a running process, and his word that the restart is not enough.
-- **The library renewed by itself** (torrent-mate#194) — the recommendations of better copies are listed and
-  downloaded by nothing. Missing: his choice that such a download may start alone, since it spends his ratio and
-  replaces a file, and under what limits.
-- **A model helping to settle what is left to a person** (torrent-mate#195) — an ambiguous match, an
-  inconsistency, never acting alone. Missing: everything, and his choice of a model run here or elsewhere.
 - **Not asked by him, listed by the earlier sessions:** admin impersonation,
   pausing one download from a screen.

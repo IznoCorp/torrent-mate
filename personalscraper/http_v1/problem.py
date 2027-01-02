@@ -97,6 +97,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.REMOTE_NOT_LISTED: "This device is not commanded here.",
     RefusalCode.REMOTE_MOVED: "What was expected has changed.",
     RefusalCode.REMOTE_NOT_ACCEPTED: "The device did not take the command.",
+    RefusalCode.REMOTE_NOT_STARTED: "The device was never seen playing it.",
     RefusalCode.REMOTE_NO_ANSWER: "The device did not answer in time.",
     RefusalCode.REMOTE_EPISODE_NEEDED: "Who watches is not known: an episode must be chosen.",
     RefusalCode.MEDIA_AMBIGUOUS: "Several library rows or folders hold this provider identity.",

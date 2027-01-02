@@ -261,6 +261,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   playOnDevice: "playback.command",
   changeRemoteQueue: "playback.command",
   stopPlayback: "playback.stop",
+  // Starting on another player, then ending the first: the server asks `playback.stop` too.
+  continuePlayback: "playback.command",
 };
 
 /**

@@ -7,6 +7,7 @@ is declared in ``.env.example``, and that the three keys added in §12.2
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,8 +26,6 @@ _KEYS_12_2: tuple[str, ...] = (
 
 def _parse_env_keys(path: Path) -> set[str]:
     """Extract declared keys from .env.example (active + commented-out defaults)."""
-    import re
-
     decl_re = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=.*")
     keys: set[str] = set()
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -57,3 +56,12 @@ def test_section_12_2_keys_present() -> None:
     declared = _parse_env_keys(_ENV_EXAMPLE)
     for key in _KEYS_12_2:
         assert key in declared, f"§12.2 key {key!r} is missing from {_ENV_EXAMPLE} — was it accidentally deleted?"
+
+
+def test_the_templates_hold_nothing_of_one_installation() -> None:
+    """A stranger's templates: no note on a key nothing reads, no disk or filesystem of one machine."""
+    env = _ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert [word for word in ("Operator note", "operator note", "NTFS", "APFS", "JACKETT") if word in env] == []
+    templates = sorted((_REPO_ROOT / "config.example").glob("*.json5"))
+    machine = re.compile(r"/Volumes/\w|APFS")
+    assert [file.name for file in templates if machine.search(file.read_text(encoding="utf-8"))] == []

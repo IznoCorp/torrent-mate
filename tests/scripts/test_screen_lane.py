@@ -82,6 +82,7 @@ HARMLESS = frozenset(
         # A television: nothing is deleted, moved nor downloaded; what it played is played again.
         "changeRemoteQueue",
         "commandRemote",
+        "continuePlayback",
         "createAccount",
         "createFollow",
         "createRole",

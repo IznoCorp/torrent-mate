@@ -16,12 +16,15 @@ import pytest
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.api import plex_remote
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.composition import build_app_services
+from personalscraper.app.playback.listener import HEARD_AT_SETTING
+from personalscraper.app.playback.model import Circle
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from personalscraper.http_v1.standalone import build_standalone_v1_app
-from tests._doubles.plex_server import FakePlex, Request, fake_plex
+from tests._doubles.plex_server import FakePlex, Request, captured_session, fake_plex
 from tests.app_e2e.conftest import AppServer, OfflineProviders, SeededLibrary, running, seed
 from tests.app_e2e.test_left_open import _session
 
@@ -33,6 +36,8 @@ pytestmark = pytest.mark.app_e2e
 _FILM = "/media/tmdb/949?kind=movie"
 _SHOW = "/media/tvdb/404040?kind=show"
 _TELEVISIONS = {"tv-1": "Living room", "tv-2": "Bedroom"}
+#: A phone that plays: never commanded, and its playback still moved.
+_PHONE = "phone-1"
 #: A little more than a tap is refused for where the last one closed a panel (`CHAIN_MILLISECONDS`, lib/tap-guard.ts).
 _SETTLE_MS = 1_200
 _CONTROLS = "playPause,stop,seekTo,skipNext,skipPrevious,audioStream,subtitleStream"
@@ -71,6 +76,7 @@ class Screen:
         state: ``playing`` or ``paused``; ``""`` when nothing plays.
         position: Milliseconds.
         refuses: Commands answered 400.
+        deaf: A start is taken and never made.
         sent: The commands it received.
     """
 
@@ -79,6 +85,7 @@ class Screen:
     state: str = ""
     position: int = 0
     refuses: bool = False
+    deaf: bool = False
     sent: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
 
@@ -94,6 +101,9 @@ class Home:
         self.items = _items()
         self.queues: list[list[str]] = []
         self.screens = {machine: Screen() for machine in _TELEVISIONS}
+        # Plex's list of what plays, answered where a test asks for it; and whether the server ends a playback.
+        self.sessions = False
+        self.ends = True
         fake.serve(self._answer)
 
     def commands(self, machine: str) -> list[str]:
@@ -128,6 +138,8 @@ class Home:
         screen.sent.append((name, query))
         if screen.refuses:
             return 400, b""
+        if name == "playMedia" and screen.deaf:
+            return 200, b""
         if name == "playMedia":
             number = int(query["containerKey"].split("?")[0].rsplit("/", 1)[1])
             screen.keys, screen.at, screen.state = self.queues[number - 1], 0, "playing"
@@ -168,6 +180,18 @@ class Home:
             return self._queue(len(self.queues))
         if path.startswith("/playQueues/"):
             return self._queue(int(path.split("/")[2]))
+        if path == "/status/sessions" and self.sessions:
+            playing = [(machine, one) for machine, one in self.screens.items() if one.state]
+            entries = []
+            for machine, one in playing:
+                entry = captured_session(machine_id=machine, rating_key=int(one.keys[one.at]))
+                entries.append({**entry, "Session": {"id": machine}, "viewOffset": one.position})
+            return {"Metadata": entries}
+        if path == "/status/sessions/terminate":
+            if not self.ends:
+                return 401, b""
+            self.screens[asked.query["sessionId"]].state = ""
+            return 200, b""
         if path == "/identity":
             return {"machineIdentifier": "server-1"}
         if path == "/security/token":
@@ -218,7 +242,7 @@ def app_server(test_config: Config, published_client: Path, home: tuple[FakePlex
     config = test_config.model_copy(
         update={
             "web": test_config.web.model_copy(update={"cookie_secure": False}),
-            "playback": test_config.playback.model_copy(update={"remote_devices": list(_TELEVISIONS)}),
+            "playback": test_config.playback.model_copy(update={"remote_devices": [*_TELEVISIONS, _PHONE]}),
         }
     )
     library = SeededLibrary()
@@ -419,3 +443,159 @@ def test_who_may_not_see_viewings_has_the_remote_alone_and_is_told_where_players
     assert note["height"] < 48 and note["x"] >= 0 and note["x"] + note["width"] <= 390
     if (folder := os.environ.get("REMOTE_SHOTS")) is not None:
         page.screenshot(path=f"{folder}/rem-member-{'some' if found else 'none'}.png")
+
+
+def _shot(page: Page, name: str) -> None:
+    """Keep a capture where one is asked for."""
+    if (folder := os.environ.get("REMOTE_SHOTS")) is not None:
+        page.screenshot(path=f"{folder}/{name}.png")
+
+
+_MOVED = "Playback continues on {to}."
+#: Whether the top and the foot of an element are its own under the finger.
+_UNCOVERED = """line => { const box = line.getBoundingClientRect();
+  const own = y => line.contains(document.elementFromPoint(box.left + box.width / 2, y));
+  return own(box.top + 3) && own(box.bottom - 3); }"""
+_KEPT = "Playback continues on {from_}."
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize(
+    ("case", "said"),
+    [
+        pytest.param("moved", _MOVED, id="moved"),
+        pytest.param("refused", "{to} refused. " + _KEPT, id="refused"),
+        pytest.param("not-started", "{to} did not start. " + _KEPT, id="not-started"),
+        pytest.param(
+            "both", "{to} has started, but playback on {from_} could not be stopped: it runs on both.", id="both"
+        ),
+    ],
+)
+def test_a_playback_is_continued_on_the_other_television_or_says_why_not(
+    app_server: AppServer, browser: Any, home: tuple[FakePlex, Home], case: str, said: str, width: int
+) -> None:
+    """From the remote's other acts: the new one starts, then the old one stops; each failure is said."""
+    plex = home[1]
+    context: BrowserContext = browser.new_context(
+        locale="en-US", viewport={"width": width, "height": 844 if width == 390 else 900}
+    )
+    context.set_default_timeout(30_000)
+    try:
+        context.add_cookies([{"name": SESSION_COOKIE, "value": app_server.owner_session, "url": app_server.origin}])
+        page = context.new_page()
+        _play_the_film(page, app_server, plex)
+        first = _commanded(plex)
+        other = next(machine for machine in _TELEVISIONS if machine != first)
+        plex.sessions = True
+        plex.screens[other].refuses = case == "refused"
+        plex.screens[other].deaf = case == "not-started"
+        plex.ends = case != "both"
+        plex.screens[first].position = 754_000
+        words = said.format(to=_TELEVISIONS[other], from_=_TELEVISIONS[first])
+
+        page.wait_for_timeout(_SETTLE_MS)
+        _part(page, "more").click()
+        _part(page, "continue").wait_for()
+        page.wait_for_timeout(_SETTLE_MS)
+        _shot(page, f"{case}-{width}-1-acts")
+        _part(page, "continue").click()
+        choice = page.locator('[data-part="remote/device-choice"]:visible')
+        choice.first.wait_for()
+        page.wait_for_timeout(_SETTLE_MS)
+        assert choice.count() == 1 and _TELEVISIONS[other] in choice.first.inner_text()
+        _shot(page, f"{case}-{width}-2-choice")
+        choice.first.click()
+
+        page.locator('[data-part="remote/line"]:visible', has_text=words).wait_for()
+        page.wait_for_timeout(_SETTLE_MS)
+        _shot(page, f"{case}-{width}-3-said")
+        started = case in ("moved", "both")
+        assert (plex.screens[other].state == "playing") is started
+        assert (plex.screens[first].state == "playing") is (case != "moved")
+        if started:
+            assert plex.screens[other].position == 754_000 and plex.screens[other].keys == ["500"]
+            chooser = page.locator('[data-part="remote/television"]:visible')
+            assert _TELEVISIONS[other] in (chooser.get_attribute("aria-label") or "")
+        box = _box(page, "line")
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+        # THE WHOLE MESSAGE IS READ: nothing is drawn over it, and its warning sign stays a sign.
+        assert _part(page, "line").evaluate(_UNCOVERED)
+        assert box["height"] <= 90
+    finally:
+        context.close()
+
+
+def _phone_plays(config: Config) -> None:
+    """Keep, as the listener would, one playback of another person on a phone."""
+    services = build_app_services(config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    try:
+        store, now = services.app_store, time.time()
+        person = store.playback.put_person(7, plex_id=700, name="Alex", circle=Circle.HOME, now=now)
+        device = store.playback.put_device(_PHONE, seen_at=now, name="Alex's phone", platform="iOS")
+        viewing = store.playback.add_viewing(
+            {
+                "person_id": person,
+                "device_id": device,
+                "source": "heard",
+                "kind": "movie",
+                "rating_key": "500",
+                "title": "Heat",
+                "started_at": now - 60,
+                "at_home": True,
+                "finished": False,
+            }
+        )
+        store.playback.put_now(
+            session_key="4",
+            viewing_id=viewing,
+            session_id=_PHONE,
+            state="playing",
+            position_ms=754_000,
+            position_at=now,
+            kbps=None,
+            reason=None,
+            play_id="play-1",
+        )
+        store.settings.set_setting(HEARD_AT_SETTING, str(now))
+    finally:
+        services.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_phone_s_playback_is_continued_on_a_television_from_its_detail(
+    test_config: Config, app_server: AppServer, browser: Any, home: tuple[FakePlex, Home], width: int
+) -> None:
+    """Among what plays: the detail offers it, the television starts, the phone's playback is ended."""
+    plex = home[1]
+    plex.sessions = True
+    plex.screens[_PHONE] = Screen(keys=["500"], state="playing", position=754_000)
+    _phone_plays(test_config)
+    context: BrowserContext = browser.new_context(
+        locale="en-US", viewport={"width": width, "height": 844 if width == 390 else 900}
+    )
+    context.set_default_timeout(30_000)
+    try:
+        context.add_cookies([{"name": SESSION_COOKIE, "value": app_server.owner_session, "url": app_server.origin}])
+        page = context.new_page()
+        _open(page, app_server, "/playback")
+        page.locator("[data-playback-open]:visible").first.click()
+        _part(page, "continue").wait_for()
+        page.wait_for_timeout(_SETTLE_MS)
+        _shot(page, f"phone-{width}-1-detail")
+        _part(page, "continue").click()
+        choice = page.locator('[data-part="remote/device-choice"]:visible')
+        choice.first.wait_for()
+        page.wait_for_timeout(_SETTLE_MS)
+        assert choice.count() == 2
+        _shot(page, f"phone-{width}-2-choice")
+        choice.filter(has_text=_TELEVISIONS["tv-2"]).click()
+
+        page.get_by_text("Playback continues on Bedroom.").first.wait_for()
+        _part(page, "transport").wait_for()
+        page.wait_for_timeout(_SETTLE_MS)
+        assert not page.get_by_text("Starting on Bedroom").is_visible()
+        _shot(page, f"phone-{width}-3-said")
+        assert plex.screens["tv-2"].keys == ["500"] and plex.screens["tv-2"].position == 754_000
+        assert plex.screens[_PHONE].state == ""
+    finally:
+        context.close()

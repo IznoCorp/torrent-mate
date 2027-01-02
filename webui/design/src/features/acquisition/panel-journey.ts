@@ -52,7 +52,7 @@ import { unansweredSentence } from "../../lib/follow-outcome";
 import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { wholeSeasonSaid } from "../../lib/whole-season";
-import { askAgainBlocks, removedSearchAction } from "./search-again-act";
+import { askAgainBlocks, removedSearchAction, repairAsk } from "./search-again-act";
 import { tracksSaid } from "../../lib/real-tracks";
 import { JOURNEYS_KEY } from "../../lib/query-keys";
 
@@ -171,7 +171,7 @@ function stopOf(own: QueueCard | undefined): string | undefined {
  */
 function requestWaitsOn(own: QueueCard | undefined): string | undefined {
   if (own === undefined || own.journeyId != null || own.closure != null) return undefined;
-  const named = own.grabFailed != null || own.pickHeld != null || own.trackerKeyRefused === true
+  const named = own.criteriaUnreadable === true || own.grabFailed != null || own.pickHeld != null || own.trackerKeyRefused === true
     || own.allFiltered === true || own.searchRefusals !== undefined;
   return named ? cardStanding(own).sentence : undefined;
 }
@@ -749,6 +749,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           }),
           // ITS TORRENT WAS REMOVED: the search it waits for, asked now.
           removedSearchAction(own),
+          repairAsk(own),
           // THE TUNNEL'S OWN VERBS (B-302, §20: it « reprend là où il s'est
           // arrêté, par l'opérateur »). Their `data-*` names are answered by
           // `lib/verbs`: a verb that never existed in the engine had no branch

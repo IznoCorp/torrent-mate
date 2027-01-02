@@ -105,6 +105,8 @@ export function followReasons(follow: Follow, scheduled: string | null | undefin
   const t = i18next.t.bind(i18next);
   // ANOTHER FILM CAME FOR IT: nothing else is said, since it is no longer searched.
   if (follow.answeredBy !== undefined) return [t("screens.acquisition.answeredBy", { other: follow.answeredBy })];
+  // ITS SAVED SETTINGS CANNOT BE READ: no search to count nor to announce.
+  if (follow.criteriaUnreadable === true) return [t("surfaces.card.criteriaUnreadable")];
   // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, whatever its status (row 633): a follow with no catalogue reads
   // « Non vérifié » and still says what its rows found. A server that counts none leaves the older sentence.
   const asks = askSentence(follow, scheduled);

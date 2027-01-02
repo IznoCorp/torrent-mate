@@ -7,6 +7,7 @@
     "off": "The remote is off.",
     "device_gone": "The device is not there any more.",
     "not_listed": "This device is not commanded here.",
+    "not_started": "The device did not start playing.",
     "moved": "What was expected has changed.",
     "not_accepted": "The device did not take the command.",
     "no_answer": "The device did not answer in time.",

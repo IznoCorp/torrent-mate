@@ -9,7 +9,6 @@ from collections.abc import Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import pytest
 from rich.console import Console
@@ -148,7 +147,7 @@ class _Push:
 def _told_at(
     store: ConcreteAcquireStore, memory_file: Path, hour: int, minute: int, *, replaced: bool
 ) -> tuple[_Push, list[object]]:
-    """Switch a row, take another release when *replaced*, then tell of it at a Paris instant."""
+    """Switch a row, take another release when *replaced*, then tell of it at an instant of the local clock."""
     rowid = _grabbed(store, "aaaa", "Lantern.Street.S01E02.OLD")
     assert store.wanted.requeue_for_reswitch(rowid, "aaaa", _ASKED + 500)
     if replaced:
@@ -162,7 +161,7 @@ def _told_at(
             release_name="Lantern.Street.S01E02.NEW",
         )
     push = _Push()
-    at = datetime(2027, 1, 4, hour, minute, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+    at = datetime(2027, 1, 4, hour, minute).astimezone().timestamp()
     relay = PushRelay(
         _Accounts(),
         _Switches(),

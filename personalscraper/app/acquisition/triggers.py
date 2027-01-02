@@ -30,6 +30,7 @@ from personalscraper.acquire.domain import takes_a_pick
 from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film_can_exist
 from personalscraper.acquire.reconcile import owned_for
 from personalscraper.acquire.season import SeasonRecovery
+from personalscraper.acquire.stored_criteria import repair
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -62,7 +63,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.completeness import OwnershipReader
-    from personalscraper.app.acquisition.model import AcquisitionKey, Follow
+    from personalscraper.app.acquisition.model import AcquisitionKey, Follow, RightCheck
     from personalscraper.app.supervisor.service import RunService
     from personalscraper.app.tunnels.on_its_way import Coming
     from personalscraper.core.run_history_port import RunErrorCode
@@ -162,6 +163,20 @@ def _failure_unread(uid: RunUid) -> RunErrorCode | None:
     return None
 
 
+def _write_floor_again(store: AcquireStore, followed_id: int, holds: RightCheck) -> None:
+    """Write what a follow's requesters ask into the profile a repair dropped.
+
+    Args:
+        store: The open store, its transaction open.
+        followed_id: The follow's row.
+        holds: Whether an account's role holds a right.
+    """
+    repository = FollowRepository(store)
+    follow = repository.get_by_id(FollowId(followed_id))
+    if follow is not None:
+        repository.save(follow, follow.in_force(holds))
+
+
 class AcquisitionRuns:
     """Asks the acquisition's passes of the supervisor, for a signed-in actor."""
 
@@ -179,6 +194,7 @@ class AcquisitionRuns:
         open_ownership: Callable[[], OwnershipReader] | None = None,
         removed: RemovedDownloads | None = None,
         on_its_way: Callable[[], Coming] | None = None,
+        rights: Callable[[], RightCheck] | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -196,6 +212,8 @@ class AcquisitionRuns:
             removed: Puts back in the queue a request whose torrent was removed; ``None`` with no torrent client.
             on_its_way: Reads what is on its way to the library, for the downloads that will never be filed;
                 ``None`` with no torrent client.
+            rights: Reads what each account's role holds, to write a repaired profile's floor again; ``None``
+                leaves it to the next change of a setting.
         """
         self._open_ownership = open_ownership
         self._failure_of = failure_of
@@ -208,6 +226,7 @@ class AcquisitionRuns:
         self._schedules = schedules
         self._removed = removed
         self._on_its_way = on_its_way
+        self._rights = rights
 
     @requires("runDetection")
     def detect(self, actor: Actor) -> str:
@@ -273,6 +292,9 @@ class AcquisitionRuns:
         refused = frozenset() if self._on_its_way is None else self._on_its_way().refused
         freed = Freed()
         with closing(self._open_store()) as store, store.transaction():
+            # ASKING AGAIN REPAIRS what no pass could read, before anything judges the requests.
+            if repair(store, follow_id) and self._rights is not None:
+                _write_floor_again(store, follow_id, self._rights())
             if self._removed is not None:
                 freed = self._removed.requeue(store, follow_id, gone, refused=refused)
             try:

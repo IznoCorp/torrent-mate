@@ -680,6 +680,21 @@
     "playback": {
       "remote": {
         "network": "Lecteurs Plex cherchés sur le réseau local du serveur. Seules les applications Plex qui acceptent une télécommande apparaissent.",
+        "continue": {
+          "act": "Continuer sur…",
+          "hint": "La lecture reprend au même endroit, puis s'arrête sur {{from}}.",
+          "screenMessage": "La lecture continue sur {{device}}.",
+          "moving": "Lancement sur {{device}}…",
+          "moved": "La lecture continue sur {{device}}.",
+          "both": "{{device}} a démarré, mais la lecture sur {{from}} n'a pas pu être arrêtée : elle tourne sur les deux.",
+          "notStarted": "{{device}} n'a pas démarré. La lecture continue sur {{from}}.",
+          "refused": "{{device}} a refusé. La lecture continue sur {{from}}.",
+          "noAnswer": "{{device}} n'a pas répondu. La lecture continue sur {{from}}.",
+          "gone": "{{device}} n'est plus joignable. La lecture continue sur {{from}}.",
+          "changed": "La lecture vient de changer : rien n'a été lancé.",
+          "lost": "Connexion perdue avant la réponse. Regardez les deux lecteurs.",
+          "nothing": "Rien n'a été lancé."
+        },
         "msg": {
           "notAnswered": "La télé n'a pas répondu. Rien n'a changé ici.",
           "retry": "Réessayer",
@@ -3339,6 +3354,7 @@
       "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse, les accents et la ponctuation.",
       "pickDoor": "Choisir une release",
       "answeredBy": "Le fichier reçu pour ce film était « {{other}} ». Ce film n'est ni dans la médiathèque ni recherché.",
+      "repairAskFoot": "Redemander",
       "askAgainFoot": "Chercher à nouveau « {{title}} »"
     },
     "accountPage": {
@@ -4697,6 +4713,8 @@
       "searchFilteredToday": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à {{time}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
+      "criteriaUnreadableState": "à redemander",
+      "criteriaUnreadable": "Réglages illisibles : rien n'est cherché. « Redemander » les remet à neuf.",
       "trackerKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
@@ -6816,6 +6834,7 @@
       "not_listed": "Cet appareil ne se commande pas d'ici.",
       "moved": "La lecture a changé entre-temps : rien n'a été envoyé.",
       "not_accepted": "L'appareil n'a pas pris la commande.",
+      "not_started": "L'appareil n'a jamais commencé la lecture.",
       "no_answer": "L'appareil n'a pas répondu à temps.",
       "episode_needed": "On ne sait pas qui regarde : choisissez un épisode."
     },

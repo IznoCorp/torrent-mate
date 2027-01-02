@@ -30,6 +30,7 @@ from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.app import composition
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition import search as search_module
+from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
@@ -1121,7 +1122,7 @@ class TestPreviewRanking:
         assert {row["trackerRatioState"] for row in body["ranked"]} == {None}
 
     def test_a_criterion_naming_the_ratio_state_scores_the_standing_of_the_trackers_economy(
-        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+        self, v1_client: Callable[..., TestClient], test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """``trackerRatioState`` is ``tracker_ratio_state`` in the engine; the standing is the resolver's."""
         monkeypatch.setattr(
@@ -1129,6 +1130,9 @@ class TestPreviewRanking:
             "ratio_standing_of",
             lambda open_store, economies: lambda tracker: "under_floor" if tracker == "draupnirr" else None,
         )
+        # The samples stand for the enabled trackers.
+        for name in ("c411", "draupnirr"):
+            test_config.tracker.providers[name] = TrackerProviderConfig(enabled=True)
         ranking = _ranking(
             criteria=[{"field": "trackerRatioState", "weight": 1, "values": {"under_floor": -1000}}], minSeeders=0
         )

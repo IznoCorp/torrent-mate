@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import WantedCandidate
+from personalscraper.acquire.stored_criteria import unreadable
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import release_handle
@@ -217,6 +218,20 @@ def test_a_search_is_queued_for_its_follow_and_joined_when_asked_again(world: Fo
 
     assert first == second
     assert _queued(world) == [(first, AcquisitionJob(JobKind.SEARCH, followed_id=row))]
+
+
+def test_asking_a_search_again_repairs_what_cannot_be_read(world: FollowWorld) -> None:
+    """The row and the follow's profile read again once the search is asked."""
+    followed = _followed(world, waiting=False)
+    wanted = world.episode(followed, 1, 9, "pending")
+    world.store.wanted.set_criteria(wanted, "{broken")
+    world.store._conn.execute("UPDATE followed_series SET quality_profile_json = '[1]' WHERE id = ?", (followed,))
+
+    _triggers(world).search(actor(ALICE), SHOW)
+
+    item = world.store.wanted.get(wanted)
+    assert item is not None
+    assert not unreadable(item, world.store.follow.get(followed))
 
 
 def test_a_search_of_a_follow_named_by_its_row_is_the_same_search(world: FollowWorld) -> None:

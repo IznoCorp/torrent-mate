@@ -104,8 +104,19 @@ RESULTS="$HOME_DIR/results"
 SUSPENDED="$HOME_DIR/suspended"
 ADMIT="$HOME_DIR/admit"
 
-CAPACITY_CORES=${HEAVY_CAPACITY_CORES:-8}
-SHARED_CORES=${HEAVY_SHARED_CORES:-3}
+# THE MACHINE'S OWN SIZE (2027-01-02: a run that took another machine's figures
+# asked for a lower load than its neighbours and held their queue 13 minutes).
+machine_cores() {
+    found=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null)
+    case "$found" in '' | *[!0-9]* | 0) found=8 ;; esac
+    echo "$found"
+}
+CAPACITY_CORES=${HEAVY_CAPACITY_CORES:-$(machine_cores)}
+# Cores held beyond the machine's own, on a small one alone: see « THE
+# OPERATOR'S SCREEN COMES FIRST ». Past SMALL_MACHINE_CORES the cores suffice.
+SMALL_MACHINE_CORES=8
+if [ "$CAPACITY_CORES" -le "$SMALL_MACHINE_CORES" ]; then own_shared=3; else own_shared=0; fi
+SHARED_CORES=${HEAVY_SHARED_CORES:-$own_shared}
 BUDGET_CORES=$((CAPACITY_CORES + SHARED_CORES))
 MACOS_RESERVE_CORES=1
 # What a transcode holds at its start; its speed says the rest.

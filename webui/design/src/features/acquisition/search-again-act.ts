@@ -95,3 +95,42 @@ export function removedSearchAction(card: QueueCard | undefined): Action | null 
     target: { "search-again": card!.title, [FOLLOW_KEY]: key },
   };
 }
+
+/**
+ * The foot of a request whose stored criteria cannot be read: asked again, which writes ordinary ones in their place.
+ *
+ * @param card The card.
+ * @returns The foot, or undefined.
+ */
+export function repairAskCardAct(card: QueueCard): CardAct | undefined {
+  const key = card.criteriaUnreadable === true ? followKeyOf(card) : null;
+  return key === null ? undefined : {
+    label: i18next.t("screens.acquisition.repairAskFoot"),
+    attributes: { "data-search-again": card.title, [`data-${FOLLOW_KEY}`]: key },
+  };
+}
+
+/**
+ * The same act, on a panel.
+ *
+ * @param title The medium's title.
+ * @param key The follow's key.
+ * @returns The act.
+ */
+export function repairAskAction(title: string, key: string): Action {
+  return {
+    text: i18next.t("screens.acquisition.repairAskFoot"), icone: icons.refresh, ton: "primary",
+    target: { "search-again": title, [FOLLOW_KEY]: key },
+  };
+}
+
+/**
+ * The same act, on a journey's panel.
+ *
+ * @param card The journey's card, if any.
+ * @returns The act, or null.
+ */
+export function repairAsk(card: QueueCard | undefined): Action | null {
+  const key = card?.criteriaUnreadable === true ? followKeyOf(card) : null;
+  return key === null ? null : repairAskAction(card!.title, key);
+}
