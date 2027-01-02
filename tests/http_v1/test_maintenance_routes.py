@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.client_comparison import ComparisonHeld, mark_path
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.services import AppServices
 from personalscraper.conf.models.config import Config
@@ -152,6 +155,26 @@ def test_a_free_lock_and_a_walk_not_ended_yet(index: Path, reader: TestClient) -
         "watcherPausedAgeS": None,
     }
     assert body["sweep"] == {"status": "pending", "ageS": None, "orphans": []}
+    assert body["deletionsHeld"] is None
+
+
+def test_the_locks_say_why_every_deletion_is_refused(
+    index: Path, reader: TestClient, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store no sweep has settled says what is missing, and nothing once one has."""
+    monkeypatch.setattr(type(test_config.torrent), "client_off", lambda _self: False)
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        store.mark_compared()
+        mark_path(store.db_path).unlink()
+
+        def told() -> object:
+            return reader.get("/maintenance/locks").json()["deletionsHeld"]
+
+        assert told() == {"cause": "waiting", "disk": None, "owed": None, "present": None}
+        store.hold_comparison(ComparisonHeld("disk_away", disk="disk_2"))
+        assert told() == {"cause": "disk_away", "disk": "disk_2", "owed": None, "present": None}
+        store.mark_compared()
+        assert told() is None
 
 
 def test_one_walk_memory_for_the_process(index: Path, v1_client: Callable[..., TestClient]) -> None:

@@ -102,7 +102,8 @@ def remove_download(
 
     Raises:
         AppNotFound: ``download.not_found``, no entry of this instance holds that hash.
-        AppUnavailable: ``download.client_unavailable``, no download client answers.
+        AppUnavailable: ``download.client_unavailable``, no download client answers;
+            ``library.obligations_unreadable``, what the torrents owe is not known yet.
     """
     return RemovedDownloadModel.from_removal(
         app_services.trackers.downloads.remove(signed_in, info_hash, body.delete_files)

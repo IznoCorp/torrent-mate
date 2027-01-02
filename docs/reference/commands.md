@@ -90,7 +90,7 @@ repair it or reconcile it with the disks.
 
 | Command | What it does | Touches |
 | --- | --- | --- |
-| `library-index` | A scan of the storage disks into `library.db`; prints a JSON summary. `--mode full\|quick` (quick short-circuits on the Merkle roots and directory mtimes), `--disk`, `--budget`/`--no-budget`, `--backfill-streams`, `--dry-run`, `--wait-for-lock SECONDS`, `--confirm-bulk-change` (overrides the bulk-restore freeze guard), `--rebuild` (quarantines a corrupt database and rebuilds). | DB |
+| `library-index` | A scan of the storage disks into `library.db`; prints a JSON summary. `--mode full\|quick` (quick short-circuits on the Merkle roots and directory mtimes), `--disk`, `--budget`/`--no-budget`, `--backfill-streams`, `--dry-run`, `--wait-for-lock SECONDS`, `--confirm-bulk-change` (overrides the bulk-restore freeze guard), `--rebuild` (quarantines a corrupt database and rebuilds), `--replaced` with `--disk` (a new disk stands in the place of a dead one: [`operations.md`](operations.md#back-from-a-backup)). | DB |
 | `library-scan` | The visible alias of `library-index --mode full` (`--disk`/`-d`, `--dry-run`). | DB |
 | `library-status` | The summary of the latest completed scan. | read-only |
 | `library-refresh-path PATH…` | A targeted reconciliation after a **manual** rename, move or delete of folders (`--dry-run`). | DB |

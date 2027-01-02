@@ -328,6 +328,9 @@ def _refuse_beside_a_supervisor(config: Config) -> None:
 def seed_sweep(
     ctx: typer.Context,
     silent: bool = typer.Option(False, "--silent", help=t("cli_acquisition.seed.sweep.silent_help")),
+    client_is_whole: bool = typer.Option(
+        False, "--client-is-whole", help=t("cli_acquisition.seed.sweep.client_is_whole_help")
+    ),
 ) -> None:
     """Run one seed-obligation sweep and print its report as one JSON line.
 
@@ -349,6 +352,7 @@ def seed_sweep(
     Args:
         ctx: Typer context carrying the loaded ``Config`` in ``ctx.obj``.
         silent: Settle the obligations on a bus nobody listens to.
+        client_is_whole: The client will hold no more than it does, though a restored store expects more of it.
 
     Raises:
         typer.Exit: Exit code 1 when no torrent client or no acquire store is
@@ -372,6 +376,7 @@ def seed_sweep(
             on_refusal=_print_error,
             on_report=lambda line: typer.echo(json.dumps(line)),
             silent=silent,
+            client_is_whole=client_is_whole,
         )
         # Raised inside the row's context: the row ends in error.
         if result.code:

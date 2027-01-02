@@ -23,7 +23,7 @@ import { sharedQueryClient } from "../../lib/query-client";
 import i18next from "i18next";
 import { store } from "../../lib/store-access";
 import type { FactRow } from "../../ui/fact-rows";
-import { dependencyRow, dependencyRows, diskRow, indexRow, leftoversRow, serviceRow, staleLockRow, unavailableRow } from "./compose";
+import { dependencyRow, dependencyRows, diskRow, indexRow, deletionsRow, leftoversRow, serviceRow, staleLockRow, unavailableRow } from "./compose";
 import { servicesDown } from "./fault";
 import { useLocks } from "./locks-queries";
 import { useDependencies, useDisks, useIndexHealth, useServices } from "./queries";
@@ -68,6 +68,9 @@ export function systemAttention(): Attention[] {
   // UNREADABLE IS ONE FAULT here too, as for the sections below; not answered yet is none.
   if (locksUnread) said.push({ section: null, row: () => ({ ...unavailableRow("locks"), label: i18next.t("navigation.pages.maint") }) });
   if (locks?.pipelineLock.stale) said.push({ section: null, row: () => staleLockRow() });
+  // THE FIRST READ OF THE CLIENT IS NOTHING TO HANDLE either: it comes by itself a minute after the start.
+  if (locks?.deletionsHeld && locks.deletionsHeld.cause !== "waiting")
+    said.push({ section: null, row: () => deletionsRow(locks.deletionsHeld) });
   // A COUNT STILL RUNNING IS NOTHING TO HANDLE: for the minute after a restart nobody knows whether a crash left
   // anything, and a « 1 » led to a page with nothing to do. The locks block says there that it is being counted.
   if (locks !== undefined && locks.sweep.status !== SWEEP_PENDING && locks.sweep.orphans.length > 0)

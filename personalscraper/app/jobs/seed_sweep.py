@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from personalscraper.acquire.client_comparison import ComparisonHeld
 from personalscraper.acquire.entry_tracker import EntryTracker
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
+from personalscraper.acquire.obligation_backfill import is_filed_video
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, ObligationSweepReport, sweep_obligations
 from personalscraper.acquire.ratio_cost import UploadReading
+from personalscraper.acquire.restored_store import DiskAway, RestoredClient, client_short, place_again
 from personalscraper.acquire.standing import tracker_economies
+from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.api.torrent import scoped
 from personalscraper.api.tracker import build_tracker_client, resolve_active
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
@@ -22,14 +27,18 @@ from personalscraper.app.trackers.alert import RatioAlert
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.stats_poll import AccountStatsPoll
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH, media_folder_of
+from personalscraper.core.sqlite import is_mounted, names_a_volume
 from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.ingest.tracker import IngestTracker, tracker_file
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.context import AcquireContext
+    from personalscraper.api.torrent._base import HashLookup
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.supervisor.execution import RunRecorder
     from personalscraper.conf.models.config import Config
@@ -161,6 +170,204 @@ def _folders_holding(config: Config) -> Callable[[Collection[int]], dict[int, se
     return read
 
 
+def _videos_below(category: Path) -> Iterator[Path]:
+    """List the videos of a category's folder, as the disk holds them.
+
+    Args:
+        category: The folder; absent, it holds none.
+
+    Yields:
+        Each video.
+
+    Raises:
+        OSError: A folder cannot be listed: what it holds is unknown.
+    """
+
+    def unread(error: OSError) -> None:
+        raise error
+
+    if category.is_dir():
+        for folder, _below, files in os.walk(category, onerror=unread):
+            yield from (Path(folder) / name for name in files if is_filed_video(PurePosixPath(name)))
+
+
+def _videos_on_disks(config: Config) -> Callable[[], dict[Path, set[int]]]:
+    """Give the reading of the videos of each media folder, by their sizes, read on the disks themselves.
+
+    For a store put back from a backup: the index may be as old as the store, and knows no file filed since.
+
+    Args:
+        config: The configuration, naming the disks and the categories' folders.
+
+    Returns:
+        The reading: it raises ``OSError`` when a disk is away or a folder cannot be listed, which places nothing.
+    """
+
+    def read() -> dict[Path, set[int]]:
+        found: dict[Path, set[int]] = {}
+        names = sorted({config.category(one).folder_name for one in config.all_category_ids})
+        for disk in config.disks:
+            if not disk.path.is_dir() or (names_a_volume(str(disk.path)) and not is_mounted(disk.path)):
+                raise DiskAway(disk.id)
+            for category in names:
+                for video in _videos_below(disk.path / category):
+                    place = media_folder_of(video.parent.relative_to(disk.path))
+                    if len(place.parts) == MEDIA_FOLDER_DEPTH:
+                        found.setdefault(disk.path / place, set()).add(video.stat().st_size)
+        return found
+
+    return read
+
+
+def _settle_comparison(
+    config: Config,
+    store: AcquireStore,
+    client: RestoredClient,
+    client_is_whole: bool,
+    on_refusal: Callable[[str], None] | None,
+) -> None:
+    """Record that the client was read against this store, one put back from a backup being looked through first.
+
+    Until then every deleter refuses (:mod:`personalscraper.acquire.client_comparison`). Fail-soft: what cannot be
+    read or written leaves the store unknown, and the next pass begins again.
+
+    Args:
+        config: Loaded configuration.
+        store: The acquire store, just swept.
+        client: The torrent client.
+        client_is_whole: A person said to go on without the torrents that are not settled.
+        on_refusal: Told why deletions stay refused, in words.
+    """
+    try:
+        if not store.compared:
+            placed = place_again(
+                store,
+                client,
+                scope=config.torrent.active_scope(),
+                library=_videos_on_disks(config),
+            )
+            # Filed already: the restored journal of the ingest does not know it, and would take it in again.
+            ingested = IngestTracker(tracker_file(config.paths.data_dir))
+            for item, folder in placed.filed:
+                if not ingested.is_ingested(item.hash):
+                    ingested.mark_ingested(item.hash, item.name, "copied", str(folder))
+            if not placed.whole:
+                away = placed.disk_away
+                store.hold_comparison(ComparisonHeld("disk_away", disk=away) if away else ComparisonHeld("unread"))
+                log.error("seed_sweep_store_not_compared", consequence="every deletion is refused until a whole pass")
+                return
+            if placed.unsettled and not client_is_whole:
+                store.hold_comparison(ComparisonHeld("unsettled"))
+                log.error("seed_sweep_store_not_compared", unsettled=placed.unsettled)
+                if on_refusal is not None:
+                    on_refusal(t("cli_acquisition.seed.sweep.unsettled", torrents=placed.unsettled))
+                return
+            log.info("seed_sweep_store_compared", filed=len(placed.filed))
+        store.mark_compared()
+    except Exception:
+        log.error("seed_sweep_comparison_failed", exc_info=True)
+
+
+def _may_sweep(
+    config: Config,
+    store: AcquireStore,
+    client: HashLookup,
+    client_is_whole: bool,
+    on_refusal: Callable[[str], None] | None,
+) -> bool:
+    """Say whether the store may be swept with the client as it is: one no sweep has settled asks more of it.
+
+    What is missing is kept in the store, for the screens.
+
+    Args:
+        config: Loaded configuration.
+        store: The acquire store.
+        client: The torrent client.
+        client_is_whole: A person said that what the client holds is all there will be.
+        on_refusal: Told why not, in words.
+
+    Returns:
+        ``False`` when the client is silent or holds too few of the torrents that owe.
+    """
+    if client_is_whole or store.compared:
+        return True
+    try:
+        held = client_short(store, client, scope=config.torrent.active_scope())
+    except Exception as exc:  # noqa: BLE001 — a silent client compares nothing, and the next pass asks again
+        log.warning("seed_sweep_client_silent", error=str(exc) or type(exc).__name__)
+        held = ComparisonHeld("client_silent")
+    if held is None:
+        return True
+    store.hold_comparison(held)
+    log.error("seed_sweep_client_not_trusted", cause=held.cause, owed=held.owed, present=held.present)
+    if on_refusal is not None:
+        on_refusal(
+            t("cli_acquisition.seed.sweep.client_short", owed=held.owed or 0, present=held.present or 0)
+            if held.cause == "client_short"
+            else t("cli_acquisition.seed.sweep.client_silent")
+        )
+    return False
+
+
+def _sweep(
+    config: Config,
+    store: AcquireStore,
+    client: RestoredClient,
+    event_bus: EventBus,
+    *,
+    client_is_whole: bool,
+    on_refusal: Callable[[str], None] | None,
+) -> ObligationSweepReport:
+    """Sweep the obligations, then settle whether the client was read against this store.
+
+    Args:
+        config: Loaded configuration.
+        store: The acquire store.
+        client: The torrent client.
+        event_bus: The bus the pass speaks on.
+        client_is_whole: A person said that what the client holds is all there will be.
+        on_refusal: Told why a restored store is not swept, in words.
+
+    Returns:
+        The pass's figures; a client error, with nothing written, when a restored store expects more of the client.
+    """
+    if not _may_sweep(config, store, client, client_is_whole, on_refusal):
+        return ObligationSweepReport(len(store.seed.list_unreleased()), 0, 0, 0, client_error=True)
+    report = sweep_obligations(
+        store,
+        client,
+        now=int(time.time()),
+        rule=DEFAULT_SEED_RULE,
+        event_bus=event_bus,
+        scope=config.torrent.active_scope(),
+        economies=tracker_economies(config.tracker.providers),
+        # Row 873: the pass first writes the rows no writer recorded, trackers resolved as everywhere.
+        tracker_of=EntryTracker(config).of,
+        folders_holding=_folders_holding(config),
+    )
+    if not report.client_error and not report.backfill_error:
+        _settle_comparison(config, store, client, client_is_whole, on_refusal)
+    return report
+
+
+def awaits_comparison(config: Config) -> bool:
+    """Say whether the store waits for a first sweep: every deletion is refused until then.
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        ``True`` for a store put back from a backup, or never swept; ``False`` with no torrent client or no store.
+
+    Raises:
+        sqlite3.Error: ``acquire.db`` cannot be read.
+    """
+    if config.torrent.client_off() or config.acquire.db_path is None:
+        return False
+    with closing(ConcreteAcquireStore.read_only(Path(config.acquire.db_path))) as store:
+        return not store.compared
+
+
 def run(
     config: Config,
     settings: Settings,
@@ -174,6 +381,7 @@ def run(
     on_refusal: Callable[[str], None] | None = None,
     on_report: Callable[[dict[str, Any]], None] | None = None,
     silent: bool = False,
+    client_is_whole: bool = False,
 ) -> JobResult:
     """Run one seed-obligation sweep.
 
@@ -196,11 +404,13 @@ def run(
         probe: Looks after the trackers' health.
         on_refusal: Told why the sweep cannot run, in words.
         on_report: Told the report line (the sweep's figures, then the poll's).
+        client_is_whole: A person said that the client will hold no more than it does: a restored store is then swept
+            though torrents that owe are not in it.
         silent: Whether the pass tells nobody and leaves the trackers alone (K9, the first sweep).
 
     Returns:
         Code 0 with the sweep's figures; 1 with none when no torrent client or no acquire store
-        is configured, or the client failed (nothing was written).
+        is configured, when the client failed (nothing was written), or when a restored store expects more of it.
     """
     with (
         job_boundary(step_boundary, config, settings, event_bus=event_bus, build_torrent_client=True) as app_context,
@@ -224,17 +434,13 @@ def run(
         redis_publisher = None if silent else build_redis_publisher(app_context.event_bus, config.web, origin="cli")
         polled: dict[str, int] = {}
         try:
-            report = sweep_obligations(
+            report = _sweep(
+                config,
                 store,
                 app_context.torrent_client,
-                now=int(time.time()),
-                rule=DEFAULT_SEED_RULE,
-                event_bus=EventBus() if silent else app_context.event_bus,
-                scope=config.torrent.active_scope(),
-                economies=tracker_economies(config.tracker.providers),
-                # Row 873: the pass first writes the rows no writer recorded, trackers resolved as everywhere.
-                tracker_of=EntryTracker(config).of,
-                folders_holding=_folders_holding(config),
+                EventBus() if silent else app_context.event_bus,
+                client_is_whole=client_is_whole,
+                on_refusal=on_refusal,
             )
             sample_uploads(config, store, app_context.torrent_client, int(time.time()))
             if not silent:

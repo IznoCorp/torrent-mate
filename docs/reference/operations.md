@@ -323,7 +323,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | D8 | The data take-over: `personalscraper reprise --from <v0 data>`, its report read; the same with `--apply`, twice; then with `--verify` ([The data take-over](#the-data-take-over)) | the counts add up; **no obligation is left aside**; the second `--apply` carries 0; `--verify` breaks no rule | 3 s, 4 s, 3 s | stop the web, `personalscraper reprise --from <v0 data> --undo <the first reprise-before-… folder>`, start again at D5; v0's are untouched |
 | D8b | What the preprod holds that is kept: `pm2 stop personalscraper-preprod-watch` (and no tunnel still open there), then `<python> scripts/switchover_handover.py --since <follow id or date of his cut>`, **read by the operator**; the same with `--apply`, twice; then `--verify` ([The preprod's media and follows](#the-preprods-media-and-follows)) | the dry run names every folder, follow and torrent, and those that stay; the second `--apply` files nothing; `--verify` says « the handover holds » | seconds a folder on one volume | `personalscraper reprise --from <v0 data> --undo <the folder it printed>` puts v1's stores back; the files and torrents are moved back by hand from `handover.json` |
 | D9 | The tags of the torrents v0 left: `personalscraper torrents adopt`, read, then with `--apply`. It adds tags and nothing else: no torrent is paused, moved or removed | run again, it says 0 to mark; `personalscraper torrents-list` says the torrents and states of D3's list | *2 min* | none needed: v0 reads the `seed-pure` tag alone |
-| D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later**, and before D12: once the supervisor runs, it refuses a sweep by hand. D11 is done during the wait | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
+| D10 | The first sweep of the obligations: `personalscraper seed sweep --silent`; again **at least 30 minutes later**, and before D12: once the supervisor runs, it refuses a sweep by hand. D11 is done during the wait. Refused when fewer than half of the torrents v0 left open are in the client: look at the client first, then, when they are truly gone, add `--client-is-whole` | no obligation « breached »; each one closed is explained; the second report's `released` is read | 30 min, of waiting | as D8 |
 | D11 | `personalscraper library-catalogue-refresh`: the shows v0 filed since its own refresh have no catalogue yet, and would say no aired count until 6 h. A run reads 50 of them: it is run again until it says `remaining` 0. Then `personalscraper follow detect --dry-run`: what v1 would ask for at that hour (an episode aired since is asked too). The real one is `personalscraper follow detect`, which the supervisor runs at its hour (`follow-detect`, 3 h): it ends the follow of each finished show and film the library holds whole, names them on its run and sends one notice for all of them. The search that follows (3 h 10) takes every request carried from v0 once, whatever v0's last search date, a film not out yet excepted | nothing that v0's last detection did not ask, save what aired since; its last line says how many follows the real one would end and names them, **and the operator reads that list**: carried follows the library holds whole end on the first night (nine of 24 at the rehearsal of 2026-12-31) | 1 min a run, 37 s | as D8. **The last step after which going back loses nothing** |
 | D12 | The supervisor, with the tunnels and the schedules: `pm2 start ecosystem.config.js --only torrentmate-supervisor`; the preprod's again, stopped at D8b: `pm2 start personalscraper-preprod-watch`; then `pm2 save`. The search runs at 15:10 as well as at 3:10: started before 15:10, the first real search, and its downloads, are that afternoon's | both supervisors hold their lease; Système is green; its first tick opens a tunnel for what v0 left in flight and nothing else; within the hour the library's cards read French ([Scheduling](#scheduling): `suggestions-refresh` asks for their synopses by itself, twice for about 1,000 media) | *5 min* | [The way back](#the-way-back): from here it loses what v1 did |
 | D13 | Nothing to switch on: D3b carried cross-seed and RWK as the preprod holds them (his ruling of 2027-01-01); publication stays off (his ruling of 2026-12-26). Once production's supervisor runs, RWK is set to **« off » on the preprod** (in Réglages, « Mode de RWK »), so the 100 GB are not spent twice; the torrents it holds go on seeding there until their obligations end | c411's page shows cross-seed on, publication off; the Trackers page shows RWK with its room, no « no tag » nor « no folder »; the preprod's shows it off | *1 min* | — |
@@ -561,7 +561,9 @@ The code before 062 refuses a store at 062. To go back to it, the two apps stopp
 wrote beside the store (`<acquire store>.pre-migration-62.bak`), remove the store's `-wal` and `-shm` files, then start the
 previous code. What the pipeline wrote in `acquire.db` after the migration is lost with it (the asks, the grabs, the seeding
 obligations): go back the same day or repair forward. A torrent grabbed in between stays in the
-client with no obligation the restored store knows: list the client against the store before anything is deleted.
+client with no obligation the restored store knows: every deletion is refused until a sweep has read the client against it
+([Back from a backup](#back-from-a-backup)). The code before that guard has none: there, list the client against the
+store before anything is deleted.
 
 ## The backups
 
@@ -571,6 +573,7 @@ client with no obligation the restored store knows: list the client against the 
 | The first good snapshot of each ISO week | with it | `weekly/` | 8 weeks |
 | A snapshot with a name (`--label before-switchover`) | by hand | `labeled/` | for good |
 | The secrets, encrypted | with each new weekly, and with `--secrets` | `secrets/` | 8 archives |
+| The torrent client's own state, encrypted the same way | with each run of the snapshot | `client/` | 14 archives |
 | A copy of that whole folder on another disk | every week, by the machine's own media backup, outside this repository | the backup disk | as the folder |
 
 **What a snapshot covers.** Each store is copied through SQLite's backup API, its source opened read-only, then checked
@@ -585,9 +588,86 @@ newest daily into a temporary folder, compares each file with the manifest (size
 table), says whether every store of production's data folder is in it, and deletes what it extracted. Given a path, it checks
 that archive: the weekly copy's too.
 
-**Restoring data.** Stop the environment's supervisor, then its web. Check the archive, extract it (`tar -xzf`), set the
-current store aside **with its `-wal` and `-shm`**, put the archive's `v1/<store>` in its place, start the web, then the
-supervisor. A store of an older version migrates at that boot.
+**When a night brings no backup.** The snapshot says its own failures. One that never ran says nothing, so production's
+health check looks for the newest daily: older than 36 hours, or shorter than `INDEX.tsv` says, it reaches the Admins
+like any other service down.
+
+### Back from a backup
+
+The stores are then a day old, and the files, the torrent client and Plex are of today. **Until the first sweep has read
+the client against the restored store, every deletion is refused**: a torrent taken since the backup may owe seeding that
+the store has forgotten. In this order, with the environment's variables set (`PERSONALSCRAPER_ENV`,
+`PERSONALSCRAPER_CONFIG`, `PERSONALSCRAPER_ENV_FILE`):
+
+1. Stop the supervisor, then the web.
+2. Check the archive (`scripts/tm_snapshot_check.py <archive>`), then extract it (`tar -xzf`).
+3. Set the current store aside, out of the data folder, **with its `-wal`, its `-shm` and any `<store>.corrupt-*`**: while a
+   quarantined file is there, the store is refused whatever stands in its place. Leave the rest of the folder.
+4. Copy the archive's `v1/<store>` in its place. With every store lost, copy all of `v1/`, `.tm-environment` included (a
+   hidden file, which `*` leaves out), into an empty data folder.
+5. Every library disk mounted and the client answering with its torrents:
+   `personalscraper library-index --mode full`, **then** `personalscraper seed sweep --silent`. The first finds what was
+   filed since, so that nothing filed is fetched again. The second writes the missing obligations, finds each torrent's
+   folder and marks as ingested what is filed already, save a torrent in
+   archives, which the next ingest takes in again. It logs `seed_sweep_store_compared` once deletions are
+   possible again. A torrent the client is still checking holds its folder already, and gets its obligation once checked.
+   Until it succeeds, System's locks block says « Deletions: refused for now » with what is missing: the client silent,
+   a disk away, or **more than a tenth of the torrents that still owe missing** from the client (one is accepted of a few,
+   never all; a store no sweep ever read, the previous version's, is asked half). In that case nothing is swept at
+   all, since each missing torrent would be written as a broken obligation half an hour later. Put them back in the client;
+   when they will not come back, a person says so: `personalscraper seed sweep --silent --client-is-whole`.
+   Or the name of a torrent taken **in archives** (RAR) that may still owe fits no folder of the library: what its archives
+   weigh proves nothing alone. The log names it (`acquire.restored_store.unsettled`). It ends when its folder bears its title; else the same
+   `--client-is-whole` goes on without it.
+6. Start the web, then the supervisor. A store of an older version migrates when it is first opened. The supervisor asks
+   the sweep itself a minute after its start when step 5 was left out, but it may then search before the index is read.
+
+**The first start of the version that brings this guard** goes through the same door: no store has its mark yet, so deletions are
+refused until the sweep asked a minute after the start, and the interface says to try again in a few minutes. That one sweep
+reads the category folders of the disks, one disk after the other and one folder at a time, when the client holds a
+torrent, and asks the client the files of each: one listing a folder and one size a video. 4,000 videos in 1,700 folders are 0.1 s on an internal
+SSD; on a slow external disk, counting 15 ms for each (an estimate, never measured there), about a minute and a half. A torrent taken in
+archives with no known folder adds one reading of every medium's sheet.
+
+Lost for good: what people did between the backup and the loss (follows, requests, settings of their accounts, answers given,
+the journal of that day). The index and the obligations come back from the disks and the client.
+
+| What is lost | What to do | Measured on a small made-up library |
+| --- | --- | --- |
+| One store | the steps above; for `library.db` alone, step 5's index is enough | seconds, plus the full scan |
+| Every store | the steps above, step 4 with all of `v1/` | seconds, plus the full scan |
+| The settings or the secrets | « The secrets » below: restore, then put each file at its path; no store to touch | seconds, once the private key is at hand |
+| The whole machine | [`INSTALLATION.md`](INSTALLATION.md), the secrets, the disks, the torrent client **with its torrents** (« The torrent client's state » below), then the steps above, step 4 with all of `v1/` | as above, plus the installation |
+| A library disk | nothing at once: see below | |
+
+**A library disk that is away or dead.** Nothing is concluded from it: its titles stay owned, nothing of it is deleted, asked
+again or proposed, and each scan ends unfinished (exit 4). An empty disk mounted in its place is refused the same way, since
+its identity is another. Once the former one will not come back, say so:
+`personalscraper library-index --mode full --disk <id> --replaced` (with `--dry-run` first). From then on its files are
+looked for, and counted as gone after `indexer.scan.n_strikes_for_softdelete` full scans (3): **the episodes of followed shows are then asked again**, so pause the
+follows that should not be before it.
+
+**What no backup of this repository holds**, to keep by other means: the media themselves, the torrent client's settings, the LaunchAgents, the reverse proxy's and the
+tunnel's settings, and Plex's own library. Redis holds nothing that must survive.
+
+### The torrent client's state
+
+One `.torrent` and one `.fastresume` a torrent, and the queue: without them nothing seeds again, whatever the disks hold. They
+carry private announce addresses, so they are archived encrypted, to the certificate of « The secrets », and the plain snapshot
+never holds them. The client runs meanwhile and is only read. `TM_CLIENT_STATE` names the folder when it is not
+`~/Library/Application Support/qBittorrent/BT_backup`. No folder or no certificate is said in the log and is no alert;
+a folder that holds no torrent any more is one, and the earlier archives stay. `tm_snapshot_check.py` says how many torrents the
+newest archive holds. It supposes that the client keeps its resume data as files (its « Resume data storage type »), not in a database.
+
+**Putting it back**, the client **stopped, and before it is first started** on a new machine, since a client that starts empty
+writes its own state over it:
+
+```bash
+python3 tm_secrets_backup.py restore tm-client-<stamp>-<torrents>.tar.gz.cms --key torrentmate-backup.key --into client-back
+```
+
+Copy what `client-back/BT_backup/` holds into the client's own `BT_backup`. The disks must be mounted at the same paths. Start
+the client, and let it check its files before « Back from a backup », step 5.
 
 ### The secrets
 

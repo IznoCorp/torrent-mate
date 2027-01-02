@@ -24,6 +24,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from typing import Any
 
+    from personalscraper.conf.models.disks import DiskConfig
     from personalscraper.indexer.scanner import ScanRunResult
     from personalscraper.indexer.schema import DiskRow
 
@@ -116,6 +117,31 @@ def _refresh_fingerprints(conn: sqlite3.Connection, disk_ids: set[int], override
         conn.commit()
 
 
+def _take_replacement(conn: sqlite3.Connection, listed: Sequence[DiskConfig], label: str | None) -> bool:
+    """Give a disk said replaced its new identity, and say what the index held on the former one.
+
+    Args:
+        conn: The index, or its copy for a dry run.
+        listed: The configured disks.
+        label: The disk said replaced.
+
+    Returns:
+        Whether it was taken; the refusal is printed.
+    """
+    from personalscraper.indexer.commands._bootstrap import ReplacedDiskRefused, adopt_replaced_disk  # noqa: PLC0415
+
+    try:
+        for one in listed:
+            if one.id == label:
+                held = adopt_replaced_disk(conn, one)
+                typer.echo(t("cli_library.indexer_scan.disk_replaced", disk=one.id, files=held), err=True)
+                return True
+        raise ReplacedDiskRefused(f"{label} is not a configured disk")
+    except ReplacedDiskRefused as exc:
+        typer.echo(t("cli_library.indexer_scan.disk_not_replaced", reason=str(exc)), err=True)
+        return False
+
+
 def library_index_command(
     *,
     mode: str = "full",
@@ -128,6 +154,7 @@ def library_index_command(
     config_path: Path | None = None,
     confirm_bulk_change: bool = False,
     rebuild: bool = False,
+    replaced: bool = False,
     event_bus: EventBus,
 ) -> int:
     """Run an indexer scan (full / quick / incremental / enrich) and print a JSON summary.
@@ -165,6 +192,8 @@ def library_index_command(
         rebuild: When ``True`` (``--rebuild``), bypass the corrupt-DB refusal:
             quarantine the existing DB if any and create a fresh one, then run
             a full Stage-A rescan from scratch.  DESIGN §17.1.
+        replaced: When ``True`` (``--replaced``), *disk* is a new volume in the place of one that will not come
+            back: its identity is taken before the walk. Wants *disk* and the full mode.
         event_bus: Required :class:`~personalscraper.core.event_bus.EventBus`
             threaded from the launchd command boundary. The scanner emits
             :class:`LibraryScanCompleted` once per call; the bus is also
@@ -244,6 +273,10 @@ def library_index_command(
         typer.echo(t("cli_library.indexer_scan.backfill_requires_enrich"), err=True)
         return 1
 
+    if replaced and (disk is None or scan_mode is not ScanMode.full):
+        typer.echo(t("cli_library.indexer_scan.replaced_requires_disk"), err=True)
+        return 1
+
     from contextlib import ExitStack, closing  # noqa: PLC0415
 
     # --- Acquire writer lock ---
@@ -310,6 +343,10 @@ def library_index_command(
                     # read: its first scan walks it (row 728).
                     if not disk_table_empty:
                         disks_bootstrapped += indexer_cli._register_newly_listed_disks(conn, cfg.disks)
+
+                # --- A disk said replaced takes its new identity (on the copy, for a dry run) ---
+                if replaced and not _take_replacement(conn, cfg.disks, disk):
+                    return 1
 
                 # --- Resolve disk list from the ``disk`` table ---
                 conn.row_factory = sqlite3.Row

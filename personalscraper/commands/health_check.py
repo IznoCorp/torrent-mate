@@ -177,6 +177,7 @@ def health_check(
             *_check_stuck_lock(state, max_run_minutes),
             *_check_unmounted_disks(state),
             *_check_media_owed(state),
+            *health_check_job.check_own_backup(),
         ]
 
     result = health_check_job.run(

@@ -413,6 +413,7 @@ export function pipelineRoutes(): MockRoute[] {
           watcherPausedAgeS: ageSince(state.watcherPausedSince),
         },
         sweep: { status: SWEEP_READY, ageS: ageSince(scenario().now), orphans: state.tmpOrphans },
+        deletionsHeld: null,
       };
     }),
   ];

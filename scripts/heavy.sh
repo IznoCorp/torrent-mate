@@ -526,7 +526,11 @@ weighed_table() {
     real_table
 }
 
-# The pids whose environment carries this run's tag.
+# The pids that carry this run's mark: its tag in their environment, or, where there is no /proc, the
+# file the run was started with open. macOS no longer shows the environment of its own programs (27.2,
+# 2027-01-02: `ps -E` names the tag of a Node and not that of a `sleep`), and a descriptor inherited by
+# a double fork survives `setsid` and every `exec`. A program that closes what it inherits (a Python
+# child) is still found by its tag when it is no program of Apple's, and by its parent otherwise.
 tagged_pids() {
     if [ -r /proc/self/environ ]; then
         for environ in /proc/[0-9]*/environ; do
@@ -538,6 +542,7 @@ tagged_pids() {
     else
         ps -E -ww -Ao pid=,command= 2>/dev/null |
             awk -v tag="$RUN_TAG" '{ for (i = 2; i <= NF; i++) if ($i == tag) { print $1; break } }'
+        command -v lsof > /dev/null 2>&1 && lsof -nPwt -- "$tree.held" 2>/dev/null
     fi
 }
 
@@ -626,7 +631,7 @@ reap_run() {
     done
     signal_run KILL
     child=""
-    rm -f "$tree"
+    rm -f "$tree" "$tree.held"
 }
 
 # How many browsers and how much % CPU the run's rows on stdin hold. A browser
@@ -829,14 +834,15 @@ say "$WHO starts after $(( $(date +%s) - ASKED )) s waiting ($left of $BUDGET_CO
 # finds the descendants that leave the group.
 mkdir -p "${tree%/*}" 2>/dev/null
 : > "$tree"
+: > "$tree.held"
 set -m
 # Each of these replaces itself with the next: the run's pid is the command's.
 low="nice -n 15"
 command -v taskpolicy > /dev/null 2>&1 && low="$low taskpolicy -c utility"
 if [ -n "$CALLER_LC_ALL" ]; then
-    $low env "$RUN_TAG" "LC_ALL=$CALLER_LC_ALL" "$@" &
+    $low env "$RUN_TAG" "LC_ALL=$CALLER_LC_ALL" "$@" 9< "$tree.held" &
 else
-    $low env -u LC_ALL "$RUN_TAG" "$@" &
+    $low env -u LC_ALL "$RUN_TAG" "$@" 9< "$tree.held" &
 fi
 child=$!
 set +m

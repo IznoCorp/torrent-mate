@@ -801,8 +801,9 @@ class ObligationSweepReport:
         written_absent: ``unknown`` rows the back-fill wrote, marked absent, for a filed torrent gone
             from the client.
         backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
-        backfill_error: ``True`` when the back-fill failed (a store read raised, or a row it owed could not
-            be written): it wrote what it had written, and the pass judged the rows as before.
+        backfill_error: ``True`` when the back-fill failed (the client did not list its torrents, a store read
+            raised, or a row it owed could not be written): it wrote what it had written, and the pass judged the rows
+            as before.
         files_unknown: Obligations whose files could not be told there or gone (a volume not mounted, a save
             folder gone, a listing refused, a lost seed the client did not list): left as they were.
     """
@@ -982,7 +983,7 @@ def sweep_obligations(
         backfilled=backfill.backfilled,
         written_absent=backfill.written_absent,
         backfill_skipped=backfill.skipped,
-        backfill_error=backfill_error or backfill.failed > 0,
+        backfill_error=backfill_error or backfill.failed > 0 or backfill.unread,
     )
     marks = LossMarks(store)
     marks.forget_closed([row.id for row in open_rows if row.id is not None])

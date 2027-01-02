@@ -161,6 +161,8 @@ DESTROYING = (
     "personalscraper/api/torrent/_contracts.py",
     "personalscraper/acquire/delete_authority.py",
     "personalscraper/acquire/obligations.py",
+    "personalscraper/acquire/client_comparison.py",
+    "personalscraper/acquire/restored_store.py",
     "personalscraper/acquire/entry_tracker.py",
     "personalscraper/acquire/entry_settlement.py",
     "personalscraper/acquire/file_footprint.py",
