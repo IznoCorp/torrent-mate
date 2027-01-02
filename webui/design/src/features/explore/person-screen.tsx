@@ -15,7 +15,7 @@ import { useAhead, useBothKinds } from "./pages";
 import { AheadRow, AsideRow, ExploreFrame, Head, Meter, Note } from "./parts";
 import { personQuery, personTitlesQuery, type Section } from "./queries";
 import { kept, tallied, viewed } from "./shape";
-import { NothingThere, ReadingPosters, TitleList } from "./title-list";
+import { NothingThere, PageUnread, ReadingPosters, TitleList } from "./title-list";
 import type { ExploreTitle, Job, Kind, Person } from "./types";
 import { changed, type ExploreView, type Part } from "./view";
 
@@ -87,7 +87,7 @@ export function PersonScreen({ id, view, onView, onOpen, follows }: PersonProps)
   if (person.isError) {
     return (
       <ExploreFrame screenKey="person" head={null}>
-        <SurfaceError subject={t("screens.explore.personSubject")} failure={person.error} onRetry={() => void person.refetch()} />
+        <PageUnread page="person" subject={t("screens.explore.personSubject")} failure={person.error} onRetry={() => void person.refetch()} />
       </ExploreFrame>
     );
   }

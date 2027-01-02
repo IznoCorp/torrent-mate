@@ -4458,6 +4458,13 @@
       "possessionUnknown": "The library could not be read: what it already holds may not be marked.",
       "incomplete": "The list stops before the end of the catalogue: a title of the library may be missing.",
       "filtered": "No title in this filter.",
+      "notYet": "No title in this filter among those read so far: the rest may hold some.",
+      "notKnown": {
+        "person": "The catalogue does not know this person.",
+        "studio": "The catalogue does not know this studio.",
+        "network": "The catalogue does not know this network.",
+        "saga": "The catalogue does not know this saga."
+      },
       "noneSaid": "The catalogue names none here.",
       "none": "No known title.",
       "only": {

@@ -4458,6 +4458,13 @@
       "possessionUnknown": "La médiathèque n’a pas pu être lue : ce qui s’y trouve déjà n’est peut-être pas marqué.",
       "incomplete": "La liste s’arrête avant la fin du catalogue : un titre de la médiathèque peut manquer.",
       "filtered": "Aucun titre dans ce filtre.",
+      "notYet": "Aucun titre de ce filtre dans ce qui est déjà lu : la suite peut en contenir.",
+      "notKnown": {
+        "person": "Le catalogue ne connaît pas cette personne.",
+        "studio": "Le catalogue ne connaît pas ce studio.",
+        "network": "Le catalogue ne connaît pas cette chaîne.",
+        "saga": "Le catalogue ne connaît pas cette saga."
+      },
       "noneSaid": "Le catalogue n’en cite aucun ici.",
       "none": "Aucun titre connu.",
       "only": {
