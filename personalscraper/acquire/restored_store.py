@@ -33,7 +33,7 @@ class PlacedAgain:
 
     Attributes:
         whole: Whether every torrent in question was looked for; ``False`` keeps the store unknown.
-        filed: The torrents whose every video is in one folder of the library, each with that folder.
+        filed: The torrents the library holds, each with its folder: every video there, or its obligation names it.
     """
 
     whole: bool
@@ -63,11 +63,15 @@ def place_again(
     Returns:
         What was found.
     """
-    whole, filed = True, []
+    whole, filed = True, list[tuple["TorrentItem", Path]]()
     try:
         held = scoped(client.get_completed(), scope)
         rows = {row.info_hash.lower(): row for row in store.seed.list_unreleased()}
         asked = {one.hash.lower(): one for one in held if not is_ratio(one) and _unplaced(rows.get(one.hash.lower()))}
+        for item in held:
+            row = rows.get(item.hash.lower())
+            if row is not None and row.cross_seed_of is None and row.dispatched_path and not _unplaced(row):
+                filed.append((item, Path(row.dispatched_path)))
         videos = {
             info_hash: {size for name, size in client.list_files(item.hash) if is_filed_video(PurePosixPath(name))}
             for info_hash, item in asked.items()

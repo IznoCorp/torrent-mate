@@ -1450,6 +1450,9 @@ class StrictDeletePermit:
                 if self._awaits_client and not is_compared(conn, self._db_path):
                     raise ObligationsUnreadable(NOT_COMPARED)
                 return _decide(_SeedSubStore(conn), path, self._economies_now(), say=log.warning)
+        except ObligationsUnreadable as exc:
+            log.warning("acquire.delete_authority.store_not_compared", path=str(path), error=str(exc))
+            raise
         except Exception as exc:
             log.warning(
                 "acquire.delete_authority.store_unreadable",

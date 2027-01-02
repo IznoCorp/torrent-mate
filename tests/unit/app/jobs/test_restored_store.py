@@ -167,12 +167,13 @@ def test_a_folder_the_restored_store_names_and_that_moved_is_found_again(world: 
     assert isinstance(world.ask(moved), _Veto)
 
 
-def test_what_is_filed_already_is_not_taken_in_again(world: _World, tmp_path: Path) -> None:
+@pytest.mark.parametrize("names", [("acquire.db",), ("acquire.db", "library.db")], ids=["index of today", "old index"])
+def test_what_is_filed_already_is_not_taken_in_again(world: _World, tmp_path: Path, names: tuple[str, ...]) -> None:
     """The journal of the ingest is as old as the store: what the library holds whole is written in it."""
     _backed_up(world, tmp_path / "kept")
     world.client.held = True
     _filed(world)
-    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+    _restored(world, tmp_path / "kept", *names)
 
     world.sweep()
 

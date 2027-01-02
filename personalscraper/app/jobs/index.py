@@ -33,6 +33,7 @@ def run(
     config_path: Path | None = None,
     confirm_bulk_change: bool = False,
     rebuild: bool = False,
+    replaced: bool = False,
 ) -> JobResult:
     """Run one indexer scan; the scan prints its own JSON summary.
 
@@ -53,6 +54,7 @@ def run(
         config_path: The configuration the scan loads; ``None`` resolves the standard one.
         confirm_bulk_change: Bypass the bulk-change freeze guard.
         rebuild: Quarantine a corrupt database and rebuild it.
+        replaced: *disk* is a new volume in the place of one that will not come back.
 
     Returns:
         The scan's code, with no counts; ``incomplete`` when the scan says it did not read all it was
@@ -84,6 +86,7 @@ def run(
             config_path=config_path,
             confirm_bulk_change=confirm_bulk_change,
             rebuild=rebuild,
+            replaced=replaced,
             event_bus=event_bus,
         )
     finally:
