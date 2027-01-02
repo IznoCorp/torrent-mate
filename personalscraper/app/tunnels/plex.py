@@ -103,6 +103,7 @@ from personalscraper.maintenance.plex_guard import (
     provider_guids,
 )
 from personalscraper.nfo_utils import glob_nfo_candidates
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
@@ -591,6 +592,7 @@ class PlexMatchRung:
                 f"the NFO of {folder.name} names no id to compare with Plex's match",
                 code=RunErrorCode.NFO_NO_ID,
                 params={"folder": folder.name},
+                step_reason=StepReason(StepReasonCode.NFO_NO_ID, {"name": folder.name}),
             )
         if finding.state == STATE_PLEX_ERROR:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")

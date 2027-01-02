@@ -3097,7 +3097,7 @@
       "grabFailed": {
         "fetch_failed": "Une release a été trouvée, mais son fichier torrent n'a pas pu être téléchargé. Nouvel essai à la prochaine passe.",
         "client_refused": "Une release a été trouvée, mais le client torrent ne l'a pas prise. Nouvel essai à la prochaine passe.",
-        "key_refused": "Une release a été trouvée, mais le tracker a refusé l'identifiant : à corriger dans les réglages.",
+        "key_refused": "Une release a été trouvée, mais le tracker a refusé l'identifiant : à corriger dans Trackers.",
         "already_in_client": "La release trouvée est déjà dans le client torrent pour un autre usage : elle n'a pas été reprise.",
         "unverifiable": "Le fichier torrent de la release trouvée n'a pas pu être vérifié : elle n'a pas été prise.",
         "no_seeders": "Une release a été trouvée, mais plus personne ne la partage.",
@@ -3113,6 +3113,12 @@
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
         "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche.",
         "off_profile": "La release que vous avez choisie n'est plus acceptée par le profil de ce titre : elle n'a pas été prise. Choisissez-en une autre, ou changez son profil."
+      },
+      "searchUnread": {
+        "silent": "La dernière recherche n'a eu de réponse d'aucun tracker",
+        "partly": "Une partie des trackers n'a pas répondu à la dernière recherche, et les autres n'avaient rien",
+        "not_asked": "La dernière recherche n'a interrogé aucun tracker : ils sont mis de côté après des échecs",
+        "failed": "La dernière recherche s'est arrêtée sur une erreur"
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
@@ -4773,6 +4779,7 @@
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
       "waitingUntimed": "en attente",
+      "stoppedUntimed": "arrêté",
       "nowSince_one": "en cours depuis {{count}} min",
       "nowSince_other": "en cours depuis {{count}} min",
       "nowJustNow": "en cours depuis peu",
@@ -4835,6 +4842,7 @@
         "read_only_one": "Il repart seul dès que ce disque accepte l'écriture.",
         "read_only_other": "Il repart seul dès que ces disques acceptent l'écriture."
       },
+      "diskFull": "Le disque {{disk}}, où ce média est déjà rangé, n'a pas la place de le recevoir ({{size}}). Il est rangé seul dès que la place y est faite.",
       "clientRefusals": {
         "banned": "qBittorrent bloque pour un temps l'adresse de TorrentMate, après trop de connexions refusées : ce parcours attend. Il reprend seul une fois ce blocage levé.",
         "login": "qBittorrent refuse l'identifiant ou le mot de passe enregistré : ce parcours attend. Il reprend seul une fois la connexion acceptée, au plus une heure après la correction."
@@ -5673,6 +5681,7 @@
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
       "replacing": "Cette acquisition remplace la version en place : elle reste dans la médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "replaced": "Cette acquisition a pris la place de la version que la médiathèque possédait.",
       "takenFree": "Téléchargement gratuit : le tracker ne le compte pas.",
       "takenCounted": "Le tracker compte {{size}} pour ce téléchargement.",
       "takenUncounted": "Le tracker ne dit pas s'il compte ce téléchargement."
@@ -7539,6 +7548,7 @@
       "settings_unread": "Le travail n'a pas pu commencer : les réglages de l'application sont illisibles ou refusés. Aucun fichier n'a été touché. Corrigez-les, puis relancez.",
       "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
       "not_a_medium": "« {{name}} » est resté tel quel dans « {{directory}} » : rien ne dit que c'est un film ou une série, aucun fichier n'a été touché. Si c'en est un, placez-le, dans son propre dossier, sous « {{movies}} » (film) ou « {{shows}} » (série) : il sera repris tout seul. Dans tous les cas, abandonnez ce parcours.",
+      "nfo_no_id": "« {{name}} » : sa fiche ne porte aucun identifiant, impossible de dire si Plex l'a bien reconnu. Corrigez son identification, puis relancez.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -7559,7 +7569,8 @@
         "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
         "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
         "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
-        "no_torrent_client": "Aucun client de torrents n'est configuré",
+        "no_torrent_client": "Aucun client de torrents n'est configuré : rien ne peut être copié. Configurez-en un, puis relancez.",
+        "torrent_not_completed": "Le téléchargement n'est pas terminé dans le client de torrents : impossible de le copier. Laissez-le finir, puis relancez.",
         "client_off": "Le client de torrents est désactivé : aucun téléchargement à récupérer",
         "client_locked_out": "Le client de torrents a verrouillé l'accès",
         "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
@@ -7644,6 +7655,8 @@
         "root_videos_kept_other": "{{name}} : {{count}} vidéos à la racine, aucune retirée sans fusion prouvée",
         "merge_identity_unverified": "{{name}} : pas fusionné dans le dossier qui porte déjà son nom, leur identité n'a pas pu être vérifiée",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "key_refused": "Identification impossible : {{providerSaid}} refuse la clé enregistrée. Remplacez-la dans Réglages, puis relancez.",
+        "question_unwritten": "L'identification demande votre choix, mais la question n'a pas pu être enregistrée. Relancez l'étape : elle sera posée à nouveau.",
         "join_name_taken": "{{name}} : pas réuni avec {{newName}}, rien n'a été déplacé. Les deux dossiers ont un fichier du même nom : {{filesSaid}}",
         "artwork_failed": "{{name}} : visuels non téléchargés ({{errorClass}})",
         "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
@@ -7822,10 +7835,19 @@
         "ingest": {
           "size_differs": {
             "unknown": "la vidéo n'a pas sa taille entière sur le disque ; reprend seul quand elle l'aura"
+          },
+          "no_torrent_client": {
+            "unknown": "aucun client de torrents n'est configuré ; configurez-en un, puis relancez"
+          },
+          "torrent_not_completed": {
+            "unknown": "téléchargement pas terminé ; laissez-le finir, puis relancez"
           }
         },
         "not_a_medium": {
           "unknown": "ni film ni série reconnu, laissé tel quel"
+        },
+        "nfo_no_id": {
+          "unknown": "sa fiche ne porte aucun identifiant à comparer ; corrigez son identification"
         },
         "scrape": {
           "identity_mismatch": {
@@ -7878,6 +7900,12 @@
           },
           "library_folder_taken": {
             "unknown": "un autre dossier porte déjà ce nom ; réglez-le d'abord, ou changez d'identité"
+          },
+          "key_refused": {
+            "unknown": "{{providerSaid}} refuse la clé enregistrée ; remplacez-la, puis relancez"
+          },
+          "question_unwritten": {
+            "unknown": "la question n'a pas pu être enregistrée ; relancez, elle sera posée"
           },
           "piece_held": {
             "bonus": "un bonus, pas l'œuvre elle-même",

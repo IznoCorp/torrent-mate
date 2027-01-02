@@ -14,7 +14,7 @@ from contextlib import nullcontext
 import pytest
 
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
-from personalscraper.api.metadata._base import SearchResult
+from personalscraper.api.metadata._base import MediaDetails, SearchResult
 from personalscraper.app.acquisition.search import ProviderSearch
 from personalscraper.app.acquisition.search_cache import SearchResultCache
 from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode
@@ -398,3 +398,96 @@ def test_a_year_typed_after_the_title_finds_the_film_of_that_year(query: str, fi
     page = _service(_ByTitle(films, []), _Tvdb()).search(_ACTOR, query, kind="movie")
     assert str(page.results[0].provider_id) == first
     assert len({one.provider_id for one in page.results}) == len(page.results), "each film once"
+
+
+class _WithDetails(_Tmdb):
+    """A TMDB that knows the IMDb id of some films, and counts how often it is asked for one."""
+
+    def __init__(self, movies: list[SearchResult], imdb: dict[str, str], *, silent: bool = False) -> None:
+        """Hold the films.
+
+        Args:
+            movies: What a search answers.
+            imdb: The IMDb id of each film that has one.
+            silent: Whether a film's details are refused.
+        """
+        super().__init__(movies, [])
+        self._imdb = imdb
+        self._silent = silent
+        self.read: list[str] = []
+
+    def get_movie(self, movie_id: str | int) -> MediaDetails:
+        """Answer a film's details.
+
+        Args:
+            movie_id: The film.
+
+        Returns:
+            Its details, with its IMDb id when it has one.
+
+        Raises:
+            ApiError: When the details are refused.
+        """
+        self.read.append(str(movie_id))
+        if self._silent:
+            raise ApiError("tmdb", 503, "unavailable")
+        known = {"imdb": self._imdb[str(movie_id)]} if str(movie_id) in self._imdb else {}
+        return MediaDetails(
+            provider="tmdb", provider_id=str(movie_id), title="Paper Lanterns", year=1992, external_ids=known
+        )
+
+
+_TWICE = [_movie("41", "Paper Lanterns", 1992, 30.0), _movie("42", "Paper Lanterns", 1992, 1.0)]
+
+
+@pytest.mark.parametrize(
+    ("imdb", "silent", "shown"),
+    [
+        pytest.param({"41": "tt0000041", "42": "tt0000041"}, False, [41], id="one id of another source: one film"),
+        pytest.param({"41": "tt0000041", "42": "tt0000042"}, False, [41, 42], id="two ids: two films"),
+        pytest.param({"41": "tt0000041"}, False, [41, 42], id="one says none: nothing proves it"),
+        pytest.param({}, False, [41, 42], id="none says any: nothing proves it"),
+        pytest.param({"41": "tt0000041", "42": "tt0000041"}, True, [41, 42], id="not read: nothing proves it"),
+    ],
+)
+def test_a_film_the_provider_lists_twice_is_shown_once_only_when_an_identifier_proves_it(
+    imdb: dict[str, str], silent: bool, shown: list[int]
+) -> None:
+    """« Les Misérables » (1992) stood twice in the search: a same title and year is no proof, a shared id is."""
+    page = _service(_WithDetails(_TWICE, imdb, silent=silent), _Tvdb()).search(_ACTOR, "paper lanterns", kind="movie")
+
+    assert [one.provider_id for one in page.results] == shown
+    assert page.total == len(shown)
+
+
+@pytest.mark.parametrize(("followed", "shown"), [(set(), 41), ({41}, 41), ({42}, 42)])
+def test_a_film_listed_twice_keeps_the_number_it_is_followed_under(followed: set[int], shown: int) -> None:
+    """Shown under its other number, a film already followed offered to be followed again."""
+    lookup = _BatchLookup(followed=followed)
+    tmdb = _WithDetails(_TWICE, {"41": "tt0000041", "42": "tt0000041"})
+
+    page = _service(tmdb, _Tvdb(), follows=lookup).search(_ACTOR, "paper lanterns", kind="movie")
+
+    assert [(one.provider_id, one.followed) for one in page.results] == [(shown, bool(followed))]
+    assert page.total == 1
+
+
+def test_films_of_other_names_or_years_are_never_read_one_by_one() -> None:
+    """The proof costs a read a film: only two films of one name and one year are asked for it."""
+    tmdb = _WithDetails(
+        [_movie("41", "Paper Lanterns", 1992), _movie("43", "Paper Lanterns", 2012), _movie("44", "Paper Boats", 1992)],
+        {},
+    )
+
+    _service(tmdb, _Tvdb()).search(_ACTOR, "paper lanterns", kind="movie")
+
+    assert tmdb.read == []
+
+
+def test_a_name_many_films_bear_is_not_read_without_end() -> None:
+    """Ten films of one name and one year cost no more reads than the bound."""
+    tmdb = _WithDetails([_movie(str(50 + at), "Paper Lanterns", 1992) for at in range(10)], {})
+
+    _service(tmdb, _Tvdb()).search(_ACTOR, "paper lanterns", kind="movie")
+
+    assert len(tmdb.read) == 4

@@ -39,15 +39,15 @@ import { withStops } from "./follow-stop";
 import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
-import { costDoor, costDoorBesideProfile, nothingToTakeWord, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, nothingToTakeWord, waitsForAPick, liftedByProfile } from "../../lib/follow-outcome";
 import { failureInWords, asksAnother, asksAudio, asksYear, abandonedInPlace, tooShort } from "../../lib/reasons";
 import {
-  heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
+  heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait, asksSomebody, failedStepOf, goesOnAlone,
 } from "../../lib/arrival-slots";
-import { originLine, plexChip, plexFoundNothing, plexNoSection, plexTitleSuspect } from "./card-markup";
+import { keyRefusedOnly, originLine, plexChip, plexFoundNothing, plexNoSection, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { askedOnce } from "./request-drop";
-import { opensProfile } from "./todo-order";
+import { causeOf, opensProfile } from "./todo-order";
 import { journeyItem, journeysOf, type JourneysHeld } from "./journeys";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
@@ -123,6 +123,10 @@ export type FollowFacts = {
   toResolve: boolean;
   /** Blocked with no staged folder behind it: the door is the quality profile, never the identification (row 615). */
   toProfile: boolean;
+  /** Whether the profile can lift any of what the last search refused: false, its door is offered nowhere. */
+  profileHelps?: boolean;
+  /** Whether every tracker refused the identifier: its way out is Trackers. */
+  keyRefused?: boolean;
   /**
    * A cost limit of the configuration refused every release of its last search: the setting that lifts it, with the
    * door's words. The quality profile lifts none of it. Null otherwise.
@@ -323,8 +327,9 @@ function decisionJourneyOf(decisions: Decisions | undefined, folder: string): st
  */
 function failuresOf(answer: AcquisitionQueue | undefined, subject: MediumTarget, several: boolean): string[] {
   const said = (answer ? answeringStops(answer, subject.own) : []).flatMap((one) => {
-    if (one.failedStep === undefined) return [];
-    const failure = failureInWords(one.failedStep, one.failedReason);
+    const step = failedStepOf(one);
+    if (step === undefined) return [];
+    const failure = failureInWords(step, one.failedReason);
     return [several ? i18next.t("panels.follow.ofItem", { item: journeyItem(one), said: failure }) : failure];
   });
   return [...new Set(said)];
@@ -504,7 +509,7 @@ function stoppedOn(card: QueueCard): boolean {
   if (ladder.length === 0 || card.closure != null || card.foundNothing || triageWait(card) !== null || heldUp(card) !== null) return false;
   const rung = ladder[currentRung(ladder)];
   // A MATCH TO CONFIRM ASKS HIM, and is drawn as what waits.
-  return rung.state === "blocked" && rung.reason !== "plex_match";
+  return rung.state === "blocked" && !asksSomebody(rung) && !goesOnAlone(rung);
 }
 
 /** Whether a card's ladder has not passed its last rung. */
@@ -664,8 +669,11 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const offered = arrival ?? standingCards.find((card) => ASKED_ONCE.has(card.requester?.via ?? ""));
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
   // « RÉSOUDRE » IS THE CARD'S FOOT'S OWN DERIVATION (R43, one card, one behaviour): a card the triage leaves alone
-  // is read, never resolved (`causeOf`).
-  const resolving = resolvable.filter(subject.own).filter((one) => !leftByTheTriage(one));
+  // is read, never resolved (`causeOf`). NOR IS ONE THAT WAITS ON A DISK OR A SERVICE: there is no identity to choose,
+  // and the act led the panel of a medium that goes on by itself.
+  const blockedOwn = resolvable.filter(subject.own).filter((one) => causeOf(one) === "resolve");
+  // A REFUSED IDENTIFIER IS CORRECTED IN TRACKERS: such a card has no identity to pick.
+  const resolving = blockedOwn.filter((one) => !keyRefusedOnly(one));
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
   // EVERY RELEASE OF THE LAST SEARCH WAS REFUSED, and by what: the card's own answer, else its follow's.
@@ -724,6 +732,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     toTake,
     toResolve,
     toProfile,
+    keyRefused: blockedOwn.some(keyRefusedOnly),
+    profileHelps: liftedByProfile(lastRefusals),
     costDoor: allRefused ? costDoor(lastRefusals, i18next.t) : null,
     // NOT ONLY WHERE THE LAST SEARCH REFUSED THEM: the releases kept outlive one that concludes nothing.
     toPick: !toTake && waitsForAPick(lastRefusals),
@@ -747,8 +757,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     errorMedium: oneRemovalOf(stops, subject),
     setAsideMedium: answer ? oneRemovalOf(setAsideCards(answer), subject) : null,
     setAsideJourneyId: answer ? oneIdOf(setAsideCards(answer), subject, "journeyId") : null,
-    resolveMedium: oneMediumOf(resolvable, subject),
-    resolveJourney: oneIdOf(resolvable, subject, "journeyId"),
+    resolveMedium: oneMediumOf(resolving, subject),
+    resolveJourney: oneIdOf(resolving, subject, "journeyId"),
     closure: closed === undefined ? null : closed.title,
     journeyId: oneIdOf(stops, subject, "journeyId"),
     closureJourneyId: closed?.journeyId ?? null,

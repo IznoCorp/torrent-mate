@@ -93,6 +93,7 @@ export function causeOf(card: QueueCard): TodoCause {
  * screen lists none for it (the server stores no rejected candidate), so a door to it would promise what it cannot
  * show: the profile is what the operator can change (row 615, the auditor's order of 2026-12-22). Any other block with
  * no folder (a broken tracker key, a failed grab) keeps its own door: the profile lifts none of them.
+ * Where the profile refused nothing (every release another medium, already tried…), `todoActs` offers no door to it.
  *
  * @param card A card of « À traiter ».
  * @returns True when the card's door is the quality profile screen.
