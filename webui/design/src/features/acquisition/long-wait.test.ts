@@ -117,6 +117,12 @@ describe("the count of « À traiter »", () => {
     expect([figures.yours, figures.all, figures.resolve]).toEqual([count, 1, 0]);
   });
 
+  it("comes after everything that stops something, a closure with no time included", () => {
+    const closed = { title: "Closed", closure: { reason: "abandoned", at: null } } as never;
+    const drawn = orderTodoItems([closed], [], "all", "urgency", "", [], [], undefined, [WAIT]);
+    expect(drawn.map((item) => item.wait?.key)).toEqual([undefined, "tvdb:42"]);
+  });
+
   it("orders it by its last aired episode", () => {
     const [older, newer] = [WAIT, { ...WAIT, key: "tvdb:43", lastAired: "2023-01-01" }];
     const keys = (sort: "newest" | "oldest") => orderTodoItems([], [], "all", sort, "", [], [], undefined, [older, newer]).map((item) => item.wait?.key);

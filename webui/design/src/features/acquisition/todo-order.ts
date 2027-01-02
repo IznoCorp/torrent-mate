@@ -38,10 +38,12 @@ const EXTERNAL_CAUSE: Record<string, TodoCause> = {
   client_unreachable: "unreachable",
 };
 
-// The urgency groups: his judgement, the engine's own lifts, the closures.
+// The urgency groups: his judgement, the engine's own lifts, the closures, then the shows proposed to leave, which
+// stop nothing.
 const JUDGEMENT = 0;
 const EXTERNAL = 1;
 const CLOSED = 2;
+const PROPOSED = 3;
 const GROUP: Record<TodoCause, number> = {
   resolve: JUDGEMENT, plex: JUDGEMENT, step: JUDGEMENT,
   disks: EXTERNAL, ratio: EXTERNAL, unreachable: EXTERNAL,
@@ -154,7 +156,8 @@ const OUTAGE_CAUSE: TodoCause = "unreachable";
 // THE TRIGGER'S HOLD IS AN EXTERNAL CAUSE: its downloads leave on their own once it is back on. No filter
 // names it yet — « Tout » keeps it, and its group is the external causes'.
 // A LOST SEED LIFTS ON NO WAIT: its files come back, or its torrent goes, by his hand. No filter names it
-// either, and it stands with what needs his judgement. SO DOES A SHOW PROPOSED TO LEAVE.
+// either, and it stands with what needs his judgement. A SHOW PROPOSED TO LEAVE comes last: nothing waits
+// on the answer, and no filter names it.
 
 /**
  * An item's cause, as the filter names it.
@@ -170,13 +173,14 @@ function causeOfItem(item: TodoItem): TodoCause | undefined {
 
 /**
  * An item's urgency group: its cause's, the external causes' for the trigger's hold, his judgement's for a
- * lost seed or a show proposed to leave.
+ * lost seed, the last for a show proposed to leave.
  *
  * @param item The item.
  * @returns The group.
  */
 function groupOf(item: TodoItem): number {
-  if (item.lost || item.wait) return JUDGEMENT;
+  if (item.wait) return PROPOSED;
+  if (item.lost) return JUDGEMENT;
   const cause = causeOfItem(item);
   return cause === undefined ? EXTERNAL : GROUP[cause];
 }
