@@ -106,6 +106,8 @@ export function followReasons(follow: Follow, scheduled: string | null | undefin
       // THE FOLLOW'S OWN DATE WHEN THE PASS SKIPS IT, the scheduler's next fire otherwise (row 611, § 13).
       : awaited ? [nextSearchSentence(follow, scheduled)]
         // « CHERCHÉ, RIEN TROUVÉ » IS NEVER SAID OVER A RELEASE FOUND. // french-ok: the UI's words
-        : follow.status === "pending" && !found ? [outcomeSentence(follow, t), nextSearchSentence(follow, scheduled)] : []),
+        // NOR OVER ONE TAKEN: where the grab's own sentence says what became of it, the search's says nothing more.
+        : follow.status === "pending" && !found
+          ? [follow.grabFailed == null ? outcomeSentence(follow, t) : null, nextSearchSentence(follow, scheduled)] : []),
   ].filter((text): text is string => Boolean(text));
 }

@@ -61,6 +61,7 @@ from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_OFF_PROFILE,
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
+    TORRENT_GONE,
     FollowedSeries,
     FollowKind,
     SeriesCatalog,
@@ -2684,7 +2685,7 @@ class FollowService:
             )
             if self._takes_work(store, row)
             else 0,
-            grab_failed=self._grab_failed(store, row),
+            grab_failed=self._grab_failed(store, row, coming),
             kept_going_by=tuple(
                 self._ref(one.account_id)
                 for one in requesters
@@ -2768,12 +2769,13 @@ class FollowService:
                     return held
         return None
 
-    def _grab_failed(self, store: AcquireStore, row: FollowedSeries) -> str | None:
+    def _grab_failed(self, store: AcquireStore, row: FollowedSeries, coming: Coming) -> str | None:
         """Why one of the follow's rows still waits after a grab; of several, the oldest speaks.
 
         Args:
             store: The open acquire store.
             row: The follow's row.
+            coming: What is on its way to the library.
 
         Returns:
             The contract's ``GrabFailure``; ``None`` when no row waits on one, or the follow is paused (no pass
@@ -2784,6 +2786,13 @@ class FollowService:
         for kind in _ROW_KINDS:
             for item in self._rows(store, row, kind):
                 failure = None if item.id is None else grab_failure_of(store.wanted.grab_failure(item.id))
+                if failure is None and item.status in _HOLDS_A_TORRENT and item.grabbed_hash:
+                    # TAKEN, AND GONE FROM THE CLIENT before it was filed: said as it will be once the row is queued
+                    # again, else its follow reads as one whose search found nothing.
+                    reading = store.download_readings.get(item.grabbed_hash)
+                    if reading is not None and reading.removed_at is not None:
+                        if not coming.brings(row.media_ref, item.season, item.episode):
+                            failure = grab_failure_of(TORRENT_GONE)
                 if failure is not None:
                     return failure
         return None
