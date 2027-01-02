@@ -40,6 +40,10 @@ class _Corrections(Protocol):
         """Return a torrent's tunnel, or ``None``."""
         ...
 
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Return the tunnel of each torrent of a list that has one."""
+        ...
+
     def library_corrections(self) -> list[LibraryCorrection]:
         """Return the corrections of library folders, oldest first."""
         ...
@@ -169,12 +173,15 @@ class CorrectedMediaRead:
                     folders[info_hash] = latest[folder]
         return CorrectedMedia(corrections, folders, self._held_key)
 
-    def keys(self, store: AcquireStore, hashes: Iterable[str]) -> dict[str, str]:
+    def keys(
+        self, store: AcquireStore, hashes: Iterable[str], journeys: Mapping[str, Tunnel] | None = None
+    ) -> dict[str, str]:
         """Read the medium each torrent of a list is since a correction, for a read that holds no journey.
 
         Args:
             store: The open acquire store.
             hashes: The torrents, in any letter case.
+            journeys: Their journeys by lower-case hash, where the caller read them; ``None`` reads them.
 
         Returns:
             Lower-case hash → its key, for those a correction made another medium; no journey is read where nothing
@@ -184,7 +191,8 @@ class CorrectedMediaRead:
         corrected = self.read(store, listed)
         if corrected.empty:
             return {}
-        found = {one: corrected.key_of(one, self._tunnels.by_hash(one)) for one in listed}
+        carried = self._tunnels.by_hashes(listed) if journeys is None else journeys
+        found = {one: corrected.key_of(one, carried.get(one)) for one in listed}
         return {info_hash: key for info_hash, key in found.items() if key is not None}
 
     def identified(self, store: AcquireStore, wanted: WantedItem | None, tunnel: Tunnel | None) -> SheetMedium | None:
@@ -245,7 +253,10 @@ class CorrectedMediaRead:
         Returns:
             Lower-case hash → the medium; a torrent its request names rightly is absent.
         """
-        since = self.keys(store, wanted)
+        direct = {info_hash.lower() for info_hash in hashes} - set(wanted)
+        # ONCE FOR THE WHOLE LIST: the obligations of a year are as many journeys.
+        journeys = self._tunnels.by_hashes([*wanted, *direct])
+        since = self.keys(store, wanted, journeys)
         found: dict[str, HeldMedium] = {}
         for info_hash, item in wanted.items():
             if (key := since.get(info_hash)) is not None:
@@ -256,12 +267,11 @@ class CorrectedMediaRead:
                     else (library_title(other, "movie" if item.kind == "movie" else "show"), ids_of(other))
                 )
                 found[info_hash] = HeldMedium(title, ids, item.season, item.episode)
-            elif (medium := self.identified(store, item, self._tunnels.by_hash(info_hash))) is not None:
+            elif (medium := self.identified(store, item, journeys.get(info_hash))) is not None:
                 found[info_hash] = HeldMedium(medium.title, ids_of_keys(medium.keys), item.season, item.episode)
-        direct = {info_hash.lower() for info_hash in hashes} - set(wanted)
-        corrections = self.keys(store, direct) if direct else {}
+        corrections = self.keys(store, direct, journeys) if direct else {}
         for info_hash in direct:
-            own = self.own(store, info_hash)
+            own = journey_medium(store, journeys.get(info_hash), self._tunnels.filed_by)
             if (key := corrections.get(info_hash)) is not None:
                 season, episode = (None, None) if own is None else (own.season, own.episode)
                 found[info_hash] = HeldMedium(library_title(key, None), ids_of(key), season, episode)

@@ -728,7 +728,8 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
       replayed first.
     - A row whose medium the index does not hold yet stays ``pending`` for the next
       drains, for :data:`FAILED_RETRY_WINDOW_S`; then it is marked ``'failed'``.
-    - TTL purge of ``pending_op`` rows older than 30 days is run at the end.
+    - TTL purge of ``pending_op`` rows older than 30 days is run at the end, and
+      of the ``'done'`` outbox rows processed as long ago.
     - On each successful row application, a ``scan_event`` row with
       ``event='outbox.<op>'`` is inserted atomically so the quick-mode
       paranoia branch (DESIGN §17.1) can detect FS mutations (DEV #31 fix).
@@ -896,6 +897,12 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
 
     # --- TTL purge of stale pending_op rows ---
     outbox_repo.purge_expired(conn, ttl_days=30)
+
+    # --- The rows applied over a month ago: best-effort, a busy store leaves them to the next drain ---
+    try:
+        outbox_repo.purge_applied(conn)
+    except sqlite3.Error as exc:
+        log.warning("indexer.outbox.purge_failed", error=str(exc), error_type=type(exc).__name__)
 
     # --- Finalise the drain scan_run row ---
     _finish_drain_scan_run(conn, drain_scan_run_id)

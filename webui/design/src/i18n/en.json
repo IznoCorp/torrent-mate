@@ -3134,7 +3134,7 @@
         "notices": {
           "heading": "Notices",
           "holds": {
-            "signIns": "This list keeps the Plex sign-ins to your account. A password sign-in leaves no notice here.",
+            "signIns": "This list keeps the Plex sign-ins to your account, and the saved one Plex refuses. A password sign-in leaves no notice here.",
             "machine": "It keeps the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone.",
             "replaced": "It keeps the replacement of a stopped download, for the titles you follow.",
             "elsewhere": "The other notifications are not listed here: their screens keep them."
@@ -7118,6 +7118,9 @@
   },
   "notices": {
     "account": {
+      "plex": {
+        "refused": "Plex refused your saved sign-in: your watchlist is no longer read. Sign out, then sign in again with Plex."
+      },
       "sign_in": {
         "device": "New sign-in on {{device}}.",
         "unknown_device": "New sign-in on an unknown device."
