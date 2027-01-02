@@ -115,7 +115,8 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   - `personalscraper/<pkg>/…` (or `personalscraper/app|api/<sub>/…`): `tests/<key>/`,
     `tests/unit/<key>/`, and every test file importing that package (directly, or through a
     non-root conftest or a `tests.*` helper), plus the entry tests (`tests/cli/`,
-    `tests/commands/`, `tests/app_e2e/` and the files importing the CLI or the composition root);
+    `tests/commands/`, `tests/app_e2e/` and the files importing the CLI or the composition root; the browser tests
+    chosen are then left to their own job, no shard lists them);
   - a test file: itself (a root test file) or its directory; any other file of a test folder: its
     top folder;
   - `docs/`, `*.md`, `webui/`, `contract/`: the test files naming the path or its folder in a string;

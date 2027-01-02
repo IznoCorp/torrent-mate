@@ -14,10 +14,9 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page
 
 from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.app import torrent_session
@@ -28,6 +27,9 @@ from personalscraper.http_v1.session_cookie import SESSION_COOKIE
 from tests.app_e2e import conftest as lane
 from tests.app_e2e.conftest import AppServer
 from tests.app_e2e.several_world import Downloads, Several, Stage, Wanted, streaming
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page
 
 pytestmark = pytest.mark.app_e2e
 
