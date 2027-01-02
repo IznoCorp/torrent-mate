@@ -19,9 +19,9 @@ client:
   :exc:`~personalscraper.api.tracker._errors.TrackerAuthError` therefore applies unchanged.
 - A row carries no info hash and no download URL. The client builds the **relative** path
   ``/api/v1/torrents/download/{id}`` itself: ``HttpTransport.get_bytes`` joins a relative
-  path onto ``base_url`` and sends the session's header key with it, whereas an absolute
-  URL read from a response body would send ``X-API-KEY`` to whatever host it names. No
-  field of a response ever reaches the download URL except the numeric ``id``.
+  path onto ``base_url`` and sends the session's header key with it (the transport sends
+  that key to the host of ``base_url`` only). No field of a response ever reaches the
+  download URL except the numeric ``id``.
 - With no hash in the answer, the grab's hash cross-check has nothing to compare and is a
   no-op; the hash comes from the downloaded file, which is also how the cross-seed engine
   verifies every candidate.

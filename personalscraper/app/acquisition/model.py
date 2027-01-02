@@ -71,8 +71,12 @@ class TorrentsReading:
 
 
 class QualityFloor(IntEnum):
-    """A requester's quality floor, as a vertical resolution (wire ``"720p"``, ``"1080p"``, ``"2160p"``)."""
+    """A requester's quality floor, as a vertical resolution (wire ``"any"``, ``"720p"``, ``"1080p"``, ``"2160p"``).
 
+    ``ANY`` takes every resolution, whatever the general profile says; no floor at all follows the general profile.
+    """
+
+    ANY = 0
     P720 = 720
     P1080 = 1080
     P2160 = 2160
@@ -181,7 +185,7 @@ class Requester:
     Attributes:
         account_id: The asking account.
         via: How it asked.
-        floor: Its own quality floor, ``None`` when none is set.
+        floor: Its own quality floor, ``None`` to follow the general profile.
         paused: Whether it paused its own ask.
         since: Epoch seconds of its first ask.
     """
@@ -211,12 +215,15 @@ class InForce:
     """The settings in force on a follow, from the requesters whose role holds the right.
 
     Attributes:
-        floor: The highest floor among the requesters holding ``acquisition.quality.own``.
+        floor: The highest floor among the requesters holding ``acquisition.quality.own``; ``None`` when none of them
+            set one, and the general profile's applies.
         paused: Every requester holding ``acquisition.pause.own`` paused, and at least one did.
+        or_general: Beside that floor, one of them follows the general profile: the higher of the two applies.
     """
 
     floor: QualityFloor | None
     paused: bool
+    or_general: bool = False
 
 
 def _in_force(requesters: Sequence[Requester], holds: RightCheck) -> InForce:
@@ -230,15 +237,13 @@ def _in_force(requesters: Sequence[Requester], holds: RightCheck) -> InForce:
         The highest floor among the holders of ``acquisition.quality.own``; paused when every holder of
         ``acquisition.pause.own`` paused and at least one holds it.
     """
-    floors = [
-        one.floor
-        for one in requesters
-        if one.floor is not None and holds(one.account_id, Right.ACQUISITION_QUALITY_OWN)
-    ]
+    choosing = [one.floor for one in requesters if holds(one.account_id, Right.ACQUISITION_QUALITY_OWN)]
+    floors = [floor for floor in choosing if floor is not None]
     pausers = [one for one in requesters if holds(one.account_id, Right.ACQUISITION_PAUSE_OWN)]
     return InForce(
         floor=max(floors) if floors else None,
         paused=bool(pausers) and all(one.paused for one in pausers),
+        or_general=bool(floors) and len(floors) < len(choosing),
     )
 
 
@@ -577,7 +582,7 @@ class Follow:
         Args:
             account: The requester.
             owner: The account a requester-less follow is the ask of.
-            floor: Its new floor (``None`` clears it); left as it is when not given.
+            floor: Its new floor (``None`` follows the general profile); left as it is when not given.
             paused: Its new pause; left as it is when not given.
 
         Returns:

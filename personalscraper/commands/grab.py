@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._filters import Screened
     from personalscraper.acquire.context import AcquireContext
     from personalscraper.acquire.cost_limits import AskLimits, CostLimits
+    from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.service import AcquisitionService
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.api_config import TrackerProviderConfig
@@ -95,6 +96,7 @@ def grab(
             if dry_run:
                 from personalscraper.acquire import build_search_service  # noqa: PLC0415 — only for a preview
                 from personalscraper.acquire.cost_limits import cost_limits_of  # noqa: PLC0415 — likewise
+                from personalscraper.acquire.general_profile import general_profile  # noqa: PLC0415 — likewise
 
                 if acquire.store is None:
                     console.print("[yellow]" + t("cli_acquisition.grab.dry_run_no_store") + "[/yellow]")
@@ -108,6 +110,7 @@ def grab(
                     tracker_providers=config.tracker.providers,
                     accepted_audio=frozenset(config.acquire.accepted_audio),
                     cost_limits=cost_limits_of(config.acquire),
+                    general=general_profile(config.acquire),
                 )
             else:
                 grab_core = acquire.grab
@@ -216,6 +219,7 @@ def _run_dry(
     tracker_providers: Mapping[str, TrackerProviderConfig] | None = None,
     accepted_audio: frozenset[str] | None = None,
     cost_limits: CostLimits | None = None,
+    general: QualityProfile | None = None,
 ) -> None:
     """Dry-run: search + filter + dedup + rank, print top candidates. No add.
 
@@ -239,6 +243,8 @@ def _run_dry(
             (F4, row 857); ``None`` is French alone, the default.
         cost_limits: The overlay's size ceilings and freeleech-only trackers, as the real grab
             reads them (F4); ``None`` is no limit, the default.
+        general: The general quality profile, which each follow's choices lie over, as the real grab reads it;
+            ``None`` refuses nothing, the default.
     """
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
 
@@ -282,6 +288,9 @@ def _run_dry(
 
     economies = tracker_economies(tracker_providers or {})
     standing = RatioStanding(store.tracker_observations, economies)
+    from personalscraper.acquire.desired import QualityProfile as Profile  # noqa: PLC0415 — only for a preview
+
+    floorless = Profile()
     accepted = DEFAULT_ACCEPTED_AUDIO if accepted_audio is None else accepted_audio
     registry = acquire.tracker_registry
     for item in preview.asked:
@@ -353,7 +362,7 @@ def _run_dry(
         # (exclude_3d=False, min_resolution, required_audio).
         from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415
 
-        profile = resolve_effective_profile(store, item)
+        profile = resolve_effective_profile(store, item, floorless if general is None else general)
         # The spellings the real grab sends, and to the same trackers: the next one only to those that hold
         # nothing to take yet.
         labels = {

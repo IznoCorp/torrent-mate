@@ -47,9 +47,10 @@
   "info": {
     "help": "Display version, config paths, and disk status.\n\nOutput format respects the global ``--format`` flag\n(e.g. ``personalscraper --format json info``).\n\nExamples:\n    personalscraper info\n    personalscraper --format json info",
     "providers": {
-      "help": "Print per-provider circuit state snapshot from the ProviderRegistry.\n\nOutput: one line per configured provider, format:\n    {{name}}  circuit={{state}}  failures={{failures}}\n\nExits non-zero if RegistryConfigError is raised during boot validation\n(missing credentials or broken config).",
+      "help": "Print per-provider circuit state and health score from the ProviderRegistry.\n\nOutput: one line per configured provider, format:\n    {{name}}  circuit={{state}}  failures={{failures}}  health={{health}}\n\nThe health score is that of the calls this process made: the command makes none.\n\nExits non-zero if RegistryConfigError is raised during boot validation\n(missing credentials or broken config).",
       "config_help": "Override default config/providers.json5 for boot validation.",
-      "line": "{{name}} circuit={{state}}  failures={{failures}}"
+      "line": "{{name}} circuit={{state}}  failures={{failures}}  health={{health}}",
+      "no_health": "no call yet"
     }
   },
   "torrents": {

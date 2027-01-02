@@ -21,7 +21,7 @@ import pytest
 
 from personalscraper.acquire._filters import apply_hard_filters
 from personalscraper.acquire._pass_gates import resolve_effective_profile
-from personalscraper.acquire.desired import Resolution, source_criteria_from_json
+from personalscraper.acquire.desired import QualityProfile, Resolution, source_criteria_from_json
 from personalscraper.acquire.detect import DetectService
 from personalscraper.acquire.domain import WantedCandidate, WantedItem
 from personalscraper.acquire.reconcile import owned_for, reconcile_wanted
@@ -163,7 +163,7 @@ def _taken(world: FollowWorld, wanted_id: int) -> set[str]:
         )
         for one in ("1080p", "2160p")
     ]
-    profile = resolve_effective_profile(world.store, item)
+    profile = resolve_effective_profile(world.store, item, QualityProfile())
     return {one.resolution or "" for one in apply_hard_filters(offered, profile)}
 
 

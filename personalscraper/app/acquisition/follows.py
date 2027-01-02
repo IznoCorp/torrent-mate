@@ -83,6 +83,7 @@ from personalscraper.acquire.film_release import (
     followed_film_awaited,
     followed_film_can_exist,
 )
+from personalscraper.acquire.general_profile import general_profile
 from personalscraper.acquire.metadata_enrich import FollowMetadata, PosterChoice, enrich_follow_metadata
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME
@@ -159,6 +160,7 @@ from personalscraper.app.tunnels.facts import (
     searched_since,
 )
 from personalscraper.app.tunnels.on_its_way import NOTHING_COMING, Coming
+from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -649,6 +651,7 @@ class FollowService:
         read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
         poster_of: PosterChoice | None = None,
         shows: HeldShows | None = None,
+        general: Callable[[], AcquireConfig] = AcquireConfig,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -682,11 +685,13 @@ class FollowService:
             shows: What the library holds of a show, whose ids a new or returning follow is written under; without
                 it, the ids its key names.
             poster_of: Chooses a follow's poster as the scrape files it; ``None`` takes its provider's first.
+            general: Reads the acquisition's configuration as the files hold it now, for the general quality profile.
         """
         self._read_show = read_show
         self._shows = shows
         self._titles = titles
         self._journeys = journeys
+        self._general = general
         self._on_its_way = on_its_way
         self._never_taken = never_taken
         self._cadence = cadence
@@ -1992,6 +1997,34 @@ class FollowService:
         """
         return found is not None and found.removed_at is None and not self._requests(found, actor, owner)
 
+    def _own_floor(self, in_force: InForce) -> QualityFloor | None:
+        """The floor the requesters put in force, unless the general profile's applies in its place.
+
+        Args:
+            in_force: What they put in force.
+
+        Returns:
+            It; ``None`` when the general profile's is the one that applies.
+        """
+        general = general_profile(self._general()).min_resolution
+        beaten = in_force.or_general and in_force.floor is not None and (general or 0) >= in_force.floor
+        return None if beaten else in_force.floor
+
+    @requires("readGeneralProfile")
+    def read_general_profile(self, actor: Actor) -> AcquireConfig:
+        """Read the application's general quality profile, which every acquisition starts from.
+
+        WHOEVER ASKS FOR A MEDIUM READS IT, without reading the settings: their page says what applies when they change
+        nothing. It is written in the settings alone.
+
+        Args:
+            actor: Who reads; needs ``acquisition.request``.
+
+        Returns:
+            The acquisition's configuration as the files hold it now.
+        """
+        return self._general()
+
     @requires("readJoinedProfile")
     def read_joined_profile(self, actor: Actor, key: AcquisitionKey, kind: FollowKind) -> JoinedProfile:
         """What an add with a profile would join: the choices already in force for the medium, and nothing of who asked.
@@ -2671,7 +2704,7 @@ class FollowService:
             poster=book.poster(row.media_ref, row.kind) or (card.poster_url if card is not None else None),
             requesters=tuple(self._ref(one.account_id) for one in requesters),
             own_quality=own.floor if own is not None else None,
-            quality=in_force.floor,
+            quality=self._own_floor(in_force),
             own_paused=own.paused if own is not None else False,
             paused=in_force.paused,
             replacing=row.kind == "movie" and row.replace_owned,

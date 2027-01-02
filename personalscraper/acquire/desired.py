@@ -86,7 +86,7 @@ OVERRIDE_CODECS: Final = ("x265", "x264", "AV1")
 #: dubbing of France, the dubbing of Quebec, a French track the release does not say more of.
 OVERRIDE_TRACKS: Final = ("MULTI", "VFF", "VFQ", "VF")
 
-#: The resolutions one acquisition may prefer (its floor is the requesters').
+#: The resolutions one acquisition may prefer (its floor is its requesters', else the general profile's).
 OVERRIDE_RESOLUTIONS: Final = ("2160p", "1080p", "720p")
 
 #: What one acquisition may prefer, by the ranking criterion that scores it.
@@ -142,12 +142,16 @@ class ProfileOverride:
             under the VOSTFR exception is not measured by it.
         prefers: The value put first for this title, by ranking criterion (:data:`OVERRIDE_PREFERENCES`); a
             criterion left out is scored as the operator's ranking scores it.
+        inherited: The lists above that come from the general profile, never stored (:func:`under_general`). A release
+            whose name does not tell its source or its codec is refused by a title kept to some, not by the general
+            profile: most releases say nothing wrong by saying nothing.
     """
 
     sources: frozenset[str] = field(default_factory=frozenset)
     codecs: frozenset[str] = field(default_factory=frozenset)
     tracks: frozenset[str] = field(default_factory=frozenset)
     prefers: Mapping[str, str] = field(default_factory=dict)
+    inherited: frozenset[str] = field(default_factory=frozenset)
 
     @property
     def empty(self) -> bool:
@@ -226,6 +230,8 @@ class QualityProfile:
             (``3D``, ``Full-SBS``, ``Half-SBS``, ``Over-Under`` tokens) — they
             are unwatchable on a 2D setup. Set ``False`` for a 3D-capable rig.
         override: What this acquisition changes in the profile for itself alone; empty by default.
+        or_general: Beside an explicit ``min_resolution``, somebody who asked leaves the floor to the general profile:
+            the higher of the two applies.
     """
 
     min_resolution: Resolution | None = None
@@ -233,6 +239,7 @@ class QualityProfile:
     require_known_resolution: bool = False
     exclude_3d: bool = True
     override: ProfileOverride = field(default_factory=ProfileOverride)
+    or_general: bool = False
 
 
 @dataclass(frozen=True)
@@ -354,6 +361,8 @@ def quality_profile_to_json(p: QualityProfile) -> str:
     }
     if not p.override.empty:  # a profile nobody overrode keeps its shape
         data["override"] = p.override.to_dict()
+    if p.or_general:
+        data["or_general"] = True
     return json.dumps(data)
 
 
@@ -384,6 +393,7 @@ def quality_profile_from_json(blob: str | None) -> QualityProfile:
         exclude_3d=bool(data.get("exclude_3d", True)),
         # Absent key → nothing changed: every profile stored before the override existed.
         override=ProfileOverride.from_dict(data.get("override")),
+        or_general=data.get("or_general") is True,
     )
 
 
@@ -577,6 +587,52 @@ def effective_cadence(series_override: Cadence | None, global_default: Cadence) 
     return series_override if series_override is not None else global_default
 
 
+def floor_in_force(asked: int | None, or_general: bool, general: int | None) -> int | None:
+    """The minimum resolution that applies, of what was asked and the general profile's.
+
+    Args:
+        asked: The highest one the askers chose, ``None`` when nobody chose one; 0 takes every resolution.
+        or_general: Whether somebody who asked leaves it to the general profile.
+        general: The general profile's, ``None`` when it refuses none.
+
+    Returns:
+        It; ``None`` or 0 when nothing is refused for its resolution.
+    """
+    if asked is None:
+        return general
+    return max(asked, general or 0) if or_general else asked
+
+
+def under_general(series: QualityProfile, general: QualityProfile) -> QualityProfile:
+    """Lay one acquisition's profile over the application's general one (the operator, 2027-01-02).
+
+    Each part the acquisition chose replaces the general one's, and each part it left is the general one's, its later
+    edits included.
+
+    Args:
+        series: What the acquisition chose.
+        general: The general profile, as the configuration says it.
+
+    Returns:
+        The profile that applies.
+    """
+    own, base = series.override, general.override
+    lists = ("sources", "codecs", "tracks")
+    floor = floor_in_force(series.min_resolution, series.or_general, general.min_resolution)
+    return replace(
+        series,
+        min_resolution=Resolution(floor) if floor else None,
+        or_general=False,
+        override=ProfileOverride(
+            sources=own.sources or base.sources,
+            codecs=own.codecs or base.codecs,
+            tracks=own.tracks or base.tracks,
+            prefers={**base.prefers, **own.prefers},
+            inherited=frozenset(name for name in lists if getattr(base, name) and not getattr(own, name)),
+        ),
+    )
+
+
 def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityProfile:
     """Merge series-level profile with per-item criteria (item overrides series).
 
@@ -612,6 +668,8 @@ def effective_quality(series: QualityProfile, item: SourceCriteria) -> QualityPr
 
 
 __all__ = [
+    "floor_in_force",
+    "under_general",
     "OVERRIDE_CODECS",
     "OVERRIDE_PREFERENCES",
     "OVERRIDE_RESOLUTIONS",

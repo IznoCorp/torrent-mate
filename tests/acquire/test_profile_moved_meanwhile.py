@@ -83,7 +83,10 @@ def _service(store: ConcreteAcquireStore, orchestrator: MagicMock) -> Acquisitio
         The service.
     """
     config = MagicMock()
-    config.acquire = AcquireConfig()
+    # A general profile that refuses nothing: the title's own choices are what these tests read.
+    config.acquire = AcquireConfig(
+        min_resolution="any", accepted_codecs=["x265", "x264", "AV1"], preferred_codec="ranking"
+    )
     config.tracker = TrackerConfig()
     return AcquisitionService(store=store, orchestrator=orchestrator, event_bus=MagicMock(), config=config)
 

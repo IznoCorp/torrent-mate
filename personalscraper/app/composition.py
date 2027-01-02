@@ -1674,6 +1674,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.viewed_titles import episodes_seen, seen_titles, viewed_seeds  # noqa: PLC0415 — idem
+    from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
@@ -1790,8 +1791,11 @@ def _build_acquisition_services(
 
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    # The general quality profile, as the files say it now.
+    switches = LiveSwitches(resolve_config_path(), config)
     library_shows = IndexedShows(index=LibraryIndex(index_db), view=view)
     follows = FollowService(
+        general=lambda: switches.read().acquire,
         shows=library_shows,
         read_show=read_show,
         poster_of=poster_of,

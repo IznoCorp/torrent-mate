@@ -353,7 +353,7 @@ def _service(
         bandwidth=BandwidthConfig(),
         **build_orchestrator_resolvers(store, {}, film_year=lambda ref: year),
     )
-    config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+    config = SimpleNamespace(acquire=AcquireConfig(cadence=CadenceConfig()))
     service = AcquisitionService(store=store, orchestrator=orchestrator, event_bus=EventBus(), config=config)  # type: ignore[arg-type]
     return service, registry, client
 

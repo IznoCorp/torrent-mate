@@ -137,9 +137,8 @@ still raises on such a body for every caller that passes no reader.
 
 **There is no info hash** in a row, and no download URL: the client builds the **relative** path
 `/api/v1/torrents/download/{id}` itself (DESIGN § 3.3), and `HttpTransport.get_bytes` joins it onto the base URL with
-the session's `X-API-KEY` header. With header auth an absolute URL read from a response would send the key to
-whatever host it names, so every `download_url` the client produces is relative (a unit test asserts it, hostile row
-included). The grab's hash cross-check has nothing to compare and is a no-op; the hash comes from the downloaded file.
+the session's `X-API-KEY` header, which the transport sends to the host of the base URL only. Every `download_url`
+the client produces is relative (a unit test asserts it, hostile row included). The grab's hash cross-check has nothing to compare and is a no-op; the hash comes from the downloaded file.
 
 ---
 

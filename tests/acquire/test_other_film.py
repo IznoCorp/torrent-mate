@@ -121,7 +121,7 @@ class _World:
                 store, {}, other_film=ProviderOtherFilm(registry, clock=lambda: float(self.now))
             ),
         )
-        config = SimpleNamespace(acquire=AcquireConfig())
+        config = SimpleNamespace(acquire=AcquireConfig(min_resolution="any"))
         self.orchestrator = orchestrator
         self.service = AcquisitionService(
             store=store, orchestrator=orchestrator, event_bus=EventBus(), config=config

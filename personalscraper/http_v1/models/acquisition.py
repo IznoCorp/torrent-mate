@@ -31,6 +31,15 @@ from personalscraper.app.acquisition.follows import (
 )
 from personalscraper.app.acquisition.model import UNSET, QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
+from personalscraper.conf.models.acquire import (
+    AcquireConfig,
+    AudioChoice,
+    CodecChoice,
+    CodecFirst,
+    FloorChoice,
+    SourceChoice,
+    SourceFirst,
+)
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
@@ -42,13 +51,16 @@ from personalscraper.http_v1.models.text import TitleText
 FRESH_WINDOW_SECONDS: Final = 24 * 60 * 60
 
 #: The wire's names of the quality floors the contract's profile enum lists.
-QualityProfile = Literal["720p", "1080p", "2160p"]
+QualityProfile = Literal["any", "720p", "1080p", "2160p"]
+
+#: A quality put first, or a replacement's: « any » is none.
+AskedQuality = Literal["720p", "1080p", "2160p"]
 
 #: The contract's ``ChosenProfile`` floor: a floor, or ``null`` for the default — ``null`` is a MEMBER
 #: of its enum, which pydantic writes as a second branch.
 ProfileOrDefault = Annotated[
     QualityProfile | None,
-    WithJsonSchema({"type": ["string", "null"], "enum": ["720p", "1080p", "2160p", None]}),
+    WithJsonSchema({"type": ["string", "null"], "enum": ["any", "720p", "1080p", "2160p", None]}),
 ]
 
 
@@ -62,11 +74,13 @@ def floor_of(profile: QualityProfile | None) -> QualityFloor | None:
     """The floor a wire profile names.
 
     Args:
-        profile: ``"720p"``, ``"1080p"``, ``"2160p"`` or ``None`` (the default profile).
+        profile: ``"any"``, ``"720p"``, ``"1080p"``, ``"2160p"`` or ``None`` (the general profile's).
 
     Returns:
-        The floor, ``None`` for the default.
+        The floor, ``None`` for the general profile's.
     """
+    if profile == "any":
+        return QualityFloor.ANY
     return None if profile is None else QualityFloor(int(profile.removesuffix("p")))
 
 
@@ -77,10 +91,12 @@ def profile_of(floor: QualityFloor | None) -> QualityProfile | None:
         floor: The floor, or ``None``.
 
     Returns:
-        ``"720p"``, ``"1080p"``, ``"2160p"`` or ``None``.
+        ``"any"``, ``"720p"``, ``"1080p"``, ``"2160p"`` or ``None``.
     """
     if floor is None:
         return None
+    if floor is QualityFloor.ANY:
+        return "any"
     profile: QualityProfile = f"{int(floor)}p"  # type: ignore[assignment]  # the enum holds exactly 720, 1080, 2160
     return profile
 
@@ -157,7 +173,7 @@ class PreferencesModel(_SetAlone):
         language: The French audio track put first.
     """
 
-    resolution: QualityProfile | None = None
+    resolution: AskedQuality | None = None
     source: SourceName | None = None
     codec: CodecName | None = None
     language: TrackName | None = None
@@ -592,6 +608,45 @@ class ChosenProfileModel(ContractModel):
         )
 
 
+class GeneralProfileModel(ContractModel):
+    """The contract's ``GeneralProfile``: the quality every acquisition starts from, set in the settings.
+
+    Attributes:
+        min_resolution: The lowest resolution taken; ``any`` refuses none.
+        audio: The audio a release must carry.
+        sources: The sources accepted.
+        codecs: The video codecs accepted.
+        preferred_source: The source put first, ``ranking`` for the ranking's order.
+        preferred_codec: The codec put first, ``ranking`` for the ranking's order.
+    """
+
+    min_resolution: FloorChoice
+    audio: list[AudioChoice]
+    sources: list[SourceChoice]
+    codecs: list[CodecChoice]
+    preferred_source: SourceFirst
+    preferred_codec: CodecFirst
+
+    @classmethod
+    def from_config(cls, config: AcquireConfig) -> GeneralProfileModel:
+        """Serve it out of the acquisition's configuration.
+
+        Args:
+            config: The configuration.
+
+        Returns:
+            The profile.
+        """
+        return cls(
+            min_resolution=config.min_resolution,
+            audio=config.accepted_audio,
+            sources=config.accepted_sources,
+            codecs=config.accepted_codecs,
+            preferred_source=config.preferred_source,
+            preferred_codec=config.preferred_codec,
+        )
+
+
 class JoinedProfileModel(ContractModel):
     """The contract's ``JoinedProfile``: what an add with a profile would join.
 
@@ -649,7 +704,7 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
-    resolution: QualityProfile | None = None
+    resolution: AskedQuality | None = None
 
 
 class UpdateFollowBody(ContractModel):

@@ -6,6 +6,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { bridge } from "../../lib/shell-doors";
 import { Icon } from "../../ui/icon";
+import { GENERAL_PROFILE } from "./general-address";
 import { actionButton, backAction, body, screen, screenBar, screenBarNote, scrollport } from "../../ui/variants";
 
 /**
@@ -56,6 +57,13 @@ export function ProfileFrame({
         >
           {children}
           {/* NO DOOR TO WHAT THE ACCOUNT MAY NOT READ: the ranking is Réglages', and answered it with a reserved page. */}
+          {/* FROM A TITLE, THE WAY TO WHAT HOLDS FOR ALL: what is chosen here changes this title alone. */}
+          {!rights.holds("configuration.view") || id === GENERAL_PROFILE ? null : (
+            <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-profile={GENERAL_PROFILE}>
+              <Icon paths={icons.wrench} />
+              {t("screens.profile.openGeneral")}
+            </button>
+          )}
           {!rights.holds("configuration.view") ? null : (
             <button
               className={actionButton({ kind: "cardFoot" })}
