@@ -92,6 +92,7 @@ from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _Trac
 from personalscraper.acquire._viewed_store import _ViewedSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
+from personalscraper.acquire.client_comparison import is_compared, mark_compared
 from personalscraper.acquire.desired import (
     SUBTITLES_ACCEPTED,
     ProfileOverride,
@@ -2345,6 +2346,15 @@ class ConcreteAcquireStore:
     def db_path(self) -> Path:
         """The ``acquire.db`` file, which what is held beside it is named after."""
         return self._db_path
+
+    @property
+    def compared(self) -> bool:
+        """Whether a sweep read the torrent client against this very file (:mod:`.client_comparison`)."""
+        return is_compared(self._ensure_open(), self._db_path)
+
+    def mark_compared(self) -> None:
+        """Record that the torrent client was read against this file."""
+        mark_compared(self._ensure_open(), self._db_path)
 
     @property
     def follow(self) -> _FollowSubStore:

@@ -1439,6 +1439,15 @@ class AcquireStore(Protocol):
     """
 
     @property
+    def compared(self) -> bool:
+        """Whether a sweep read the torrent client against this very file."""
+        ...
+
+    def mark_compared(self) -> None:
+        """Record that the torrent client was read against this file."""
+        ...
+
+    @property
     def follow(self) -> FollowSubStore:
         """``followed_series`` sub-store (opens the store on first access)."""
         ...

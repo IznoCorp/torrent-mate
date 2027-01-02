@@ -2463,7 +2463,8 @@
         "media_owed_one": "{{count}} élément manquant (bande-annonce, titres, images, ou leur affichage dans Plex) n'arrive pas depuis plus d'un jour.",
         "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images, ou leur affichage dans Plex) n'arrivent pas depuis plus d'un jour.",
         "plex_gone_one": "Plex affiche encore {{count}} média supprimé depuis plus d'un jour.",
-        "plex_gone_other": "Plex affiche encore {{count}} médias supprimés depuis plus d'un jour."
+        "plex_gone_other": "Plex affiche encore {{count}} médias supprimés depuis plus d'un jour.",
+        "backup_old": "La dernière bonne sauvegarde des données a plus de 36 heures."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -6625,7 +6626,7 @@
       "locked": "Le pipeline est en cours : la médiathèque ne se modifie pas pendant qu'il tourne. Réessayez à la fin de l'exécution.",
       "disk_away": "Le disque « {{disk}} » n'est pas branché : ce média ne peut pas être corrigé pour l'instant. Rien n'a changé.",
       "id_elsewhere": "« {{title}} » est déjà ce média dans la médiathèque, dans le dossier « {{folder}} » : rien n'a changé. Corrigez ou supprimez d'abord cet autre dossier, ou choisissez un autre média.",
-      "obligations_unreadable": "Les obligations de partage sont illisibles : rien n'est supprimé tant qu'on ne sait pas ce qu'un tracker attend encore.",
+      "obligations_unreadable": "On ne sait pas pour le moment ce que les torrents doivent encore partager : rien n'est supprimé d'ici là. TorrentMate les relit toutes les heures.",
       "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant.",
       "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
       "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
@@ -7004,6 +7005,10 @@
         "plex_gone": {
           "title": "Plex affiche encore des médias supprimés",
           "body": "Prévenu depuis plus d'un jour, il les affiche toujours. Voir Maintenance."
+        },
+        "backup_old": {
+          "title": "Sauvegarde des données en retard",
+          "body": "La sauvegarde de la nuit n'est pas arrivée : la dernière bonne a plus de 36 heures. À regarder sur la machine."
         }
       },
       "supervisor_down": {
@@ -7116,7 +7121,8 @@
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
         "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas, ou Plex ne les montrait pas, depuis plus d'un jour.",
-        "plex_gone": "Médias supprimés encore dans Plex : prévenu depuis plus d'un jour, il les affichait toujours."
+        "plex_gone": "Médias supprimés encore dans Plex : prévenu depuis plus d'un jour, il les affichait toujours.",
+        "backup_old": "Sauvegarde des données en retard : la dernière bonne avait plus de 36 heures."
       },
       "supervisor_down": "Moteur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }

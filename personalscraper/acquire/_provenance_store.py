@@ -528,6 +528,23 @@ class _ProvenanceSubStore:
                 (info_hash, dispatch_path, info_hash, dispatch_path),
             )
 
+    def loose_folders(self, info_hash: str) -> set[str]:
+        """Read the library folders held for a torrent without it being known to be in them.
+
+        Args:
+            info_hash: The torrent, in lower case.
+
+        Returns:
+            Them.
+
+        Raises:
+            sqlite3.Error: The store cannot be read.
+        """
+        rows = self._conn.execute(
+            "SELECT dispatch_path FROM loose_filing WHERE info_hash = ? AND dispatch_path IS NOT NULL", (info_hash,)
+        ).fetchall()
+        return {row[0] for row in rows}
+
     def _parts_under(self, folder: str) -> list[tuple[int, str]]:
         """Read the staged parts at or under a folder; empty on any error, logged.
 

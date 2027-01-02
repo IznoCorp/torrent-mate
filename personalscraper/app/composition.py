@@ -1731,6 +1731,7 @@ def _build_acquisition_services(
             scope=config.torrent.active_scope(),
             event_bus=event_bus,
             entry_tracker=EntryTracker(config),
+            awaits_client=not config.torrent.client_off(),
         )
 
     def asks_replacement(reader: Actor, row: FollowedSeries, film: HeldFilm) -> bool:
@@ -2277,7 +2278,11 @@ def _build_library_services(
     # R1): the web process never creates nor migrates acquire.db, and a deletion whose seed
     # obligations are unreadable is refused rather than allowed.
     # The rules as the files say them at each deletion, never the map of this process's start (row 868).
-    delete_permit = StrictDeletePermit(acquire_db, economies=LiveEconomies(resolve_config_path(), config).read)
+    delete_permit = StrictDeletePermit(
+        acquire_db,
+        economies=LiveEconomies(resolve_config_path(), config).read,
+        awaits_client=not config.torrent.client_off(),
+    )
     index = LibraryIndex(index_db, arrivals_of(config.app_db_path))
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
 

@@ -283,6 +283,7 @@ def _file(prod: Side, title: Title, settings: Settings, event_bus: EventBus) -> 
             scope=config.torrent.active_scope(),
             event_bus=event_bus,
             entry_tracker=EntryTracker(config),
+            awaits_client=not config.torrent.client_off(),
         )
         return dispatch_one(
             VerifyResult(media_path=title.source, media_type=title.media_type, category=title.category, status="valid"),

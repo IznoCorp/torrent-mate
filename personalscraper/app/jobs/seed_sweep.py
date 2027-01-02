@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import time
 from collections.abc import Callable, Collection
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.entry_tracker import EntryTracker
+from personalscraper.acquire.obligation_backfill import BackfillClient, is_filed_video
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
 from personalscraper.acquire.ratio_cost import UploadReading
+from personalscraper.acquire.restored_store import place_again
 from personalscraper.acquire.standing import tracker_economies
+from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.api.torrent import scoped
 from personalscraper.api.tracker import build_tracker_client, resolve_active
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
@@ -22,8 +26,11 @@ from personalscraper.app.trackers.alert import RatioAlert
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.stats_poll import AccountStatsPoll
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.media_types import MEDIA_FOLDER_DEPTH, media_folder_of
+from personalscraper.core.sqlite._fs_probe import is_mounted, names_a_volume
 from personalscraper.i18n import t
 from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.ingest.tracker import IngestTracker, tracker_file
 from personalscraper.logger import get_logger
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 
@@ -161,6 +168,92 @@ def _folders_holding(config: Config) -> Callable[[Collection[int]], dict[int, se
     return read
 
 
+def _folders_on_disks(config: Config) -> Callable[[Collection[int]], dict[int, set[Path]]]:
+    """Give the reading of where the library's disks hold videos of exact sizes, read on the disks themselves.
+
+    For a store put back from a backup: the index may be as old as the store, and knows no file filed since.
+
+    Args:
+        config: The configuration, naming the disks and the categories' folders.
+
+    Returns:
+        The reading: it raises ``OSError`` when a disk is away or a folder cannot be listed, which places nothing.
+    """
+
+    def unread(error: OSError) -> None:
+        raise error
+
+    def read(sizes: Collection[int]) -> dict[int, set[Path]]:
+        found: dict[int, set[Path]] = {}
+        names = {config.category(one).folder_name for one in config.all_category_ids}
+        for disk in config.disks:
+            if not disk.path.is_dir() or (names_a_volume(str(disk.path)) and not is_mounted(disk.path)):
+                raise OSError(f"the disk {disk.id} is away")
+            for category in sorted(names):
+                if not (disk.path / category).is_dir():
+                    continue
+                for folder, _below, files in os.walk(disk.path / category, onerror=unread):
+                    place = media_folder_of(Path(folder).relative_to(disk.path))
+                    if len(place.parts) < MEDIA_FOLDER_DEPTH:
+                        continue
+                    for name in files:
+                        if is_filed_video(PurePosixPath(name)):
+                            size = (Path(folder) / name).stat().st_size
+                            if size in sizes:
+                                found.setdefault(size, set()).add(disk.path / place)
+        return found
+
+    return read
+
+
+def _settle_comparison(config: Config, store: AcquireStore, client: BackfillClient) -> None:
+    """Record that the client was read against this store, one put back from a backup being looked through first.
+
+    Until then every deleter refuses (:mod:`personalscraper.acquire.client_comparison`). Fail-soft: what cannot be
+    read or written leaves the store unknown, and the next pass begins again.
+
+    Args:
+        config: Loaded configuration.
+        store: The acquire store, just swept.
+        client: The torrent client.
+    """
+    try:
+        if not store.compared:
+            placed = place_again(
+                store, client, scope=config.torrent.active_scope(), folders_holding=_folders_on_disks(config)
+            )
+            # Filed already: the restored journal of the ingest does not know it, and would take it in again.
+            ingested = IngestTracker(tracker_file(config.paths.data_dir))
+            for item, folder in placed.filed:
+                if not ingested.is_ingested(item.hash):
+                    ingested.mark_ingested(item.hash, item.name, "copied", str(folder))
+            if not placed.whole:
+                log.error("seed_sweep_store_not_compared", consequence="every deletion is refused until a whole pass")
+                return
+            log.info("seed_sweep_store_compared", filed=len(placed.filed))
+        store.mark_compared()
+    except Exception:
+        log.error("seed_sweep_comparison_failed", exc_info=True)
+
+
+def awaits_comparison(config: Config) -> bool:
+    """Say whether the store waits for a first sweep: every deletion is refused until then.
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        ``True`` for a store put back from a backup, or never swept; ``False`` with no torrent client or no store.
+
+    Raises:
+        sqlite3.Error: ``acquire.db`` cannot be read.
+    """
+    if config.torrent.client_off() or config.acquire.db_path is None:
+        return False
+    with closing(ConcreteAcquireStore.read_only(Path(config.acquire.db_path))) as store:
+        return not store.compared
+
+
 def run(
     config: Config,
     settings: Settings,
@@ -236,6 +329,8 @@ def run(
                 tracker_of=EntryTracker(config).of,
                 folders_holding=_folders_holding(config),
             )
+            if not report.client_error and not report.backfill_error:
+                _settle_comparison(config, store, app_context.torrent_client)
             sample_uploads(config, store, app_context.torrent_client, int(time.time()))
             if not silent:
                 # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.

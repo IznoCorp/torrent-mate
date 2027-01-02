@@ -548,7 +548,7 @@ const HEALTH_ANOMALIES = "health_anomalies";
 const HEALTH_UNRECORDED = "unrecorded";
 
 /** What a health check can find, in the order it is said: each a fact of the run, absent when not found. */
-const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable", "media_owed", "plex_gone"] as const;
+const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable", "media_owed", "plex_gone", "backup_old"] as const;
 
 /**
  * The services a health check found down, each by the name the screens give it.

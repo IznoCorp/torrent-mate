@@ -75,12 +75,14 @@ class BackfillReport:
         written_absent: ``unknown`` rows written, marked absent, for a filed torrent the client no longer holds.
         skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
         failed: Rows owed that the store refused: tried again by the next pass.
+        unread: Whether the client did not list its torrents: nothing is known of what it holds.
     """
 
     backfilled: int = 0
     written_absent: int = 0
     skipped: int = 0
     failed: int = 0
+    unread: bool = False
 
 
 def held_row(
@@ -279,10 +281,10 @@ def backfill_obligations(
                 log.info("acquire.obligation_backfill.absent", info_hash=info_hash, dispatched_path=path)
     if folders_holding is not None:
         _place_by_files(store, client, completed or (), folders_holding)
-    return BackfillReport(backfilled, written_absent, skipped, failed)
+    return BackfillReport(backfilled, written_absent, skipped, failed, unread=completed is None)
 
 
-def _is_video(file: PurePosixPath) -> bool:
+def is_filed_video(file: PurePosixPath) -> bool:
     """Whether a torrent's file is a video its filing puts in the library.
 
     Args:
@@ -323,7 +325,7 @@ def _place_by_files(
         try:
             if not rowed and (_recorded(store, item) or store.provenance.knows(info_hash)):
                 continue
-            videos = {size for name, size in client.list_files(item.hash) if _is_video(PurePosixPath(name))}
+            videos = {size for name, size in client.list_files(item.hash) if is_filed_video(PurePosixPath(name))}
             found = folders_holding(videos) if videos else {}
             folders = sorted({folder for one in found.values() for folder in one})
             whole = len(folders) == 1 and videos == set(found)

@@ -42,19 +42,28 @@ class _Client:
     Attributes:
         files: What the torrent holds; ``None`` does not answer.
         tags: Its tags, which name its tracker.
+        held: Whether it holds the torrent; ``None`` does not answer.
     """
 
     def __init__(self) -> None:
         """Hold the pack."""
         self.files: list[tuple[str, int]] | None = list(_PACK)
         self.tags = ["c411"]
+        self.held: bool | None = True
 
     def get_completed(self) -> list[TorrentItem]:
         """List it.
 
         Returns:
             It, added by hand two hours ago.
+
+        Raises:
+            ConnectionError: It does not answer.
         """
+        if self.held is None:
+            raise ConnectionError("away")
+        if not self.held:
+            return []
         added = datetime.fromtimestamp(time.time() - 7_200)
         return [
             TorrentItem(
@@ -104,7 +113,10 @@ class _World:
         disk: The library's disk.
         client: The client.
         store: The acquire store.
+        awaits_client: Whether the authority is built for an application with a torrent client.
     """
+
+    awaits_client = False
 
     def __init__(self, tmp_path: Path, test_config: Config) -> None:
         """Make an empty library on one disk.
@@ -143,7 +155,8 @@ class _World:
         """
         path = self.disk / place
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"x")
+        with path.open("wb") as video:
+            video.truncate(size)  # sparse: its size, and no byte on the disk
         with closing(sqlite3.connect(self.config.indexer.db_path)) as conn:
             folder = str(Path(place).parent)
             conn.execute("INSERT OR IGNORE INTO path (disk_id, rel_path) VALUES (1, ?)", (folder,))
@@ -185,7 +198,7 @@ class _World:
             The authority's answer.
         """
         economies = tracker_economies(self.config.tracker.providers)
-        return DeleteAuthority(self.store, economy=economies, event_bus=EventBus()).may_delete(folder)
+        return DeleteAuthority(self.store, economy=economies, event_bus=EventBus(), awaits_client=self.awaits_client).may_delete(folder)
 
 
 @pytest.fixture

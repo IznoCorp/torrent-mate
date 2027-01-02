@@ -1,0 +1,204 @@
+"""A store restored from last night's backup: what was taken since is known again before anything is deleted.
+
+The real sweep over real stores under ``tmp_path``, its client a stand-in; every medium and tracker is invented.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from personalscraper.acquire.delete_authority import StrictDeletePermit
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.config import Config
+from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, _Veto
+from personalscraper.ingest.tracker import IngestTracker, tracker_file
+from tests.unit.app.jobs.test_seed_sweep_places_torrents import _HASH, _World, _filed
+
+
+def _backed_up(world: _World, into: Path) -> None:
+    """Copy both stores as the nightly backup does.
+
+    Args:
+        world: The world.
+        into: The folder of the copies.
+    """
+    into.mkdir()
+    for name in ("acquire.db", "library.db"):
+        with closing(sqlite3.connect(world.disk.parent / name)) as live, closing(sqlite3.connect(into / name)) as copy:
+            live.backup(copy)
+
+
+def _restored(world: _World, kept: Path, *names: str) -> None:
+    """Put copies back as the page says: the store set aside with its journals, the copy in its place.
+
+    Args:
+        world: The world.
+        kept: The folder of the copies.
+        *names: The stores restored.
+    """
+    data = world.disk.parent
+    world.store.close()
+    aside = data / "aside"
+    aside.mkdir()
+    for name in names:
+        for suffix in ("", "-wal", "-shm"):
+            if (data / f"{name}{suffix}").exists():
+                shutil.move(data / f"{name}{suffix}", aside)
+        shutil.copy(kept / name, data / name)
+    world.store = build_acquire_store(AcquireConfig(db_path=data / "acquire.db"))
+
+
+@pytest.fixture
+def world(tmp_path: Path, test_config: Config) -> _World:
+    """Make a library whose store has been compared with the client, which holds nothing yet.
+
+    Args:
+        tmp_path: The test's directory.
+        test_config: The configuration to start from.
+
+    Returns:
+        The world.
+    """
+    folders = {"movies": "films", "tv_shows": "series"}
+    made = _World(
+        tmp_path,
+        test_config.model_copy(
+            update={
+                "paths": test_config.paths.model_copy(update={"data_dir": tmp_path}),
+                "disks": [test_config.disks[0].model_copy(update={"path": tmp_path / "disk"})],
+                "categories": {
+                    one: kept.model_copy(update={"folder_name": folders.get(one, kept.folder_name)})
+                    for one, kept in test_config.categories.items()
+                },
+            }
+        ),
+    )
+    made.disk.mkdir()
+    made.awaits_client = True
+    made.client.held = False
+    made.sweep()
+    return made
+
+
+@pytest.mark.parametrize("names", [("acquire.db",), ("acquire.db", "library.db")], ids=["one store", "both stores"])
+def test_what_was_filed_since_the_backup_is_not_free(world: _World, tmp_path: Path, names: tuple[str, ...]) -> None:
+    """Refused before the client is read, then held by its obligation, though the restored index knows no such file."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held = True
+    held, other = _filed(world)
+    world.sweep()
+    assert isinstance(world.ask(held), _Veto)
+
+    _restored(world, tmp_path / "kept", *names)
+
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(held)
+    world.sweep()
+    answer = world.ask(held)
+    assert isinstance(answer, _Veto) and answer.owed_until is not None
+    assert world.ask(other) is ALLOW
+
+
+def test_what_was_grabbed_before_the_backup_and_filed_since_is_held(world: _World, tmp_path: Path) -> None:
+    """The restored provenance says « grabbed, never ingested »: that is yesterday's word, not where its files are."""
+    world.store.provenance.upsert_grab(
+        _HASH, followed_id=None, media_ref=None, kind="season", grabbed_at=1, release_name="Beyond.S04"
+    )
+    _backed_up(world, tmp_path / "kept")
+    world.client.held = True
+    held, other = _filed(world)
+
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+    world.sweep()
+
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_client_that_does_not_answer_frees_nothing(world: _World, tmp_path: Path) -> None:
+    """The store stays unknown until the client was read."""
+    _backed_up(world, tmp_path / "kept")
+    held, _other = _filed(world)
+    _restored(world, tmp_path / "kept", "acquire.db")
+    world.client.held = None
+
+    world.sweep()
+
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(held)
+
+
+def test_a_disk_that_is_away_frees_nothing(world: _World, tmp_path: Path) -> None:
+    """What it holds cannot be told: the store stays unknown until it is back."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held = True
+    held, other = _filed(world)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+    world.disk.rename(tmp_path / "away")
+
+    world.sweep()
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(other)
+
+    (tmp_path / "away").rename(world.disk)
+    world.sweep()
+    assert isinstance(world.ask(held), _Veto)
+    assert world.ask(other) is ALLOW
+
+
+def test_a_folder_the_restored_store_names_and_that_moved_is_found_again(world: _World, tmp_path: Path) -> None:
+    """Filed elsewhere since the backup: the row names a folder that is gone, which would hold nothing."""
+    world.client.held = True
+    first, _other = _filed(world)
+    world.sweep()
+    _backed_up(world, tmp_path / "kept")
+    moved = first.with_name("The Beyond (2022)")
+    first.rename(moved)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+
+    world.sweep()
+
+    assert isinstance(world.ask(moved), _Veto)
+
+
+def test_what_is_filed_already_is_not_taken_in_again(world: _World, tmp_path: Path) -> None:
+    """The journal of the ingest is as old as the store: what the library holds whole is written in it."""
+    _backed_up(world, tmp_path / "kept")
+    world.client.held = True
+    _filed(world)
+    _restored(world, tmp_path / "kept", "acquire.db", "library.db")
+
+    world.sweep()
+
+    assert IngestTracker(tracker_file(tmp_path)).is_ingested(_HASH)
+
+
+def test_a_copy_over_the_file_in_use_is_told_too(world: _World, tmp_path: Path) -> None:
+    """Written over the store rather than put in its place, it keeps the inode: the word it holds is the older one."""
+    _backed_up(world, tmp_path / "kept")
+    world.sweep()
+    world.store.close()
+    for suffix in ("-wal", "-shm"):
+        (tmp_path / f"acquire.db{suffix}").unlink(missing_ok=True)
+    shutil.copyfile(tmp_path / "kept" / "acquire.db", tmp_path / "acquire.db")
+    world.store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+
+    with pytest.raises(ObligationsUnreadable):
+        world.ask(world.disk / "series")
+
+
+def test_the_permit_of_the_screens_refuses_as_well(world: _World, tmp_path: Path) -> None:
+    """The library's deletion reads the store on its own connection, and judges it the same."""
+    permit = StrictDeletePermit(tmp_path / "acquire.db", economies={}, awaits_client=True)
+    assert permit.may_delete(world.disk / "series") is ALLOW
+    _backed_up(world, tmp_path / "kept")
+    _restored(world, tmp_path / "kept", "acquire.db")
+
+    with pytest.raises(ObligationsUnreadable):
+        permit.may_delete(world.disk / "series")

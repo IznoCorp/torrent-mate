@@ -8025,6 +8025,7 @@
               "system.service_down.disks_unmounted",
               "system.service_down.media_owed",
               "system.service_down.plex_gone",
+              "system.service_down.backup_old",
               "system.supervisor_down"
             ],
             "title": "Code",
@@ -20098,7 +20099,7 @@
     },
     "/acquisition/downloads/{infoHash}": {
       "delete": {
-        "description": "\u00ab Retirer de qBittorrent \u00bb: an entry and every entry sharing its files leave the client.\n\nArgs:\n    info_hash: The entry's own hash.\n    body: Whether the files leave the disk with it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The entries that left, the trackers whose obligation was released, the entries whose files stayed.\n\nRaises:\n    AppNotFound: ``download.not_found``, no entry of this instance holds that hash.\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "description": "\u00ab Retirer de qBittorrent \u00bb: an entry and every entry sharing its files leave the client.\n\nArgs:\n    info_hash: The entry's own hash.\n    body: Whether the files leave the disk with it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The entries that left, the trackers whose obligation was released, the entries whose files stayed.\n\nRaises:\n    AppNotFound: ``download.not_found``, no entry of this instance holds that hash.\n    AppUnavailable: ``download.client_unavailable``, no download client answers;\n        ``library.obligations_unreadable``, what the torrents owe is not known yet.",
         "operationId": "removeDownload",
         "parameters": [
           {

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.events import BrokenObligationSeen
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedSheet
 from personalscraper.app.trackers.removal import DownloadRemoval, client_unavailable
 from personalscraper.app.tunnels.shared_reading import SharedReading
@@ -227,13 +227,20 @@ class DownloadService:
 
         Raises:
             DownloadNotFound: ``download.not_found``, no entry of this instance holds that hash.
-            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
+            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer;
+                ``library.obligations_unreadable``, no sweep has read the client against this store yet.
         """
         try:
             with self._session() as client:
                 if client is None:
                     raise client_unavailable()
                 with closing(self._open_store()) as store:
+                    if not store.compared:
+                        # Put back from a backup: the confirmation could not say what this torrent still owes.
+                        raise AppUnavailable(
+                            "The store was not read against the download client since it was put here.",
+                            code=RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE,
+                        )
                     removal = DownloadRemoval(self._config, client, store, self._event_bus, journal=self._journal)
                     return removal.remove(info_hash, delete_files, f"web:{actor.account_id}")
         except TORRENT_LISTING_ERRORS as exc:
