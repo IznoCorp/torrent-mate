@@ -83,7 +83,13 @@ from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
-from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
+from personalscraper.app.notifications.push_memory import (
+    HEALTH_FINDING,
+    UNNAMED_WAITING,
+    UNTIL_REARMED_S,
+    component_entry,
+    waiting_entry,
+)
 from personalscraper.app.notifications.titles import filed_title
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
@@ -159,6 +165,8 @@ _HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
 _IN_PROGRESS_LINK: Final = "/acquisition"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
 _BREAKER_VARIANT: Final = re.compile(r"^trailers_|-(?:download|precheck|bootstrap)$")
+#: The same, as what names every breaker a service may have.
+_BREAKERS_OF_A_SERVICE: Final = ("{}", "trailers_{}", "{}-download", "{}-precheck", "{}-bootstrap")
 _FOLLOWS_ENDED_MORE: Final = "acquisition.arrived.follows_ended_more"
 _TO_HANDLE: Final = "acquisition.to_handle"
 _TO_HANDLE_SEVERAL: Final = "acquisition.to_handle.several"
@@ -190,7 +198,14 @@ _BREACHED_VARIANTS: Final[Mapping[BreachCause, str]] = {
 _DISK_BREAKER: Final = "disk:"
 
 #: What words a parameter nothing names, in the recipient's language.
-_UNNAMED: Final = {"title": "push_relay.unnamed_torrent", "service": "push_relay.unnamed_disk"}
+_UNNAMED: Final = {
+    "title": "push_relay.unnamed_torrent",
+    "service": "push_relay.unnamed_disk",
+    "item": "push_relay.unnamed_download",
+}
+
+#: How many downloads that wait for room are named, the others counted.
+_NAMED_WAITING: Final = 3
 
 #: Where a tracker's push lands.
 _TRACKERS_LINK: Final = "/trackers?list=trackers"
@@ -446,6 +461,42 @@ def _sheet_of(media_ref: MediaRef, kind: str | None) -> str:
     """
     provider, provider_id = ref_key(media_ref)
     return f"/media/{provider.value}/{provider_id}" + (f"?kind={kind}" if kind else "")
+
+
+def _service_of(breaker: str) -> str:
+    """Name the service a breaker speaks of: a provider's downloads and its sign-in have a breaker of their own.
+
+    Args:
+        breaker: The breaker's name.
+
+    Returns:
+        The service's id.
+    """
+    return _BREAKER_VARIANT.sub("", breaker)
+
+
+def _breakers_of(service: str) -> tuple[str, ...]:
+    """Name every breaker a service may have.
+
+    Args:
+        service: Its id.
+
+    Returns:
+        The names, its own first.
+    """
+    return tuple(form.format(service) for form in _BREAKERS_OF_A_SERVICE)
+
+
+def _breaker_entry(breaker: str) -> str:
+    """Name the memory's entry of an open breaker: when the outage it is in was pushed.
+
+    Args:
+        breaker: Its name.
+
+    Returns:
+        The entry's key.
+    """
+    return f"breaker:{breaker}"
 
 
 def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | None]]:
@@ -842,6 +893,9 @@ class PushRelay:
         Once per failure streak: a job that fails at every cadence is pushed again only after a pass of it
         succeeded (:func:`job_failed_entry` forgotten), or when no device took the push.
 
+        AN OUTAGE ALREADY TOLD IS NOT TOLD AGAIN by each job it fails: only an account that switched
+        ``system.service_down`` off, and so heard nothing of it, is told of the job.
+
         Args:
             job: The job's id, as the schedulers name it (``search``, ``health-check``).
             client_down: The torrent client that did not answer it (``qbittorrent``); empty for any other cause.
@@ -859,9 +913,23 @@ class PushRelay:
             if taken and memory is not None:
                 memory.remember(key, True, UNTIL_REARMED_S)
 
+        def unaware() -> Collection[str]:
+            """The accounts that heard nothing of the outage.
+
+            Returns:
+                Their ids.
+            """
+            return [
+                account.id
+                for account in self._accounts.holding(Right.SYSTEM_VIEW)
+                if not self._preferences.enabled(account.id, _SERVICE_DOWN)
+            ]
+
         code = _JOB_CLIENT_DOWN if client_down else _JOB_FAILED
         params = {"job": job, **({"service": client_down} if client_down else {})}
-        self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled)
+        told = bool(client_down) and self._outage_told(client_down)
+        only = unaware if told else None
+        self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled, only=only)
 
     def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
         """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, by name, one notice an account.
@@ -947,51 +1015,129 @@ class PushRelay:
         )
 
     def on_disk_full(self, event: DiskFullWarning) -> None:
-        """Push ``system.disk_full``, or its variant when the warning names a followed download.
+        """Push ``system.disk_full``, or its variant when the warning names followed downloads.
 
         ``.unreadable`` when the free space could not be read: the disk is not known to be full, so its
         crossing is not remembered. ``.followed`` when it was read under the floor a followed download needs.
         The type, and so the reader's switch, stays ``system.disk_full``.
 
+        WHAT A PERSON ASKED FOR IS NAMED TO WHO READS EVERY REQUEST ALONE (§17): ``system.view`` shows the disks, and
+        its holder is told that a followed download waits, not which. ONE PUSH FOR ALL that were found waiting
+        together, and each download once for its wait, whichever process finds it.
+
         Args:
             event: The full disk.
         """
-        memory = self._memory
         disk = volume_name(event.disk_path)
-        unread = event.free_bytes is None
-        code = _DISK_FULL
-        if unread:
-            code = _DISK_UNREADABLE
-        elif event.item is not None:
-            code = _DISK_FULL_FOLLOWED
-        params: dict[str, str | float | None] = {"disk": disk}
-        if event.item is not None:
-            params["item"] = event.item
+        if not event.items:
+            self._relay(
+                _DISK_FULL,
+                _DISK_FULL,
+                lambda: {"disk": disk},
+                _SYSTEM_LINK,
+                object_key=disk,
+                settled=self._disk_settled(event, ()),
+            )
+            return
+        readers = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
+        others = {account.id for account in self._accounts.holding(Right.SYSTEM_VIEW)} - readers
+        named = tuple(dict.fromkeys(event.items))
+        for accounts, waiting in ((readers, named), (others, (UNNAMED_WAITING,))):
+            self._relay_waiting(event, disk, accounts, waiting)
+
+    def _relay_waiting(
+        self, event: DiskFullWarning, disk: str, accounts: Collection[str], waiting: Sequence[str]
+    ) -> None:
+        """Push to some accounts the downloads that wait for room, those already told left out.
+
+        Args:
+            event: The full disk.
+            disk: Its name.
+            accounts: Who is told.
+            waiting: The downloads' names, or :data:`UNNAMED_WAITING` alone for who may not read them.
+        """
+        memory, unread = self._memory, event.free_bytes is None
+        if memory is not None and not unread:
+            waiting = [name for name in waiting if not memory.recall(waiting_entry(event.disk_path, name))]
+        if not accounts or not waiting:
+            return
+        more = f" (+{len(waiting) - _NAMED_WAITING})" if len(waiting) > _NAMED_WAITING else ""
+        said = ", ".join(waiting[:_NAMED_WAITING]) + more
+        self._relay(
+            _DISK_FULL,
+            _DISK_UNREADABLE if unread else _DISK_FULL_FOLLOWED,
+            lambda: {"disk": disk, "item": said or None},
+            _SYSTEM_LINK,
+            # Other downloads keep their own push on screen; the bare warning has one per disk.
+            object_key=f"{disk}:{said}",
+            settled=self._disk_settled(event, waiting),
+            only=lambda: accounts,
+        )
+
+    def _disk_settled(self, event: DiskFullWarning, waiting: Sequence[str]) -> Callable[[bool], None]:
+        """Give what remembers a disk's push once a device took it.
+
+        Args:
+            event: The full disk; one whose free space could not be read is not remembered.
+            waiting: The downloads it told of.
+
+        Returns:
+            It, told whether a device took the push.
+        """
+        memory = self._memory
 
         def settled(taken: bool) -> None:
-            """Remember the crossing once a device took its push.
+            """Remember the crossing, and the downloads told.
 
             Args:
                 taken: Whether a device took the push.
             """
-            if taken and memory is not None and not unread:
-                memory.remember_full_disk(event.disk_path)
+            if not taken or memory is None or event.free_bytes is None:
+                return
+            memory.remember_full_disk(event.disk_path)
+            for name in waiting:
+                memory.remember(waiting_entry(event.disk_path, name), True, _ARRIVAL_KEPT_S)
 
-        self._relay(
-            _DISK_FULL,
-            code,
-            lambda: params,
-            _SYSTEM_LINK,
-            # Each followed download keeps its own push on screen; the bare warning has one per disk.
-            object_key=disk if event.item is None else f"{disk}:{event.item}",
-            settled=settled,
+        return settled
+
+    def _outage_told(self, service: str) -> bool:
+        """Say whether a service's outage was pushed and has not ended since.
+
+        Args:
+            service: Its id.
+
+        Returns:
+            Whether the watch or one of its breakers said it.
+        """
+        memory = self._memory
+        return any(_service_of(breaker) == service for breaker in self._down) or (
+            memory is not None
+            and (memory.recall(component_entry(service)) is not None or self._told_at(service) is not None)
         )
+
+    def _told_at(self, service: str) -> float | None:
+        """When the outage a service's breakers are in was pushed.
+
+        Args:
+            service: Its id.
+
+        Returns:
+            The epoch second of the push; ``None`` when none of its breakers is remembered as open.
+        """
+        if self._memory is None:
+            return None
+        kept = [self._memory.recall(_breaker_entry(breaker)) for breaker in _breakers_of(service)]
+        # An entry of a former version holds ``True``: told, at a time nothing says.
+        told = [self._clock() if isinstance(at, bool) or not isinstance(at, (int, float)) else at for at in kept if at]
+        return min(told) if told else None
 
     def on_breaker_opened(self, event: CircuitBreakerOpened) -> None:
         """Push ``system.service_down``, once for an outage.
 
         A failed probe re-opens a breaker at every cooldown, and every other process that calls the service
-        trips its own breaker: neither pushes the one outage again.
+        trips its own breaker: neither pushes the one outage again. Nor does another breaker of the same service
+        (``tvdb-bootstrap`` beside ``tvdb``), whose push would say the same words: it is remembered as open beside
+        the first, so that the outage ends with the last of them.
 
         Args:
             event: The trip.
@@ -999,8 +1145,13 @@ class PushRelay:
         breaker = event.breaker
         if breaker in self._down:
             return
-        memory, key = self._memory, f"breaker:{breaker}"
-        if memory is not None and (memory.recall(key) is not None or memory.recall(component_entry(breaker))):
+        service, memory, key = _service_of(breaker), self._memory, _breaker_entry(breaker)
+        if self._outage_told(service):
+            if memory is None:
+                self._down.add(breaker)
+            elif (told_at := self._told_at(service)) is not None and memory.recall(key) is None:
+                # Held until the push it repeats may be said again, never longer.
+                memory.remember(key, told_at, max(1, int(told_at + _REPEAT_AFTER_S - self._clock())))
             return
         self._down.add(breaker)
 
@@ -1013,7 +1164,7 @@ class PushRelay:
             if not taken:
                 self._down.discard(breaker)
             elif memory is not None:
-                memory.remember(key, True, _REPEAT_AFTER_S)
+                memory.remember(key, self._clock(), _REPEAT_AFTER_S)
 
         def params() -> dict[str, str | None]:
             """Name the service: a disk's breaker by its disk, never by its uuid.
@@ -1023,20 +1174,19 @@ class PushRelay:
             """
             if breaker.startswith(_DISK_BREAKER):
                 return {"service": self._disk_name_of(breaker.removeprefix(_DISK_BREAKER))}
-            # A provider's downloads and its sign-in have a breaker of their own: the service is the provider.
-            return {"service": _BREAKER_VARIANT.sub("", breaker)}
+            return {"service": service}
 
-        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=breaker, settled=settled)
+        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=service, settled=settled)
 
     def on_breaker_closed(self, event: CircuitBreakerClosed) -> None:
-        """Let the breaker's next outage be pushed.
+        """Let the service's next outage be pushed, once none of its breakers is open.
 
         Args:
             event: The recovery.
         """
         self._down.discard(event.breaker)
         if self._memory is not None:
-            self._memory.forget(f"breaker:{event.breaker}")
+            self._memory.forget(_breaker_entry(event.breaker))
 
     def on_service_state_changed(self, event: ServiceStateChanged) -> None:
         """Push a service or a dependency that stopped answering, once for its outage.
@@ -1053,11 +1203,12 @@ class PushRelay:
         if event.state is ServiceState.REACHABLE:
             if memory is not None:
                 memory.forget(key)
-                memory.forget(f"breaker:{component}")
+                for breaker in _breakers_of(component):
+                    memory.forget(_breaker_entry(breaker))
             return
         if event.state is not ServiceState.OFFLINE:
             return
-        if memory is not None and (memory.recall(key) or memory.recall(f"breaker:{component}")):
+        if memory is not None and (memory.recall(key) or self._told_at(component) is not None):
             return
 
         def settled(taken: bool) -> None:

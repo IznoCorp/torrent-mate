@@ -42,7 +42,7 @@ FOLLOWED_HASH = "9a7768ead1e5" + "0" * 28
 GAME_HASH = "b2cb42338157" + "0" * 28
 RATIO_HASH = "d39db4e9654e" + "0" * 28
 SECOND_FOLLOWED_HASH = "c4d5e6f7a8b9" + "0" * 28
-_STAGING = Path("/staging/001-INGEST")
+_STAGING = Path("/staging")
 
 
 def _row(info_hash: str) -> ProvenanceRow:
@@ -123,9 +123,11 @@ def _alert(
         store=SimpleNamespace(provenance=_Provenance(), follow=_Follows()),  # type: ignore[arg-type]
         event_bus=bus,  # type: ignore[arg-type]
         torrent_client=_Client(),  # type: ignore[arg-type]
-        ingest_dir=_STAGING,
+        ingest_dir=_STAGING / "001-INGEST",
         config=SimpleNamespace(
-            thresholds=SimpleNamespace(min_free_space_staging_gb=20), indexer=SimpleNamespace(db_path=None)
+            thresholds=SimpleNamespace(min_free_space_staging_gb=20),
+            indexer=SimpleNamespace(db_path=None),
+            paths=SimpleNamespace(staging_dir=_STAGING),
         ),  # type: ignore[arg-type]
         alerted=alerted,
         told_unreadable=set() if told_unreadable is None else told_unreadable,
@@ -148,7 +150,7 @@ class TestFollowedSpaceAlert:
         [warning] = bus.emitted
         assert isinstance(warning, DiskFullWarning)
         assert (warning.disk_path, warning.free_bytes, warning.threshold_bytes) == (_STAGING, 31 * _GIB, 35 * _GIB)
-        assert warning.item == "Followed Show S03E04"
+        assert warning.items == ("Followed Show S03E04",)
 
     def test_the_followed_item_and_the_figures_are_in_the_log_line(self, logged_events: LoggedEvents) -> None:
         """The push names the disk only: the release, the item, the size and the space are logged."""
@@ -245,16 +247,16 @@ def _staging_reads(monkeypatch: pytest.MonkeyPatch, answers: list[bool]) -> None
     monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
 
 
-def _told(bus: _Bus) -> list[tuple[int | None, str | None]]:
-    """The free space and the item of each warning put on the bus.
+def _told(bus: _Bus) -> list[tuple[int | None, tuple[str, ...]]]:
+    """The free space and the items of each warning put on the bus.
 
     Args:
         bus: The bus.
 
     Returns:
-        ``(free_bytes, item)`` per warning, in order.
+        ``(free_bytes, items)`` per warning, in order.
     """
-    return [(w.free_bytes, w.item) for w in bus.emitted if isinstance(w, DiskFullWarning)]
+    return [(w.free_bytes, w.items) for w in bus.emitted if isinstance(w, DiskFullWarning)]
 
 
 _DEFERRED = {FOLLOWED_HASH: "insufficient_space"}
@@ -269,7 +271,7 @@ def test_a_failed_reading_is_retried_at_the_next_poll(monkeypatch: pytest.Monkey
     assert alerted == set()
     _alert(_DEFERRED, bus, alerted, told)
 
-    assert _told(bus) == [(None, "Followed Show S03E04"), (31 * _GIB, "Followed Show S03E04")]
+    assert _told(bus) == [(None, ("Followed Show S03E04",)), (31 * _GIB, ("Followed Show S03E04",))]
     assert alerted == {FOLLOWED_HASH}
 
 
@@ -281,7 +283,7 @@ def test_one_push_per_followed_download_while_the_failure_lasts(monkeypatch: pyt
     for _poll in range(3):
         _alert(_DEFERRED, bus, alerted, told)
 
-    assert _told(bus) == [(None, "Followed Show S03E04")]
+    assert _told(bus) == [(None, ("Followed Show S03E04",))]
 
 
 def test_a_reading_that_succeeds_lets_a_later_failure_be_told_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,18 +295,20 @@ def test_a_reading_that_succeeds_lets_a_later_failure_be_told_again(monkeypatch:
     _alert({SECOND_FOLLOWED_HASH: "insufficient_space"}, bus, alerted, told)
     _alert(_DEFERRED, bus, alerted, told)
 
-    assert [free for free, _item in _told(bus)] == [None, 31 * _GIB, None]
+    assert [free for free, _items in _told(bus)] == [None, 31 * _GIB, None]
 
 
-def test_a_second_followed_download_on_the_same_disk_gets_its_own_push(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two followed downloads waiting on one unreadable disk are told one each."""
-    _staging_reads(monkeypatch, [False, False])
+@pytest.mark.parametrize("readable", [True, False])
+def test_the_downloads_found_waiting_together_make_one_warning(monkeypatch: pytest.MonkeyPatch, readable: bool) -> None:
+    """A season of ten episodes waiting on one disk rang ten times: one look at the disk is one warning."""
+    _staging_reads(monkeypatch, [readable, readable])
     bus, alerted, told = _Bus(), set[str](), set[str]()
 
     _alert({FOLLOWED_HASH: "insufficient_space", SECOND_FOLLOWED_HASH: "insufficient_space"}, bus, alerted, told)
 
-    assert len(_told(bus)) == 2
-    assert told == {FOLLOWED_HASH, SECOND_FOLLOWED_HASH}
+    free = 31 * _GIB if readable else None
+    assert _told(bus) == [(free, ("Followed Show S03E04", "Followed Show S03E04"))]
+    assert (alerted if readable else told) == {FOLLOWED_HASH, SECOND_FOLLOWED_HASH}
 
 
 class _Push:
@@ -359,6 +363,6 @@ def test_the_alert_reaches_the_operators_push_with_the_default_preferences(tmp_p
         assert [(account, m.code, m.link) for account, m in push.sent] == [
             ("account-operator", "system.disk_full.followed", "/system")
         ]
-        assert dict(push.sent[0][1].params) == {"disk": volume_name(_STAGING), "item": "Followed Show S03E04"}
+        assert dict(push.sent[0][1].params) == {"disk": volume_name(_STAGING), "item": "a followed download"}
     finally:
         store.close()

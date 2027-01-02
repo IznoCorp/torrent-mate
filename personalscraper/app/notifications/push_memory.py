@@ -19,7 +19,15 @@ if TYPE_CHECKING:
 
     from personalscraper.conf.models.config import Config
 
-__all__ = ["HEALTH_FINDING", "UNTIL_REARMED_S", "PushMemory", "component_entry", "push_memory_of"]
+__all__ = [
+    "HEALTH_FINDING",
+    "UNNAMED_WAITING",
+    "UNTIL_REARMED_S",
+    "PushMemory",
+    "component_entry",
+    "push_memory_of",
+    "waiting_entry",
+]
 
 log = get_logger("app.notifications.push_memory")
 
@@ -52,6 +60,23 @@ def _disk_entry(path: Path) -> str:
         The entry's key.
     """
     return f"disk-full:{path}"
+
+
+#: The name of a waiting download for who may not read what others asked for.
+UNNAMED_WAITING: Final = ""
+
+
+def waiting_entry(path: Path, name: str) -> str:
+    """Name the entry of a download told to wait for room on a disk.
+
+    Args:
+        path: The disk's configured path.
+        name: The download's name, or :data:`UNNAMED_WAITING`.
+
+    Returns:
+        The entry's key.
+    """
+    return f"waiting:{path}:{name}"
 
 
 class PushMemory:
@@ -138,6 +163,7 @@ class PushMemory:
             path: The disk's configured path.
         """
         self.forget(_disk_entry(path))
+        self.forget(waiting_entry(path, UNNAMED_WAITING))
 
 
 def push_memory_of(config: Config) -> PushMemory:
