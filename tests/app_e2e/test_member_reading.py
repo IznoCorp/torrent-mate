@@ -349,6 +349,12 @@ class _Walk:
     def read(self) -> None:
         """Hold what stands on the screen now."""
         surface = self.page.evaluate(_SURFACE)
+        # EMPTY IS WHAT STAYS EMPTY: a slow machine is between two drawings when it is asked once.
+        for _ in range(50):
+            if surface["reading"] or surface["said"] or surface["items"]:
+                break
+            self.page.wait_for_timeout(100)
+            surface = self.page.evaluate(_SURFACE)
         if surface["reading"]:
             self._found("reads for ever")
         elif not surface["said"] and not surface["items"]:
