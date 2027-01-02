@@ -95,7 +95,7 @@ def push(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Push:
     )
     store.close()
     fake = _Push()
-    monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file: fake)
+    monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file, memory: fake)
     return fake
 
 
@@ -457,7 +457,7 @@ def test_web_pushes_what_its_contexts_bus_carries(loaded: Config, push: _Push) -
     with (
         patch("personalscraper.conf.loader.load_config", return_value=config),
         patch("personalscraper.commands.web.build_app_context", return_value=context),
-        patch("personalscraper.app.composition.push_channel_of", lambda store, service_account_file: push),
+        patch("personalscraper.app.composition.push_channel_of", lambda store, service_account_file, memory: push),
         patch("personalscraper.commands.web.uvicorn.run", _serve),
         patch("personalscraper.commands.web.build_redis_publisher", return_value=None),
     ):
@@ -471,7 +471,7 @@ def test_services_built_over_an_attached_bus_push_once(test_config: Config, push
     """The web daemon with v1 mounted: the services' relay takes the attached one's place."""
     bus = EventBus()
     attached = wiring.attach_push_relay(test_config, Settings(), bus)
-    with patch("personalscraper.app.composition.push_channel_of", lambda store, service_account_file: push):
+    with patch("personalscraper.app.composition.push_channel_of", lambda store, service_account_file, memory: push):
         services = build_app_services(test_config, Settings(), event_bus=bus)
     _trip(bus)
     services.close()

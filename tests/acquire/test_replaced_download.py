@@ -20,6 +20,8 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.notifications.push_events import PushRelay
+from personalscraper.app.notifications.push_memory import PushMemory
+from personalscraper.app.notifications.quiet_nights import QuietChannel
 from personalscraper.commands import acquisition_surroundings as surroundings
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
@@ -143,7 +145,9 @@ class _Push:
         self.kept.append((account_id, code, params))
 
 
-def _told_at(store: ConcreteAcquireStore, hour: int, minute: int, *, replaced: bool) -> tuple[_Push, list[object]]:
+def _told_at(
+    store: ConcreteAcquireStore, memory_file: Path, hour: int, minute: int, *, replaced: bool
+) -> tuple[_Push, list[object]]:
     """Switch a row, take another release when *replaced*, then tell of it at a Paris instant."""
     rowid = _grabbed(store, "aaaa", "Lantern.Street.S01E02.OLD")
     assert store.wanted.requeue_for_reswitch(rowid, "aaaa", _ASKED + 500)
@@ -162,7 +166,7 @@ def _told_at(store: ConcreteAcquireStore, hour: int, minute: int, *, replaced: b
     relay = PushRelay(
         _Accounts(),
         _Switches(),
-        push,
+        QuietChannel(push, lambda _account: 1, PushMemory(memory_file), clock=lambda: at),
         defer=lambda send: send(),
         notices=push,
         asked_by=lambda _ref, _kind: ("asker",),
@@ -174,9 +178,9 @@ def _told_at(store: ConcreteAcquireStore, hour: int, minute: int, *, replaced: b
     return push, [(one.code.value, dict(one.params)) for one in reasons]
 
 
-def test_followers_are_told_once_what_stopped_and_what_replaced_it(store: ConcreteAcquireStore) -> None:
+def test_followers_are_told_once_what_stopped_and_what_replaced_it(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """A notice and a push to who asked, and the run names the title."""
-    push, reasons = _told_at(store, 14, 0, replaced=True)
+    push, reasons = _told_at(store, tmp_path / "pushed.json", 14, 0, replaced=True)
 
     params = {
         "title": "Lantern Street S01E02",
@@ -197,10 +201,10 @@ def test_followers_are_told_once_what_stopped_and_what_replaced_it(store: Concre
 
 @pytest.mark.parametrize(("hour", "minute", "rings"), [(22, 0, 0), (3, 0, 0), (8, 29, 0), (8, 30, 1), (21, 59, 1)])
 def test_no_phone_rings_between_22_and_0830_local(
-    store: ConcreteAcquireStore, hour: int, minute: int, rings: int
+    store: ConcreteAcquireStore, tmp_path: Path, hour: int, minute: int, rings: int
 ) -> None:
-    """At night the notice alone is kept."""
-    push, _reasons = _told_at(store, hour, minute, replaced=False)
+    """At night the notice is kept and the push waits for the morning."""
+    push, _reasons = _told_at(store, tmp_path / "pushed.json", hour, minute, replaced=False)
 
     assert [code for _account, code, _params in push.kept] == ["acquisition.arrived.stopped"]
     assert [message.link for _account, message in push.sent] == ["/acquisition?tab=follows"] * rings
