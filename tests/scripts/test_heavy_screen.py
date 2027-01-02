@@ -9,6 +9,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from tests.scripts.test_heavy_lock import SCRIPT, environment, running
 
 
@@ -59,3 +61,20 @@ def test_low_priority_runs_share_the_cores_until_none_is_idle(tmp_path: Path) ->
     finally:
         holder.kill()
         holder.wait()
+
+
+@pytest.mark.parametrize(("cores", "free"), [("8", "of 11"), ("14", "of 14"), ("unreadable", "of 11")])
+def test_the_budget_is_the_size_of_the_machine_it_runs_on(tmp_path: Path, cores: str, free: str) -> None:
+    """Named by nobody, the capacity is the machine's; only a small one holds cores beyond its own."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "sysctl").write_text(f"#!/bin/sh\necho {cores}\n", encoding="utf-8")
+    (tools / "sysctl").chmod(0o755)
+    signals = environment(tmp_path / "home", PATH=f"{tools}:{os.environ['PATH']}")
+    del signals["HEAVY_CAPACITY_CORES"], signals["HEAVY_SHARED_CORES"]
+
+    said = subprocess.run(
+        ["sh", str(SCRIPT), "--budget"], env=signals, capture_output=True, text=True, timeout=40, check=True
+    ).stdout
+
+    assert said.strip().endswith(free)
