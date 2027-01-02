@@ -503,7 +503,7 @@
       "web.port": "The port the web server listens on, from 1 to 65535. Changing it needs a restart, and the proxy must point to the new port.",
       "pipeline.tunnels.max_parallel": "How many titles are processed at once, from the finished download to the filing. At least 1; the others wait their turn.",
       "playback.remote": "Control the televisions where Plex is open.",
-      "playback.remote_devices": "Plex IDs of the devices that can be controlled. Empty: all of them in production, none elsewhere.",
+      "playback.remote_devices": "Plex IDs of the devices that can be controlled. Empty: all of them in production and on the preprod, none in development.",
       "playback.record": "Record what plays on the Plex server, and import the history it already holds.",
       "playback.keep_days": "Days kept. Empty: no limit.",
       "ingest.min_ratio": "The ratio a torrent must reach before it is ingested. 0: no wait.",

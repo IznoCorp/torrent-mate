@@ -168,7 +168,7 @@ def test_a_window_that_does_not_answer_still_arrives(app_server: AppServer, sign
     [
         ("/media/tmdb/999999?kind=movie", "This title is unknown"),
         ("/acquisition?tab=todo&panel=journey:gone", "This is no longer under way"),
-        ("/run/gone", "This pass does not exist"),
+        ("/run/gone", "This run does not exist"),
     ],
     ids=["a title deleted since", "a question settled since", "a run forgotten since"],
 )
