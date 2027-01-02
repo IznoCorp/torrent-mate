@@ -333,7 +333,7 @@ never stops: torrents go on downloading and seeding. Between D2 and D15 no push 
 
 ### The day's jobs at production's size
 
-Measured on 2027-01-02 on the MacBook, on an invented library: 1,500 films and 200 shows in 1,700 folders, 4,000 videos
+Measured on 2027-01-02 on a laptop, on an invented library: 1,500 films and 200 shows in 1,700 folders, 4,000 videos
 of sparse files on the internal SSD, 400 torrents (8 of them taken in archives), invented providers. « Disk calls » are the
 listings, the readings of a file's facts and the openings of a file under the library's disks. « Slow disks » counts
 15 ms for each (an estimate, never measured): a call the system answers from its memory costs less, so it is a ceiling.
