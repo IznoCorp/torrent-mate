@@ -126,3 +126,13 @@ it("names everything a shared folder holds, on both sheets of its card", () => {
   expect(notesOf(shared, "acquisition")).toContain(said);
   expect(notesOf(cardHeldBy())).not.toContain(said);
 });
+
+// READ AS EACH ACCOUNT, 2027-01-02: red on its card, the same words stood blue in the panel the card opens, as if the
+// step ran.
+it("wears, over a step that stopped, the tone its card wears", () => {
+  const stoppedAt = (state: string) => ({ ...cardHeldBy(), ladder: [{ rung: "downloading", state: "done" }, { rung: "identified", state }] });
+  const stopped = stoppedAt("blocked");
+  expect(mediumCardMarkup(stopped as never)).toContain('data-tone="danger"');
+  expect(panelOf(stopped, "acquisition")?.puce?.[0]).toBe("danger");
+  expect(panelOf(stoppedAt("now"), "acquisition")?.puce?.[0]).not.toBe("danger");
+});

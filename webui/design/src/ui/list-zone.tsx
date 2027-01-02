@@ -31,7 +31,7 @@ export function ListZone({ search, modes, mode, inScreen, children }: {
 }): ReactElement {
   const { icons } = useEngineDrawing();
   return (
-    <div className={filterZone({ inScreen })}>
+    <div className={filterZone({ place: inScreen ? "screen" : "page" })}>
       {search ? <SearchField {...search} /> : null}
       <div className={pillBar()}>
         <div className={pillScroll()} data-part="pill/list">{children}</div>

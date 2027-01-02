@@ -678,8 +678,8 @@
       "unknownTitle": "Unknown title",
       "unknownEpisode": "Untitled episode",
       "gone": "This title is no longer in the library.",
-      "film": "film",
-      "filmYear": "{{year}} · film",
+      "film": "Film",
+      "filmYear": "{{year}} · Film",
       "onDevice": "{{device}}, on the local network",
       "direct": "Sent as it is",
       "converted": "Converted",
@@ -2679,8 +2679,8 @@
       "modeList": "List",
       "modeGroup": "Grouped",
       "modeGrid": "Grid",
-      "movie": "movie",
-      "series": "series",
+      "movie": "Movie",
+      "series": "Series",
       "seriesOngoing": "ongoing",
       "seriesEnded": "ended",
       "noConformRelease": "No release matching the profile.",
@@ -3121,7 +3121,12 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. It also keeps the replacement of a stopped download, for the titles you follow. A password sign-in leaves no notice here, and the other acquisition and tracker notifications are not listed here: their screens keep them.",
+          "holds": {
+            "signIns": "This list keeps the Plex sign-ins to your account. A password sign-in leaves no notice here.",
+            "machine": "It keeps the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone.",
+            "replaced": "It keeps the replacement of a stopped download, for the titles you follow.",
+            "elsewhere": "The other notifications are not listed here: their screens keep them."
+          },
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -3147,7 +3152,7 @@
       "role": "Role",
       "roleSub": "only one per account; its rights are yours",
       "can": "What this account can do",
-      "held": "held",
+      "held": "allowed",
       "noRight": "No right: this role opens nothing here.",
       "language": {
         "heading": "Language",
@@ -3982,8 +3987,8 @@
       "roleHolds_one": "This role holds {{count}} right: {{rights}}.",
       "roleHolds_other": "This role holds {{count}} rights: {{rights}}.",
       "roleHoldsNothing": "This role holds no right.",
-      "rightHeld": "held",
-      "rightNotHeld": "not held",
+      "rightHeld": "allowed",
+      "rightNotHeld": "not allowed",
       "makeAdmin": {
         "heading": "Give {{name}} the Admin role?",
         "body": "The Admin role bypasses every right, present and to come: accounts and passwords, configuration, pipeline, trackers, deleting media.",
@@ -6470,6 +6475,11 @@
       },
       "accounts": {
         "manage": "By default, only the Admin role holds it."
+      },
+      "playback": {
+        "view": "By default, only the Admin role holds it.",
+        "command": "By default: Admin and Member.",
+        "stop": "By default, only the Admin role holds it."
       }
     },
     "ceilingEvery": "This instance is read-only: no write is allowed on it, for any account.",
