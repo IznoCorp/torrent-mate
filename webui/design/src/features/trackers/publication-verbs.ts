@@ -20,6 +20,7 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, toast } from "../../lib/shell-doors";
+import { needsListed } from "../../lib/client-answer";
 import { CancelledError } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import { sizeOf } from "../../lib/byte-size";
@@ -171,7 +172,7 @@ export function openUploadConfirm(infoHash: string, tracker: string): void {
   }) as Promise<Schemas["Downloads"]>;
   void Promise.all([downloads, read<Schemas["PublicationSheet"]>(publicationPath(infoHash, tracker))])
     .then(([held, sheet]) => {
-      const origin = originOf(held, infoHash);
+      const origin = originOf(needsListed(held), infoHash);
       // ANOTHER CONFIRMATION OPENED MEANWHILE is not covered.
       if (origin === undefined || dialog?.isOpen()) return;
       dialog?.open(sheetDialog(infoHash, origin.title, sheet));

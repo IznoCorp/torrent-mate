@@ -5,7 +5,7 @@
 // charger… » for good, and asked nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "./query-client";
-import { FIRST_AGAIN_MS, installReadRecovery, LONGEST_AGAIN_MS } from "./read-recovery";
+import { FIRST_AGAIN_MS, installReadRecovery, LONGEST_AGAIN_MS, SPREAD } from "./read-recovery";
 
 const KEY = ["/api/v1/trackers"];
 const DOWN = { status: 503, title: "down", detail: "down" };
@@ -22,10 +22,10 @@ function around() {
 }
 
 /** A read over a service that can be cut, with what its screen is told at each change. */
-function scene(refusal: unknown = DOWN) {
+function scene(refusal: unknown = DOWN, chance = 0) {
   const client = createQueryClient();
   const world = around();
-  const stop = installReadRecovery(client, world);
+  const stop = installReadRecovery(client, world, () => chance);
   const service = { down: true, asked: 0 };
   const read = async () => {
     service.asked += 1;
@@ -76,7 +76,7 @@ describe("a read an outage refused", () => {
       expect(client.getQueryData(KEY)).toBe("answered");
     });
 
-  it.each([401, 403, 404, 409])("is not one refused by an answer, %i", async (status) => {
+  it.each([401, 403, 404, 409, 422])("is not one refused by an answer, %i", async (status) => {
     const { service, open } = scene({ ...DOWN, status });
     await open();
     await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 3);
@@ -117,11 +117,89 @@ describe("a read an outage refused", () => {
     expect(client.getQueryState(KEY)?.dataUpdatedAt).toBeGreaterThan(before ?? 0);
   });
 
+  it("is asked at another moment by another page: a household does not ask all at once", async () => {
+    const { service, open } = scene(DOWN, 1);
+    await open();
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS * (1 + SPREAD) - 1);
+    expect(service.asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(service.asked).toBe(2);
+  });
+
+  it("is a search too, while it shows nothing; its results, once drawn, are not moved", async () => {
+    const { client, service } = scene();
+    const key = ["/api/v1/acquisition/search", "heat"];
+    const search = async () => {
+      service.asked += 1;
+      if (service.down) throw DOWN;
+      return ["a result"];
+    };
+    await client.prefetchQuery({ queryKey: key, queryFn: search });
+    service.down = false;
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
+    expect(client.getQueryData(key)).toEqual(["a result"]);
+
+    service.down = true;
+    await client.refetchQueries({ queryKey: key });
+    const asked = service.asked;
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 3);
+    expect(service.asked).toBe(asked);
+  });
+
   it("stops when it is taken down", async () => {
     const { service, open, stop } = scene();
     await open();
     stop();
     await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 3);
     expect(service.asked).toBe(1);
+  });
+});
+
+describe("an answer that says a service is silent", () => {
+  const SILENT: readonly (readonly [readonly string[], unknown, unknown])[] = [
+    [["/api/v1/acquisition/downloads"], { clientAvailable: false, clientOff: false }, { clientAvailable: true, clientOff: false }],
+    [["/api/v1/trackers/ratio-keeper"], { clientAvailable: false, clientOff: false }, { clientAvailable: true, clientOff: false }],
+    [["/api/v1/trackers"], [{ reachable: false, unreachableSince: 1 }], [{ reachable: true, unreachableSince: null }]],
+    [["/api/v1/playback/now"], { plex: "away" }, { plex: "heard" }],
+    [["/api/v1/media", "tmdb", "949"], { providerRefusal: "provider.unavailable" }, {}],
+    [["/api/v1/media", "tmdb", "949", "files"], { unread: 1 }, { unread: 0 }],
+    [["/api/v1/maintenance/disks"], [{ state: "offline" }], [{ state: "room" }]],
+    [["/api/v1/staging/quarantine"], { disksAway: ["a"] }, { disksAway: [] }],
+  ];
+
+  it.each(SILENT)("is asked again by itself until the service speaks, %s", async (key, silent, heard) => {
+    const client = createQueryClient();
+    const stop = installReadRecovery(client, around(), () => 0);
+    let answer = silent;
+    await client.prefetchQuery({ queryKey: key, queryFn: async () => answer });
+
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
+    expect(client.getQueryData(key)).toEqual(silent);
+    answer = heard;
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS * 2);
+    expect(client.getQueryData(key)).toEqual(heard);
+    stop();
+  });
+
+  it("is not one where the client was switched off", async () => {
+    const client = createQueryClient();
+    installReadRecovery(client, around(), () => 0);
+    const ask = vi.fn(async () => ({ clientAvailable: false, clientOff: true }));
+    await client.prefetchQuery({ queryKey: ["/api/v1/acquisition/downloads"], queryFn: ask });
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 3);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps its turn though events refresh it meanwhile", async () => {
+    const client = createQueryClient();
+    installReadRecovery(client, around(), () => 0);
+    const key = ["/api/v1/acquisition/downloads"];
+    const ask = vi.fn(async () => ({ clientAvailable: false, clientOff: false }));
+    await client.prefetchQuery({ queryKey: key, queryFn: ask });
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS - 1);
+    await client.refetchQueries({ queryKey: key });
+    expect(ask).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 });

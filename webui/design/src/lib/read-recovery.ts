@@ -9,15 +9,20 @@
 //
 // ONLY WHAT AN OUTAGE REFUSED. A refusal about the request (a right, an address nothing holds) is an answer: it would be
 // the same one each time. A read over data already drawn counts too: what is drawn is then what was true before.
+// AN ANSWER THAT SAYS A SERVICE WAS SILENT counts as well (`silent-answers.ts`): it is read well, and stays wrong.
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { isWithoutEvents } from "./live-exemptions";
+import { saysSilent } from "./silent-answers";
 
 /** How long after its failure a read is asked again, doubled at each failure. */
 export const FIRST_AGAIN_MS = 10_000;
 
 /** The longest wait between two asks. */
 export const LONGEST_AGAIN_MS = 60_000;
+
+/** How much later than its turn an ask may come, as a part of the wait: a household's pages never ask all at once. */
+export const SPREAD = 0.5;
 
 const SERVER_FAILED = 500;
 
@@ -50,9 +55,12 @@ export function isOutage(failure: unknown): boolean {
  *
  * @param client The cache the surfaces read.
  * @param around The document and the window.
+ * @param chance A number from 0 to 1, drawn at each wait.
  * @returns What stops it.
  */
-export function installReadRecovery(client: QueryClient, around: Surroundings): () => void {
+export function installReadRecovery(
+  client: QueryClient, around: Surroundings, chance: () => number = Math.random,
+): () => void {
   const waiting = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> | null }>();
   const cache = client.getQueryCache();
 
@@ -66,7 +74,7 @@ export function installReadRecovery(client: QueryClient, around: Surroundings): 
   const wait = (hash: string) => {
     const failures = (waiting.get(hash)?.failures ?? 0) + 1;
     forget(hash);
-    const delay = Math.min(FIRST_AGAIN_MS * 2 ** (failures - 1), LONGEST_AGAIN_MS);
+    const delay = Math.min(FIRST_AGAIN_MS * 2 ** (failures - 1), LONGEST_AGAIN_MS) * (1 + SPREAD * chance());
     waiting.set(hash, { failures, timer: setTimeout(() => void ask(hash), delay) });
   };
 
@@ -93,11 +101,10 @@ export function installReadRecovery(client: QueryClient, around: Surroundings): 
   const unsubscribe = cache.subscribe((event) => {
     const { query } = event;
     if (event.type === "removed") return forget(query.queryHash);
-    if (event.type !== "updated") return;
-    if (event.action.type === "success") return forget(query.queryHash);
-    if (event.action.type !== "error") return;
-    if (!isOutage(event.action.error) || isWithoutEvents(query.queryKey)) return forget(query.queryHash);
-    wait(query.queryHash);
+    if (event.type !== "updated" || (event.action.type !== "success" && event.action.type !== "error")) return;
+    if (!isOwed(query)) return forget(query.queryHash);
+    // ITS TURN ALREADY COUNTED, it keeps it: a read events refresh every few seconds would push it away for ever.
+    if (!waiting.get(query.queryHash)?.timer) wait(query.queryHash);
   });
   around.page.addEventListener("visibilitychange", askAll);
   around.network.addEventListener("online", askAll);
@@ -107,6 +114,19 @@ export function installReadRecovery(client: QueryClient, around: Surroundings): 
     around.network.removeEventListener("online", askAll);
     for (const hash of [...waiting.keys()]) forget(hash);
   };
+}
+
+/**
+ * Whether what a read holds now is an outage's doing.
+ *
+ * @param query The read, just answered or refused.
+ * @returns True when it is to be asked again.
+ */
+function isOwed(query: Query): boolean {
+  const { data, error, status } = query.state;
+  // ONE NO EVENT MAY REFRESH is asked again only while it draws nothing: results on the screen are not moved.
+  if (isWithoutEvents(query.queryKey)) return status === "error" && data === undefined && isOutage(error);
+  return status === "error" ? isOutage(error) : saysSilent(query.queryKey, data);
 }
 
 /**
@@ -123,11 +143,11 @@ async function answers(client: QueryClient, query: Query): Promise<boolean> {
   // A READ WITH NO QUESTION OF ITS OWN in the cache (put there by hand) has nothing to ask aside.
   if (typeof queryFn !== "function") return true;
   try {
-    await (queryFn as (context: object) => unknown)({
+    const answer = await (queryFn as (context: object) => unknown)({
       client, queryKey: query.queryKey, signal: new AbortController().signal, meta: query.meta,
       pageParam: initialPageParam, direction: "forward",
     });
-    return true;
+    return !saysSilent(query.queryKey, answer);
   } catch (failure) {
     return !isOutage(failure);
   }
