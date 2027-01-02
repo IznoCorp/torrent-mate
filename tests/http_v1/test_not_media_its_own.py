@@ -684,6 +684,7 @@ def test_an_undo_cut_with_files_on_each_side_leaves_the_journey_waiting_for_a_pe
     assert show.say().status_code == 200
     opened = Tunnel(id=TunnelId("opened"), created_at=5000, updated_at=5000, staging_path=str(show.away))
     opened.advance(Rung.SCRAPE, 5100)
+    opened.block(BlockReason.STEP_ERROR, {"error": "boom"}, 5200)
     show.services.app_store.tunnels.save(opened)
     rename, done = staging_module.rename_folder, list[Path]()
 
