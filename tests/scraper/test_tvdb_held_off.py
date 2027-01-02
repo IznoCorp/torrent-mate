@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.api.metadata.registry._events import ProviderExhaustedEvent
 from personalscraper.api.transport import CircuitPolicy, RetryPolicy
@@ -203,12 +204,32 @@ def test_a_show_waits_when_both_providers_are_held_off(
 def test_a_season_of_a_tvdb_held_off_is_unread_never_empty(registry: ProviderRegistry) -> None:
     """The circuit opened after the match: the season has no episode read, which is not a season with none."""
     _hold_off(registry, "tvdb")
-    unread: list[Exception] = []
+    unread: list[tuple[str, Exception]] = []
 
     providers = ordered_episode_providers(registry, {}, 1, None, "Episode")
     episodes = fetch_season_with_fallback(1, providers, unread)
 
-    assert (episodes, [type(one).__name__ for one in unread]) == ({}, ["CircuitOpenError"])
+    assert (episodes, [(name, type(one).__name__) for name, one in unread]) == ({}, [("tvdb", "CircuitOpenError")])
+
+
+@pytest.mark.parametrize("silent_first", [True, False])
+def test_of_two_failures_of_a_season_the_silent_one_is_told(silent_first: bool) -> None:
+    """An answered error beside a silence: what is waited for is the provider that did not answer."""
+
+    def refused(_season: int) -> list[tuple[int, dict[str, object]]]:
+        """Answer an error."""
+        raise ApiError(provider="tvdb", http_status=503, message="no")
+
+    def silent(_season: int) -> list[tuple[int, dict[str, object]]]:
+        """Answer nothing."""
+        raise requests.ReadTimeout("silent")
+
+    providers = [("tvdb", refused), ("tmdb", silent)]
+    unread: list[tuple[str, Exception]] = []
+
+    fetch_season_with_fallback(1, providers[::-1] if silent_first else providers, unread)
+
+    assert [name for name, _ in unread] == ["tmdb"]
 
 
 _TITLE = "A Show Nobody Knows"

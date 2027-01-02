@@ -33,7 +33,7 @@ from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReasonCode
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.scraper._shared import ScrapeResult
@@ -74,6 +74,18 @@ def went_unanswered(exc: BaseException | None) -> bool:
     """
     silences = (CircuitOpenError, requests.ConnectionError, requests.Timeout, ConnectionError, TimeoutError, gaierror)
     return isinstance(exc, silences)
+
+
+def to_wait_for(failures: Sequence[tuple[str, Exception]]) -> tuple[str, Exception]:
+    """Choose, of several failures, the one that says what a medium waits for.
+
+    Args:
+        failures: The providers, each with what it raised, in the order they were asked; one at least.
+
+    Returns:
+        The first that stayed silent, whose return is worth waiting for; else the first.
+    """
+    return next((one for one in failures if went_unanswered(one[1])), failures[0])
 
 
 def say_unanswered(

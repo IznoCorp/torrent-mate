@@ -29,7 +29,7 @@ from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
-from personalscraper.scraper._match import details_failed
+from personalscraper.scraper._match import details_failed, to_wait_for
 from personalscraper.scraper._other_works import names_only_another_show, say_names_another
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
@@ -708,13 +708,16 @@ class TvServiceWriteMixin:
         if self.former is not None:
             # READ WHOLE BEFORE ANYTHING IS TOUCHED: the former show's episode sheets move out, and a provider that
             # then answers nothing of the new one's would leave the episodes with none.
-            unread: list[Exception] = []
+            unread: list[tuple[str, Exception]] = []
             default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"
             episodes = self._build_episode_map(show_dir, match, tmdb_id, default_name, unread=unread)
             if unread:
-                result.error = f"Get episodes failed: {unread[0]}"
-                details_failed(self._registry, TvDetailsProvider, source, unread[0], result)
-                log.error("forced_show_episodes_failed", provider=source, provider_id=provider_id, error=str(unread[0]))
+                # THE ONE THAT FAILED, which may not be the one that names the show: that one answers, and a journey
+                # waiting for it would start again at once, for ever.
+                failing, exc = to_wait_for(unread)
+                result.error = f"Get episodes failed: {exc}"
+                details_failed(self._registry, TvDetailsProvider, failing, exc, result)
+                log.error("forced_show_episodes_failed", provider=failing, provider_id=provider_id, error=str(exc))
                 return result
         elif by_grab and any(stated_show_year(one.name) for one in show_dir.rglob("*")):
             default_name = self.config.scraper.episode_default_name if self.config is not None else "Episode"

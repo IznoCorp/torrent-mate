@@ -668,7 +668,7 @@ class TvServiceMixin:
         tmdb_id: int | None,
         episode_default_name: str,
         *,
-        unread: list[Exception] | None = None,
+        unread: list[tuple[str, Exception]] | None = None,
     ) -> dict[tuple[int, int], dict[str, Any]]:
         """Fetch episode data from TVDB/TMDB keyed by (season, episode).
 
@@ -688,7 +688,7 @@ class TvServiceMixin:
                 on TVDB-matched shows or ``match.api_id`` on TMDB-matched
                 shows). ``None`` disables the TMDB branch.
             episode_default_name: Fallback title prefix for unnamed episodes.
-            unread: When given, receives what each season no provider answered for raised.
+            unread: When given, receives the provider and the failure of each season none answered for.
 
         Returns:
             Dict mapping ``(season, episode)`` to ``{"title", "still_path"}``.
@@ -844,7 +844,7 @@ class TvServiceMixin:
         self,
         season: int,
         providers: list[tuple[str, Callable[[int], list[tuple[int, dict[str, Any]]]]]],
-        unread: list[Exception] | None = None,
+        unread: list[tuple[str, Exception]] | None = None,
     ) -> dict[tuple[int, int], dict[str, Any]]:
         """Iterate providers in priority order, return the first non-empty result.
 
