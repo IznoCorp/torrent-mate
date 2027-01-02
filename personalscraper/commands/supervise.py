@@ -30,6 +30,7 @@ from personalscraper.app.composition import (
     attach_tracker_health,
     build_app_context,
     build_app_services,
+    follow_provider_settings,
     playback_listener,
     record_configuration_boot,
 )
@@ -599,6 +600,10 @@ def supervise(ctx: typer.Context) -> None:
         settings,
         build_torrent_client=config.watch.enabled or tunnels_on,
         torrent_client_awaited=True,
+    )
+    # A metadata source's order, or whether it runs, saved: taken at its next use, no restart.
+    follow_provider_settings(
+        app_context.provider_registry, config.providers, resolve_config_path(ctx.obj.config_override)
     )
     # The trackers' breakers on this bus come from real calls: the tracker health hears them (K5).
     attach_tracker_health(app_context.tracker_health, app_context.event_bus)

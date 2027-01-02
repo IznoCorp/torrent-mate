@@ -76,6 +76,7 @@ class TestPolicyOverrideSeam:
             retry: object = None,
             *,
             language: str = "fr-FR",
+            backends: dict[str, object] | None = None,
         ) -> dict[str, object]:
             captured["retry"] = retry
             return {}

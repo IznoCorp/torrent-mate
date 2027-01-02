@@ -293,6 +293,7 @@ def build_registry_fakes(monkeypatch: pytest.MonkeyPatch):
             retry_arg: object = None,
             *,
             language: str = "fr-FR",
+            backends: dict[str, object] | None = None,
         ) -> dict[str, object]:
             return {n: fakes[n] for n in names if n in fakes}
 

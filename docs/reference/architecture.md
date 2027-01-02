@@ -323,6 +323,9 @@ Capability-keyed, circuit-aware dispatch of the metadata providers, one ordered 
 3. Build the per-capability index from the priority-ordered configuration.
 4. Emit `RegistryBootValidated`.
 
+In the web and the supervisor the registry then follows the files (`follow_provider_settings`): a changed `providers`
+section goes through the same validation and replaces the index whole (`ProviderRegistry.reload`).
+
 ### Three operations
 
 - `chain(capability)` — the eligible providers (circuit closed or half open) in priority order, one answering badly

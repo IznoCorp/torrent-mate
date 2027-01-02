@@ -242,6 +242,11 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 | `metadata.season_pack_policy.markers` | list of string | the template's | The name markers of a pack (`integrale`, `complete`, `coffret`, …). |
 | `providers.<Capability>` | map name → int > 0 | `{}` | The provider registry's chain, per capability: `Searchable`, `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher`, `RatingProvider`, `ArtworkProvider`, `KeywordProvider`, `VideoProvider`, `RecommendationProvider`, `IDValidator`. Lower is tried first. An unknown section is refused. |
 
+`providers.<Capability>` and `metadata.priorities` owe no restart. The web and the supervisor take a saved
+`providers` section at the next use, whole, the calls under way finishing with the former one; a section that cannot be
+read or that the registry refuses (missing key, unknown provider, empty chain, orphan of a locked capability) is logged
+and the former one stands.
+
 IMDb and Rotten Tomatoes feed ratings and id validation only; they never scrape a title. How the registry resolves a
 capability is [`architecture.md`](architecture.md#provider-registry). A locked capability (artwork, keywords, videos) is
 served only by a provider that owns the match's id.

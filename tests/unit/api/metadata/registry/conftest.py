@@ -495,6 +495,7 @@ def build_registry(monkeypatch: pytest.MonkeyPatch) -> Any:
             retry_arg: object = None,
             *,
             language: str = "fr-FR",
+            backends: dict[str, object] | None = None,
         ) -> dict[str, object]:
             # Only return the fakes that were actually requested by the
             # config, mirroring real factory behaviour.

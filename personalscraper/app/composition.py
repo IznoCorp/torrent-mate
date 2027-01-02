@@ -541,22 +541,74 @@ def _build_library_registry(config: Config, settings: Settings, *, event_bus: Ev
         RegistryConfigError: The pruned providers section is inconsistent, or neither
             key is set.
     """
-    from personalscraper.conf.models.providers import (  # noqa: PLC0415 — loads the provider config models only when a registry is built
-        ProvidersConfig,
-    )
-
     keyed = {name for name, field in _LIBRARY_PROVIDER_KEYS.items() if getattr(settings, field)}
     kept = keyed or set(_LIBRARY_PROVIDER_KEYS)
     missing = sorted(set(_LIBRARY_PROVIDER_KEYS) - kept)
     if missing:
         log.error("app.providers.unavailable", issues=["missing_credentials"], providers=missing)
-    pruned = ProvidersConfig(
+    pruned = _pruned_providers(config.providers, kept)
+    registry = build_provider_registry(
+        config, settings, event_bus=event_bus, retry=ONE_ATTEMPT, providers_config=pruned
+    )
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
+
+    follow_provider_settings(registry, config.providers, resolve_config_path(), keep=kept)
+    return registry
+
+
+def follow_provider_settings(
+    registry: ProviderRegistry,
+    loaded: ProvidersConfig,
+    config_dir: Path,
+    *,
+    keep: Collection[str] | None = None,
+) -> None:
+    """Have a long-running process's registry take the providers' settings saved while it runs.
+
+    Args:
+        registry: The registry.
+        loaded: The providers section the process booted with.
+        config_dir: The directory it booted with.
+        keep: The only providers the registry is built over; ``None`` for all of them.
+    """
+    from personalscraper.app.configuration.switches import LiveProviders  # noqa: PLC0415 — with a registry only
+
+    live = LiveProviders(config_dir, loaded)
+    if keep is None:
+        registry.follow(live.read)
+        return
+    seen: list[tuple[ProvidersConfig, ProvidersConfig]] = []
+
+    def pruned_now() -> ProvidersConfig:
+        """Prune the files' section, answering the same object while it is unchanged.
+
+        Returns:
+            The section over the kept providers.
+        """
+        whole = live.read()
+        if not seen or seen[-1][0] is not whole:
+            seen[:] = [(whole, _pruned_providers(whole, keep))]
+        return seen[-1][1]
+
+    registry.follow(pruned_now)
+
+
+def _pruned_providers(providers: ProvidersConfig, kept: Collection[str]) -> ProvidersConfig:
+    """Keep only some providers of the providers section.
+
+    Args:
+        providers: The section.
+        kept: The providers to keep.
+
+    Returns:
+        The section over them.
+    """
+    return type(providers)(
         **{
             section: {name: priority for name, priority in entries.items() if name in kept}
-            for section, entries in config.providers.model_dump().items()
+            for section, entries in providers.model_dump().items()
         }
     )
-    return build_provider_registry(config, settings, event_bus=event_bus, retry=ONE_ATTEMPT, providers_config=pruned)
 
 
 class LazyProviders:
