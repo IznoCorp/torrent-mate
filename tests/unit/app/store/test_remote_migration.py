@@ -1,4 +1,4 @@
-"""An ``app.db`` that already holds the devices takes what the remote keeps of a queue (``059``)."""
+"""An ``app.db`` that already holds the devices takes what the remote keeps of a queue (``060``)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from personalscraper.app.store.store import _MIGRATIONS_DIR, AppStore
 from personalscraper.core.sqlite import apply_migrations, open_db
 
 #: The version an installed file stood at when the remote arrived.
-_INSTALLED = 58
+_INSTALLED = 59
 
 
 def test_an_installed_file_keeps_its_device_and_can_hold_its_queue(tmp_path: Path) -> None:
