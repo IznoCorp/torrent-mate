@@ -36,6 +36,7 @@ from personalscraper.http_v1.models.acquisition import (
     CreateFollowBody,
     FollowCompletenessModel,
     FollowModel,
+    GeneralProfileModel,
     JoinedProfileModel,
     ProfileOverrideModel,
     ReassignBody,
@@ -459,6 +460,29 @@ def resume_season(
     """
     view = app_services.acquisition.follows.resume_season(signed_in, AcquisitionKey.parse(followed_id), season)
     return FollowModel.from_view(view, _now())
+
+
+@router.get(
+    "/acquisition/general-profile",
+    operation_id="readGeneralProfile",
+    response_model=GeneralProfileModel,
+    status_code=200,
+    responses={code: said for code, said in PROBLEM_RESPONSES.items() if code not in (400, 409)},
+)
+def read_general_profile(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> GeneralProfileModel:
+    """The general quality profile, which every acquisition starts from and may change for itself alone.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        It, as the settings hold it now.
+    """
+    return GeneralProfileModel.from_config(app_services.acquisition.follows.read_general_profile(signed_in))
 
 
 @router.get(

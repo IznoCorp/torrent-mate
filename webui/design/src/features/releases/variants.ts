@@ -5,6 +5,9 @@
 // language, its seeders and its size.
 import { cva } from "../../ui/cva";
 
+/** The parts of the general profile, one under the other: each heading clear of the part above it. */
+export const profileParts = cva("flex flex-col gap-8");
+
 /** One release candidate. `best` marks the one the ranking would take. */
 export const releaseRow = cva(
   "rel flex flex-col gap-3 border bg-card rounded-3 p-5",

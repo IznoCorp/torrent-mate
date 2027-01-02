@@ -105,6 +105,27 @@ def test_a_tracker_taken_out_of_the_files_reads_switched_off(config_dir: Path, l
     assert live.read().tracker.providers["c411"].cross_seed is False
 
 
+def test_the_general_profile_written_shows_at_the_next_read(config_dir: Path, loaded: Config) -> None:
+    """Every acquisition starts from it: a floor saved applies without a restart."""
+    live = LiveSwitches(config_dir, loaded)
+    assert live.read().acquire.min_resolution == "1080p"
+
+    _edit(config_dir / "acquire.json5", 'min_resolution: "1080p"', 'min_resolution: "720p"')
+
+    assert live.read().acquire.min_resolution == "720p"
+
+
+def test_a_resolution_the_model_refuses_keeps_the_former_floor(config_dir: Path, loaded: Config) -> None:
+    """A wrong file changes nothing."""
+    live = LiveSwitches(config_dir, loaded)
+    _edit(config_dir / "acquire.json5", 'min_resolution: "1080p"', 'min_resolution: "720p"')
+    assert live.read().acquire.min_resolution == "720p"
+
+    _edit(config_dir / "acquire.json5", 'min_resolution: "720p"', 'min_resolution: "4320p"')
+
+    assert live.read().acquire.min_resolution == "720p"
+
+
 def test_the_files_as_they_were_leave_what_was_loaded(config_dir: Path, loaded: Config) -> None:
     """A configuration built apart from the files is not overwritten by files nobody changed."""
     switched = loaded.model_copy(update={"cross_seed": loaded.cross_seed.model_copy(update={"enabled": True})})
@@ -134,6 +155,9 @@ def test_a_refused_file_keeps_the_last_switches(config_dir: Path, loaded: Config
         ("tracker", 'priority: ["c411", "draupnirr"', 'priority: ["draupnirr", "c411"', True),
         ("tracker", "enabled: false", "enabled: true", True),
         ("tracker", "accepts_uploads: false", "accepts_uploads: true", False),
+        ("acquire", 'min_resolution: "1080p"', 'min_resolution: "720p"', False),
+        ("acquire", 'accepted_codecs: ["x265", "x264"]', 'accepted_codecs: ["x265"]', False),
+        ("acquire", 'preferred_codec: "x265"', 'preferred_codec: "ranking"', False),
     ],
 )
 def test_only_the_switches_read_again_owe_no_restart(

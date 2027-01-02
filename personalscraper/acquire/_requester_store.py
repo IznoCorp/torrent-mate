@@ -174,6 +174,7 @@ class _RequesterSubStore:
         active: bool,
         scope: FollowScope | None = None,
         left_ask: FollowRequester | None = None,
+        or_general: bool = False,
     ) -> bool:
         """Write a follow's requesters and what they put in force, in one transaction.
 
@@ -187,12 +188,14 @@ class _RequesterSubStore:
             followed_id: Rowid of the ``followed_series`` row.
             requesters: Every requester of the follow, each naming *followed_id*.
             removed_at: Epoch seconds the last requester left, ``None`` while it stands.
-            min_resolution: The floor in force as a vertical resolution, ``None`` for none.
+            min_resolution: The floor in force as a vertical resolution, 0 for every one; ``None`` follows the general
+                profile.
             active: Whether the engine takes work for the follow.
             scope: The row's new scope (a request followed, a removed row asked as a request,
                 DESIGN § 2.7), written in the same transaction; ``None`` keeps it.
             left_ask: The ask the last requester left with, kept on a removed row (migration 048).
                 ``None`` keeps what a removed row holds; a standing row holds none, whatever is given.
+            or_general: Whether, beside *min_resolution*, the general profile's floor applies when it is higher.
 
         Returns:
             The row's ``active`` flag BEFORE the write.
@@ -238,6 +241,9 @@ class _RequesterSubStore:
             if profile_json is not None or min_resolution is not None:
                 profile = json.loads(profile_json) if profile_json else {}
                 profile["min_resolution"] = min_resolution
+                profile.pop("or_general", None)
+                if or_general:
+                    profile["or_general"] = True
                 profile_json = json.dumps(profile)
             kept = None if left_ask is None else json.dumps(_ask_json(left_ask))
             self._conn.execute(

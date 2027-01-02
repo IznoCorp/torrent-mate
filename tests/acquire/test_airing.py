@@ -122,9 +122,11 @@ def test_poll_known_golden() -> None:
     ep_malformed = _make_episode(5, 1, "not-a-date", "Malformed Episode")
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.return_value = [ep_past, ep_future, ep_today, ep_empty, ep_malformed]
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -168,9 +170,11 @@ def test_poll_known_set_poll_aggregate() -> None:
         return [ep_b]
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.side_effect = ep_fetcher_side_effect
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
 
     def get_tv_side_effect(tvdb_id):
         details = MagicMock()
@@ -206,6 +210,7 @@ def test_poll_known_fail_soft_one_series_raises() -> None:
     TVDB_GOOD = 153021
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
 
     def get_tv_side_effect(tvdb_id):
         if tvdb_id == 99999:
@@ -217,6 +222,7 @@ def test_poll_known_fail_soft_one_series_raises() -> None:
     tv_provider.get_tv.side_effect = get_tv_side_effect
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.return_value = [_make_episode(1, 1, "2023-01-01", "Good Ep")]
 
     registry = _make_registry(tv_provider, ep_fetcher)
@@ -259,12 +265,14 @@ def test_poll_known_season_selection_excludes_season_zero() -> None:
     TVDB_ID = 81189
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     # Catalog includes season 0 (specials) and seasons 1, 2
     details.seasons = [_make_season(0), _make_season(1), _make_season(2)]
     tv_provider.get_tv.return_value = details
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.return_value = []
 
     registry = _make_registry(tv_provider, ep_fetcher)
@@ -411,12 +419,15 @@ def test_poll_known_chain_fallthrough_on_empty() -> None:
     ep = _make_episode(1, 1, "2023-01-01", "Fallback Ep")
 
     primary = MagicMock()
+    primary.provider_name = "tvdb"
     primary.get_episodes.return_value = []
 
     secondary = MagicMock()
+    secondary.provider_name = "tvdb"
     secondary.get_episodes.return_value = [ep]
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -451,12 +462,15 @@ def test_poll_known_chain_short_circuits_on_nonempty() -> None:
     ep = _make_episode(1, 1, "2023-03-10", "Primary Ep")
 
     primary = MagicMock()
+    primary.provider_name = "tvdb"
     primary.get_episodes.return_value = [ep]
 
     secondary = MagicMock()
+    secondary.provider_name = "tvdb"
     secondary.get_episodes.return_value = []
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -505,9 +519,11 @@ def test_poll_known_fail_soft_one_season_raises() -> None:
         return [ep_s2]
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.side_effect = get_episodes_side_effect
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1), _make_season(2)]
     tv_provider.get_tv.return_value = details
@@ -552,9 +568,11 @@ def test_poll_known_skips_series_with_no_series_id() -> None:
     ep = _make_episode(1, 1, "2023-06-01", "Valid Ep")
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.return_value = [ep]
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -590,6 +608,7 @@ def test_poll_catalog_show_with_both_ids_goes_through_tvdb() -> None:
     fs.media_ref = ref
 
     tvdb_side = MagicMock()
+    tvdb_side.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tvdb_side.get_tv.return_value = details
@@ -633,9 +652,11 @@ def test_poll_known_aggregates_multiple_seasons_with_requested_season() -> None:
     ep_for_any_season = _make_episode(ep_num=9, season_num=0, air_date="2023-05-05", title="Divergent Ep")
 
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.return_value = [ep_for_any_season]
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1), _make_season(2)]
     tv_provider.get_tv.return_value = details
@@ -681,9 +702,11 @@ def test_poll_known_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixt
 
     # --- Arm 1: ApiError raises → WARNING with event name ---
     ep_fetcher_api = MagicMock()
+    ep_fetcher_api.provider_name = "tvdb"
     ep_fetcher_api.get_episodes.side_effect = ApiError(provider="tvdb", http_status=500, message="boom")
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -714,6 +737,7 @@ def test_poll_known_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixt
     caplog.clear()
 
     ep_fetcher_rt = MagicMock()
+    ep_fetcher_rt.provider_name = "tvdb"
     ep_fetcher_rt.get_episodes.side_effect = RuntimeError("kaboom")
 
     def _chain_rt(cap):
@@ -774,12 +798,15 @@ def test_poll_known_chain_fallthrough_on_primary_error() -> None:
     ep = _make_episode(1, 1, "2023-01-01", "Fallback on Error Ep")
 
     primary = MagicMock()
+    primary.provider_name = "tvdb"
     primary.get_episodes.side_effect = ApiError(provider="tvdb", http_status=500, message="x")
 
     secondary = MagicMock()
+    secondary.provider_name = "tvdb"
     secondary.get_episodes.return_value = [ep]
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -829,8 +856,10 @@ def test_poll_known_includes_future_and_aired_single_call() -> None:
     ep_bad = _make_episode(5, 1, "not-a-date", "Bad")
 
     provider_seq = MagicMock()
+    provider_seq.provider_name = "tvdb"
     provider_seq.get_episodes.return_value = [ep_past, ep_future, ep_today, ep_tba, ep_bad]
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
@@ -895,6 +924,7 @@ def test_poll_catalog_polls_a_tmdb_only_show_through_tmdb() -> None:
         _make_episode(2, 1, "2026-11-27", "Ep 2"),
     ]
     tvdb_side = MagicMock()
+    tvdb_side.provider_name = "tvdb"
     registry = _make_tmdb_only_registry(tmdb, tvdb_side)
 
     catalogs = poll_catalog([fs], registry, today=today)
@@ -925,10 +955,12 @@ def test_poll_catalog_tmdb_only_show_without_tmdb_provider_is_fail_soft() -> Non
     fs_tmdb.media_ref = MediaRef(tmdb_id=327645)
 
     tv_provider = MagicMock()
+    tv_provider.provider_name = "tvdb"
     details = MagicMock()
     details.seasons = [_make_season(1)]
     tv_provider.get_tv.return_value = details
     ep_fetcher = MagicMock()
+    ep_fetcher.provider_name = "tvdb"
     ep_fetcher.get_episodes.return_value = [_make_episode(1, 1, "2023-06-01", "Valid Ep")]
     registry = _make_registry(tv_provider, ep_fetcher)
     registry.get.side_effect = UnknownProviderError("tmdb")

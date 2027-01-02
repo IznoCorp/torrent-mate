@@ -10,7 +10,8 @@ criteria, the bonuses and the seeders minimum are his, so a later edit of his ra
 criterion his ranking does not score at all is scored for this title, the value preferred alone.
 
 A RESTRICTION KEEPS WHAT A RELEASE STATES: a release whose name does not tell its source or its codec is refused by an
-acquisition that keeps to one, since nothing says it is that one. A track is read from EVERY mark of the name:
+acquisition that keeps to one, since nothing says it is that one. The general profile refuses only what a name states
+otherwise, and a list that names every value offered refuses nothing. A track is read from EVERY mark of the name:
 « MULTi.VFF » is several tracks and the dubbing of France. A MULTi alone is French audio, and no proof of which.
 """
 
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.acquire.desired import ProfileOverride
+from personalscraper.acquire.desired import OVERRIDE_CODECS, OVERRIDE_SOURCES, ProfileOverride
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api.tracker._language import FRENCH_MARKS, AudioTier, language_marks, tier_of
 from personalscraper.api.tracker._ranking import RankingCriterion, categorical_points, spellings_of
@@ -103,6 +104,19 @@ def language_scored(release: TrackerResult, override: ProfileOverride, language:
     return min(_TRACK_MARKS[first])
 
 
+def _keeps_some(kept: frozenset[str], offered: tuple[str, ...]) -> bool:
+    """Whether a list restricts anything: none named, or all of them, refuses nothing.
+
+    Args:
+        kept: The values kept.
+        offered: Every value that may be.
+
+    Returns:
+        ``True`` when a release may be refused by it.
+    """
+    return bool(kept) and not kept >= frozenset(offered)
+
+
 def refused_by_override(release: TrackerResult, override: ProfileOverride, language: str | None) -> RefusalCause | None:
     """Name what an acquisition's own override refuses a release for.
 
@@ -116,10 +130,13 @@ def refused_by_override(release: TrackerResult, override: ProfileOverride, langu
         override keeps it. A release that is not French audio (the VOSTFR exception let it in) has no French track
         to be measured by.
     """
-    if override.sources and not _states("source", release.source, override.sources):
-        return RefusalCause.SOURCE
-    if override.codecs and not _states("codec", release.codec, override.codecs):
-        return RefusalCause.CODEC
+    unsaid = override.inherited
+    if _keeps_some(override.sources, OVERRIDE_SOURCES) and not (release.source is None and "sources" in unsaid):
+        if not _states("source", release.source, override.sources):
+            return RefusalCause.SOURCE
+    if _keeps_some(override.codecs, OVERRIDE_CODECS) and not (release.codec is None and "codecs" in unsaid):
+        if not _states("codec", release.codec, override.codecs):
+            return RefusalCause.CODEC
     if (
         override.tracks
         and tier_of(language) is AudioTier.FRENCH
