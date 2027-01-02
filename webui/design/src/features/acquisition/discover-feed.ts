@@ -29,8 +29,9 @@ import { discoverKindInForce, isListApart, type DiscoverKind } from "./discover-
 import { failureWords } from "../../lib/refusal";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
-import { heldRights } from "../../lib/account";
 import { store } from "../../lib/store-access";
+import { heldRights } from "../../lib/account";
+import { lacks } from "../../lib/rights";
 import { icons } from "../../lib/shell-doors";
 import { deckPile } from "./variants";
 import { adopt, drawKeyedRows, type KeyedRow, LEAVING } from "../../lib/keyed-rows";
@@ -134,11 +135,9 @@ export function passerSug(position: number): void {
 function noSourceHTML(): string | null {
   const unavailable = reserveUnavailable();
   if (unavailable === undefined || unavailable.reason !== "no_source") return null;
-  // WHICH PROVIDER LACKS WHAT is the configuration's: an account that may not read it is told the deck's own state.
-  if (!heldRights().holds("configuration.view")) {
-    return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("noSourceLead")}</b>
-        <p>${say("noSourceUnset")}</p></div>`;
-  }
+  // A SECRET, AND THE PAGE THAT HOLDS IT, ARE NAMED TO WHO READS THE CONFIGURATION (§ 17).
+  if (lacks(heldRights(), "configuration.view"))
+    return `<div class="${emptyNote()}" data-part="empty-state"><b>${say("noSourceLead")}</b></div>`;
   const lines = unavailable.sources.map((source) => {
     const secret = i18next.t(`settings.secrets.${source.secret}`, { defaultValue: source.secret });
     const provider = i18next.t(`settings.labels.${source.provider}`, { defaultValue: source.provider });

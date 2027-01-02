@@ -6,6 +6,8 @@
 // the first refresh that answers, never at an empty list.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { heldRights } from "../../lib/account";
+import { lacks } from "../../lib/rights";
 import {
   askedAt,
   providerName,
@@ -15,7 +17,6 @@ import {
   sourcesFailedAlone,
   type RecommendationSource,
 } from "../../lib/recommendation-sources";
-import { useRights } from "../../lib/account";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { sourceNoteBox } from "./variants";
 
@@ -37,8 +38,9 @@ export function SourceNote({
   source: string | null | undefined;
 }): ReactElement | null {
   const { t } = useTranslation();
+  // WHERE THE KEY IS SAVED IS SAID TO WHO READS THE CONFIGURATION (§ 17); the others are told when it comes back.
+  const words = lacks(heldRights(), "configuration.view") ? "Unconfigured" : "";
   const refused = refusingSource(sources);
-  const configures = useRights().holds("configuration.view");
   if (refused !== undefined) {
     // ANOTHER SOURCE FED THE DECK (row 924's TMDB beside Trakt): « alone » and « no suggestion will come » would be
     // false; the refusal is a warning that says where the deck comes from meanwhile. THE FEEDER, NEVER « ANSWERED »:
@@ -52,15 +54,6 @@ export function SourceNote({
     // NO OTHER SOURCE FED IT BUT THE SOURCE IS NOT ALONE: « alone » is true of one source only; with several, the
     // others that gave nothing to show (an outage, never asked, an answer with no title) are named instead.
     const silentOthers = sources.filter((other) => other !== refused);
-    // THE KEY, AND WHERE IT IS REPLACED, are the configuration's: another account is told only what it loses, and
-    // nothing where another source feeds the deck.
-    if (!configures) {
-      return feeder !== undefined ? null : (
-        <div className={sourceNoteBox()} data-part="discover/source-refused">
-          <SurfaceError tone="warning" part="notice">{t("discover.sourceRefusedQuiet")}</SurfaceError>
-        </div>
-      );
-    }
     const others = feeder !== undefined ? providerName(feeder) : sourceNames(silentOthers);
     const values = { provider: sourceName(refused), time: askedAt(refused), others };
     const rest =
@@ -73,7 +66,7 @@ export function SourceNote({
       <div className={sourceNoteBox()} data-part="discover/source-refused">
         <SurfaceError tone={feeder !== undefined ? "warning" : "danger"} part="notice">
           <b>{t("discover.sourceRefusedLead", values)}</b>{" "}
-          {t(rest, values)}
+          {t(`${rest}${words}`, values)}
         </SurfaceError>
       </div>
     );

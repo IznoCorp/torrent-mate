@@ -4459,6 +4459,13 @@
       "possessionUnknown": "The library could not be read: what it already holds may not be marked.",
       "incomplete": "The list stops before the end of the catalogue: a title of the library may be missing.",
       "filtered": "No title in this filter.",
+      "notYet": "No title in this filter among those read so far: the rest may hold some.",
+      "notKnown": {
+        "person": "The catalogue does not know this person.",
+        "studio": "The catalogue does not know this studio.",
+        "network": "The catalogue does not know this network.",
+        "saga": "The catalogue does not know this saga."
+      },
       "noneSaid": "The catalogue names none here.",
       "none": "No known title.",
       "only": {
@@ -6580,7 +6587,6 @@
     "noSeedNext": "File or follow a first film or show to receive some.",
     "noSourceLead": "No suggestion can come.",
     "noSourceRest": "Suggestions come from providers that recommend, and none is active:",
-    "noSourceUnset": "No suggestion source is set up.",
     "noSourceCause": {
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
@@ -6599,8 +6605,10 @@
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
     "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
     "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestUnconfigured": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until the key is renewed.",
+    "sourceRefusedRestSeveralUnconfigured": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once the key is renewed, or as soon as another source answers.",
+    "sourceRefusedOthersUnconfigured": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}.",
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
-    "sourceRefusedQuiet": "No new suggestion can come for now.",
     "allSeenLead": "You have been through everything.",
     "allSeenRest": "The {{count}} suggestions of the batch have been seen. The reserve holds more.",
     "allSeenRestExhausted": "All {{count}} loaded suggestions have been seen — the reserve is exhausted.",
@@ -7664,6 +7672,7 @@
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
         "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
+        "episode_title_differs": "{{name}}: the title in the name is another episode’s than its number, which was kept: {{filesSaid}}",
         "piece_held": "{{name}}: {{file}} {{causeSaid}} ({{minutesSaid}}). That file is not filed and replaced nothing.",
         "names_another": "{{name}}: file(s) kept under their name — it says another work of that title (another year or another part): {{filesSaid}}",
         "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to refresh",

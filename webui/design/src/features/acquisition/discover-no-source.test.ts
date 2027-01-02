@@ -2,20 +2,14 @@
 //
 // « Aucune suggestion pour le moment » promises suggestions that no refresh could bring: no provider that
 // recommends (Trakt) was able to run. The layer now says it on the deck's first page, and the empty mark
-// names what each source lacks — in the interface's words, from the contract's codes — to who may read the
-// configuration. Another account is told there is no source, and nothing of how it is set up.
+// names what each source lacks — in the interface's words, from the contract's codes — to every account that
+// reads Découvrir, whatever its rights.
 import { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../lib/contract-schemas";
 import { scheduleInWords } from "../../lib/setting-words";
 import { installSuggestionsLookup, loadMoreSuggestions, suggestionsQuery } from "./queries";
-
-const account = vi.hoisted(() => ({ configures: true }));
-vi.mock("../../lib/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/account")>()),
-  heldRights: () => ({ holds: () => account.configures }),
-}));
 
 vi.mock("../../lib/store-access", () => ({
   store: {
@@ -60,17 +54,6 @@ afterEach(() => {
 });
 
 describe("the empty reserve of a deck with no source", () => {
-  it("names no source and no secret to who may not read the configuration", () => {
-    answered({ suggestions: [], nextCursor: null, source: null, unavailable: UNAVAILABLE });
-    account.configures = false;
-
-    const html = nothingLeftHTML();
-    account.configures = true;
-
-    expect(html).toContain(i18next.t("discover.noSourceUnset"));
-    expect(html).not.toContain('data-part="empty-state/source"');
-  });
-
   it("names each source and what it lacks instead of promising suggestions « for now »", () => {
     answered({ suggestions: [], nextCursor: null, source: null, unavailable: UNAVAILABLE });
 

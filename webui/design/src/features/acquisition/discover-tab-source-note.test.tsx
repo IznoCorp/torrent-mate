@@ -29,10 +29,6 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
     data: options.queryKey[0] === "/api/v1/acquisition/recommendation-sources" ? reads.sources : reads.suggestions,
   }),
 }));
-vi.mock("../../lib/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/account")>()),
-  useRights: () => ({ known: true, holds: () => true, holdsAny: () => true }),
-}));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   useServerStateVersion: () => 0,

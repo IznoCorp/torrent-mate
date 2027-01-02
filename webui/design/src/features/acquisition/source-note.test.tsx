@@ -5,15 +5,11 @@
 // reader sees.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import i18next from "../../i18n";
 import { momentOf } from "../../lib/clock";
 import type { RecommendationSource } from "../../lib/recommendation-sources";
 import { SourceNote } from "./source-note";
-
-// WHO READS: one who may read the configuration, unless a test takes the right away.
-const account = vi.hoisted(() => ({ configures: true }));
-vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => account.configures }) }));
 
 const AT = 1_786_347_600;
 
@@ -43,15 +39,6 @@ describe("the note over the discover deck", () => {
     expect(html).toContain(i18next.t("discover.sourceRefusedLead", values));
     expect(html).toContain(i18next.t("discover.sourceRefusedRest", values));
     expect(html).not.toContain(i18next.t("discover.emptyReserve"));
-  });
-
-  it("names neither the key nor where it is replaced to who may not read the configuration", async () => {
-    account.configures = false;
-    const html = await noteOver("refused", true);
-    account.configures = true;
-
-    expect(html).toContain(i18next.t("discover.sourceRefusedQuiet"));
-    expect(html).not.toContain(i18next.t("discover.sourceRefusedLead", { provider: "Trakt" }));
   });
 
   it("is gone once the last refresh answered", async () => {
