@@ -24,6 +24,10 @@ vi.mock("../../lib/account", async (importOriginal) => ({
   heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
 }));
 
+vi.mock("../../lib/store-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/store-access")>()), store: { read: () => ({ state: { scen: "" } }) },
+}));
+
 /** The facts of a staged folder stopped on a dispatch, with the sentence its card's failure says (or none). */
 function stopped(...failures: string[]): FollowFacts {
   return {
@@ -95,5 +99,23 @@ describe.each(["kept_for_seeding", "not_own"])("the panel of a download the tria
     expect(chip?.[1]).toBe(i18next.t(`surfaces.ladder.causeShort.${reason}`));
     expect(chip?.[0]).not.toBe(running?.[0]);
     expect(chip?.[0]).toBe("neutral");
+  });
+});
+
+// Filed, the panel still promised that the copy in place would stay « until the new one is filed » (lot DD).
+describe("the panel of a film asked again", () => {
+  const replaced = (shelved: string): FollowFacts => ({
+    ...stopped(), tunnelError: false, drawn: { list: "now", card: { title: "An Invented Film", ladder: [
+      { rung: "shelved", state: shelved, at: null }, { rung: "verified", state: "waiting", at: null }] } },
+    follow: { title: "An Invented Film", kind: "movie", status: "acquiring", year: 2026, ids: null, poster: null, replacing: true } as never,
+  } as unknown as FollowFacts);
+  const notes = () => blocks().flatMap((block) => (block.type === "note" ? [block.text] : []));
+
+  it("says the copy in place stays until the filing, and is gone from then on", () => {
+    facts.value = replaced("now");
+    expect(notes()).toContain(i18next.t("panels.follow.replacing"));
+    facts.value = replaced("done");
+    expect(notes()).toContain(i18next.t("panels.journey.replaced"));
+    expect(notes()).not.toContain(i18next.t("panels.follow.replacing"));
   });
 });

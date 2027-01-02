@@ -27,6 +27,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
@@ -110,6 +111,9 @@ _ID_FIELD: Final[str] = "id"
 #: The shortest IMDb id, « tt » and seven digits: shorter, it may be a title.
 _IMDB_ID_FROM: Final[int] = 9
 
+#: How many films of one name and one year a search reads, to tell whether the provider lists one of them twice.
+_MAX_FILMS_READ: Final[int] = 4
+
 #: How each source writes an identifier: digits for TMDB and TVDB, « tt » and digits for IMDb.
 _ID_FORMAT: Final[dict[str, re.Pattern[str]]] = {
     "tmdb": re.compile(r"[0-9]{1,18}"),
@@ -168,8 +172,8 @@ class SearchedMedium:
             follow do not). By id, never by title. ``False`` when no follow store is wired.
         owned_copy: The copy the library holds of an owned film, as the replacement dialog reads it (row 1012);
             ``None`` for a show, a film not owned, or when no reader is wired.
-        external_ids: The ids the other providers know a show by (``{"tmdb": "720"}``): the library or a follow may
-            hold it under one of them alone. Empty for a film.
+        external_ids: The ids the other providers know it by (``{"tmdb": "720"}``, for a show): the library or a
+            follow may hold it under one of them alone. For a film, its IMDb id where a search read it.
     """
 
     provider: str
@@ -340,9 +344,13 @@ class ProviderSearch:
             # serve it as whole, and the provider's return would not show until the cache let go.
             if not degraded:
                 self._cache.put(query, kind, ranked)
-        page = [_medium_of(item) for item in ranked[offset : offset + limit]]
+        shown = ranked[offset : offset + limit]
+        page = [
+            _medium_of(one) for item in shown for one in (item, *(replace(item, result=twin) for twin in item.twins))
+        ]
+        flagged = iter(self._flag_facts(actor, page, [item.result for item in ranked]))
         return SearchPage(
-            results=tuple(self._flag_facts(actor, page, [item.result for item in ranked])),
+            results=tuple(_held_under(next(flagged), list(islice(flagged, len(item.twins)))) for item in shown),
             total=len(ranked),
             offset=offset,
             limit=limit,
@@ -565,7 +573,9 @@ class ProviderSearch:
                     if not candidates:
                         raise provider_refusal(_TV_PROVIDER, *exc.failures) from exc
                     logger.warning("acquisition_search_tv_failed_partial_lot", query=query)
-            ranked = _completed(tmdb_client, tvdb_client, _Asked(query, stem, year, kind), candidates, failed)
+            ranked = _films_once(
+                tmdb_client, _completed(tmdb_client, tvdb_client, _Asked(query, stem, year, kind), candidates, failed)
+            )
         degraded = tuple(
             DegradedProvider(provider, "key_refused" if refuses_key(failure) else "unavailable")
             for provider, failure in failed
@@ -794,6 +804,44 @@ def _searched_shorter(
     return near
 
 
+def _films_once(tmdb_client: TMDBClient, ranked: list[RankedResult]) -> list[RankedResult]:
+    """Keep once a film TMDB lists under two numbers, when its IMDb id proves the two are one.
+
+    A same name and a same year only ask the question, they never answer it: each such film is read for its id, and two
+    stay two where either names none, or cannot be read.
+
+    Args:
+        tmdb_client: The TMDB client.
+        ranked: The candidates, best first.
+
+    Returns:
+        The candidates, in the same order; a film kept for two carries the IMDb id they share, and its other numbers.
+    """
+    alike: dict[tuple[str, int], list[int]] = {}
+    for at, one in enumerate(ranked):
+        if str(one.result.media_type) != "tv" and one.result.year is not None:
+            name = (one.result.display_title or one.result.title).casefold()
+            alike.setdefault((name, one.result.year), []).append(at)
+    doubtful = [places for places in alike.values() if len(places) > 1]
+    first: dict[str, int] = {}
+    dropped: set[int] = set()
+    for at in [place for places in doubtful for place in places][:_MAX_FILMS_READ]:
+        try:
+            imdb = tmdb_client.get_movie(ranked[at].result.provider_id).external_ids.get("imdb")
+        except Exception as exc:  # noqa: BLE001 — nothing proves the two are one: both stay
+            logger.warning("acquisition_search_film_not_read", tmdb_id=ranked[at].result.provider_id, error=str(exc))
+            continue
+        if imdb and first.setdefault(imdb, at) != at:
+            dropped.add(at)
+            kept = ranked[first[imdb]]
+            ranked[first[imdb]] = replace(
+                kept,
+                result=replace(kept.result, external_ids={"imdb": imdb}),
+                twins=(*kept.twins, ranked[at].result),
+            )
+    return [one for at, one in enumerate(ranked) if at not in dropped]
+
+
 def _in_order(asked: _Asked, candidates: list[SearchResult], *, mistyped: bool) -> list[RankedResult]:
     """Rank the candidates of a search, films and shows in ONE pass.
 
@@ -831,12 +879,13 @@ def _ref_of(medium: SearchedMedium) -> MediaRef:
         medium: The medium.
 
     Returns:
-        A :class:`MediaRef` holding the medium's own id, and the one the other provider knows a show by.
+        A :class:`MediaRef` holding the medium's own id, the one the other provider knows a show by, and the IMDb
+        id where one was read.
     """
     other = "tvdb" if medium.provider == "tmdb" else "tmdb"
     known = medium.external_ids.get(other, "")
     ids = {medium.provider: medium.provider_id, other: int(known) if known.isdigit() else None}
-    return MediaRef(tmdb_id=ids["tmdb"], tvdb_id=ids["tvdb"])
+    return MediaRef(tmdb_id=ids["tmdb"], tvdb_id=ids["tvdb"], imdb_id=medium.external_ids.get("imdb"))
 
 
 def _owned_by_name(
@@ -937,6 +986,32 @@ def _unavailable(provider: str, exc: BaseException) -> AppUnavailable:
     return provider_refusal(provider, exc)
 
 
+def _held_under(medium: SearchedMedium, twins: list[SearchedMedium]) -> SearchedMedium:
+    """Choose the number a medium its provider lists several times is shown under.
+
+    A follow and a library item each keep the one number they were made with: shown under another, a film already
+    followed or held offered to be followed again.
+
+    Args:
+        medium: The medium under its first number, flagged.
+        twins: The same under its other numbers, flagged.
+
+    Returns:
+        It under the number it is followed by, else held by, else its first; with what any of them holds.
+    """
+    if not twins:
+        return medium
+    known = (medium, *twins)
+    followed, owned = any(one.followed for one in known), any(one.owned for one in known)
+    return replace(
+        max(known, key=lambda one: (one.followed, one.owned)),
+        followed=followed,
+        owned=owned,
+        owned_copy=next((one.owned_copy for one in known if one.owned_copy is not None), None),
+        external_ids=medium.external_ids,
+    )
+
+
 def _medium_of(candidate: RankedResult) -> SearchedMedium:
     """Map a scored candidate to a search result.
 
@@ -967,5 +1042,5 @@ def _medium_of(candidate: RankedResult) -> SearchedMedium:
         poster_url=result.poster_url or None,
         overview=result.overview or None,
         score=candidate.score,
-        external_ids=result.external_ids if str(result.media_type) == "tv" else {},
+        external_ids=result.external_ids,
     )

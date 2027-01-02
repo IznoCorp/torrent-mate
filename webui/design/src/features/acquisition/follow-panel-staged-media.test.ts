@@ -46,6 +46,14 @@ function failed(episode: number, mediaId: string | null): QueueCard {
   } as unknown as QueueCard;
 }
 
+/** A card of the series whose identity waits for a choice, as the server serves it. */
+function toChoose(episode: number, mediaId: string | null): QueueCard {
+  return {
+    ...failed(episode, mediaId), failedStep: undefined,
+    ladder: [{ rung: "identified", state: "blocked", reason: "identity_pending", resumes: "hand", at: null }],
+  } as unknown as QueueCard;
+}
+
 /** A card of the series the operator set aside, its folder kept on the disk. */
 function setAside(episode: number, mediaId: string | null): QueueCard {
   return {
@@ -167,20 +175,20 @@ describe("the follow panel of a card set aside", () => {
 
 describe("the follow panel of a card to resolve", () => {
   it("resolves the one card's own staged medium", () => {
-    held.stuck = [failed(5, FIRST)];
+    held.stuck = [toChoose(5, FIRST)];
     const facts = factsOf(TITLE, []);
     expect(facts.resolveMedium).toBe(FIRST);
     expect(targetOf(facts, "resolution")).toEqual({ resolution: TITLE, "staged-medium": FIRST, "journey-id": facts.resolveJourney });
   });
 
   it("names no staged medium when a same-title card with none stands before it", () => {
-    held.blocked = [failed(4, null)];
-    held.stuck = [failed(5, FIRST)];
+    held.blocked = [toChoose(4, null)];
+    held.stuck = [toChoose(5, FIRST)];
     expect(factsOf(TITLE, []).resolveMedium).toBeNull();
   });
 
   it("names no staged medium when two cards to resolve of its title name two folders", () => {
-    held.stuck = [failed(5, FIRST), failed(6, SECOND)];
+    held.stuck = [toChoose(5, FIRST), toChoose(6, SECOND)];
     expect(factsOf(TITLE, []).resolveMedium).toBeNull();
   });
 });

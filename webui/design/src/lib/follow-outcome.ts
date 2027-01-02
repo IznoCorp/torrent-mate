@@ -77,6 +77,13 @@ const NOT_FREELEECH_CAUSE = "not_freeleech";
 /** The causes that are demands of the quality profile: where one refused every release, the profile is the way out. */
 const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "source", "codec", "track", "stereo_3d"];
 
+/**
+ * The causes no quality profile lifts: another medium, another season or episode, a file nobody can play or share, a
+ * release taken before. A profile that widens everything still refuses them, so its door would help nobody.
+ */
+const NOT_LIFTED_BY_PROFILE: ReadonlySet<string> = new Set([TITLE_CAUSE, "not_the_season", "not_the_episode",
+  SEEDERS_CAUSE, "not_video", "disc", "extras", "recorded", "too_small", "adult", "identity", TRIED_CAUSE, REMOVED_CAUSE]);
+
 /** Every cause this client words, those of a replacement's search apart. */
 const KNOWN_CAUSES: ReadonlySet<string> =
   new Set([...Object.keys(CAUSE_SENTENCES), LANGUAGE_CAUSE, TITLE_CAUSE, OVER_SIZE_CAUSE, NOT_FREELEECH_CAUSE]);
@@ -649,6 +656,34 @@ export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolea
   if (countOf(refusals, BETTER_OFF_PROFILE_CAUSE) > 0) return true;
   const cause = soleCause(refusals);
   return cause !== null && PROFILE_CAUSES.includes(cause);
+}
+
+/**
+ * Whether the quality profile can lift any of what a search refused. One that kept no cause says nothing against it.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @returns False when every release was refused for what no profile changes.
+ */
+export function liftedByProfile(refusals: SearchRefusals | null | undefined): boolean {
+  return refusals == null || refusals.causes.length === 0
+    || refusals.causes.some((one) => !NOT_LIFTED_BY_PROFILE.has(one.cause));
+}
+
+/**
+ * Why a follow's asks that concluded nothing did so, where the server says it or its refusals do.
+ *
+ * « SANS CONCLUSION » ALONE left a person with no idea what had happened. // french-ok: the UI's words
+ * A DEAD SWARM is the one such search that read releases: its refusals are its sentence.
+ *
+ * @param follow The follow.
+ * @param t The translation function.
+ * @returns The sentence without its full stop, or null.
+ */
+export function unreadSentence(follow: Partial<Pick<Follow, "searchRefusals" | "searchUnread">>, t: TFunction): string | null {
+  if (follow.searchUnread !== undefined) return t(`screens.acquisition.searchUnread.${follow.searchUnread}`);
+  const refusals = follow.searchRefusals;
+  return refusals !== undefined && countOf(refusals, SEEDERS_CAUSE) > 0
+    ? refusalSentence({ searchRefusals: refusals, searchInconclusive: true }, t) : null;
 }
 
 /**

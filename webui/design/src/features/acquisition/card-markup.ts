@@ -11,7 +11,7 @@
 // why every attribute below is one the delegation reads.
 import { mediumNamed, numberSaid, } from "../../lib/medium-named";
 import { readsAlike } from "../../lib/same-medium";
-import { TRIAGE_WAITS, asksSomebody, awaitsRelease, ladderIdOf, plexCheckOwed, seasonCode, standsFor } from "../../lib/arrival-slots";
+import { TRIAGE_WAITS, asksSomebody, awaitsRelease, failedStepOf, goesOnAlone, ladderIdOf, plexCheckOwed, seasonCode, standsFor } from "../../lib/arrival-slots";
 import { grabFailedSentence, heldPickSentence, nothingToTakeWord, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -25,6 +25,7 @@ import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
 import { posterArtwork } from "../../lib/engine-drawing";
+import { providerName } from "../../lib/recommendation-sources";
 import { trackerName } from "../../lib/tracker-name";
 import { awaitedUndatedSentence } from "./follow-vocabulary";
 import { richTextMarkup } from "./rich-text";
@@ -220,6 +221,8 @@ const TO_CONFIRM = "plex_match";
 const TRIAGE_REASONS = TRIAGE_WAITS;
 // The engine's token for a ratio deferral.
 const RATIO_DEFERRAL = "ratio_below_threshold";
+// The engine's token for a library with no room.
+const NO_ROOM = "library_full";
 // Where a door lands: the Trackers page, its « Trackers » tab, the tracker named
 // after the separator; Système, the section named by the dial.
 export const TRACKERS_PAGE = "trackers";
@@ -314,6 +317,23 @@ export const TRACKER_DOOR: Door = {
     return { "data-go": TRACKERS_PAGE, "data-dial": dial };
   },
 };
+/**
+ * Whether a card waits on an identifier every tracker refused, with nothing of it on the disk: it is corrected in
+ * Trackers, and there is no folder to pick an identity over.
+ *
+ * @param card The card.
+ * @returns True when Trackers is its way out.
+ */
+export const keyRefusedOnly = (card: { trackerKeyRefused?: boolean; mediaId?: string | null; journeyId?: string | null }): boolean =>
+  card.trackerKeyRefused === true && card.mediaId == null && card.journeyId == null;
+
+/** The way to Trackers when no one tracker is named: every one of them refused. */
+export const trackersListDoor = (rights: Rights): CardAct | undefined => !rights.holds(TRACKER_DOOR.right) ? undefined : {
+  label: i18next.t(TRACKER_DOOR.label),
+  attributes: { "data-go": TRACKERS_PAGE, "data-dial": TRACKERS_TAB },
+  ...readUnless(rights, TRACKER_DOOR.settles),
+};
+
 // To Système, one of its sections in view.
 export const systemDoor = (label: string, section: string, settles: readonly Right[]): Door => ({
   label,
@@ -403,7 +423,7 @@ export function causeSentence(rung: Rung): string {
     tracker: new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(trackers.map(trackerName)),
     // THE VERB AGREES WITH THE TRACKERS NAMED: « c411 ne répond pas », « c411 et v3x ne répondent pas ».
     count: Math.max(1, trackers.length),
-    provider: rung.provider ?? "",
+    provider: rung.provider ? providerName(rung.provider) : "",
     size: rung.size == null ? "" : sizeOf(rung.size),
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
     ratio: new Intl.NumberFormat(i18next.language, { maximumFractionDigits: 2 }).format(rung.ratio ?? 0),
@@ -419,6 +439,8 @@ export function causeSentence(rung: Rung): string {
     : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
   if (rung.clientRefusal != null) return i18next.t(`surfaces.ladder.clientRefusals.${rung.clientRefusal}`);
+  // A COPY IN PLACE KEEPS ITS DISK: that one lacks the room, whatever the others have.
+  if (reason === NO_ROOM && rung.disk != null) return i18next.t("surfaces.ladder.diskFull", { disk: rung.disk, size: values.size });
   if (rung.disk != null && rung.diskState != null) return diskSentence(rung.disk, rung.diskState);
   const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
   const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
@@ -545,6 +567,17 @@ function runningShare(rung: Rung) {
 }
 
 /**
+ * The state a rung is drawn in: a stop that waits, for an answer or for a cause to end by itself, is no failure.
+ *
+ * @param rung The rung.
+ * @returns The state.
+ */
+function drawnState(rung: Rung): StripState {
+  if (asksSomebody(rung)) return "asks";
+  return goesOnAlone(rung) ? "waiting" : rung.state;
+}
+
+/**
  * A card's ladder, as its strip, its figure, its chip and the sentence its rung knows.
  *
  * @param ladder The medium's rungs.
@@ -555,7 +588,7 @@ function runningShare(rung: Rung) {
  */
 function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNothing: string | null, steady: boolean) {
   const current = currentRung(ladder, { foundNothing: searchNothing !== null });
-  const strip: StripCell[] = ladder.map((rung) => ({ state: asksSomebody(rung) ? "asks" : rung.state }));
+  const strip: StripCell[] = ladder.map((rung) => ({ state: drawnState(rung) }));
   const reason = ladder[current].reason;
   const setAside = ladder[current].state === "aside";
   // THE RUNG'S TENSE FOLLOWS ITS STATE (operator, 2026-12-12, ruling A, both parts): a rung that is not
@@ -578,7 +611,7 @@ function ladderMarkup(ladder: Rung[], match: MediumCard["plexMatch"], searchNoth
     progress: runningShare(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
-      tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing !== null ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
+      tone: searchNothing !== null ? RUNG_TONE.pending : RUNG_TONE[drawnState(ladder[current])],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
       label: searchNothing ?? (ladder[current].download == null
         ? chipLabel(name, reason, match) : downloadStep(ladder[current].download, name)),
@@ -759,7 +792,8 @@ export function plexCheckSaid(check: Schemas["PlexCheck"] | undefined, steady = 
  */
 export function stopSaid(card: Schemas["QueueCard"], rung: Rung): string {
   if (card.plexMatch) return plexSaid(card.plexMatch, card.title);
-  return card.failedStep ? failedStepSaid(card.failedStep, card.failedReason) : causeSentence(rung);
+  const step = failedStepOf(card);
+  return step ? failedStepSaid(step, card.failedReason) : causeSentence(rung);
 }
 
 /**
@@ -844,7 +878,8 @@ function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>
   // `step_error` its rung carries (K4b-G8).
   // STOPPED ON PURPOSE IS NO FAILURE: it says so, and by whom.
   if (medium.failedReason != null && isStop(medium.failedReason)) return stopInWords(medium.failedReason, medium.failedStep);
-  if (medium.failedStep) return failedStepSaid(medium.failedStep, medium.failedReason);
+  const step = failedStepOf(medium);
+  if (step) return failedStepSaid(step, medium.failedReason);
   // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the limit, on the card, never in the log alone.
   if (medium.pickHeld) return heldPickSentence(medium.pickHeld, i18next.t) ?? "";
   if (onLadder?.reason) return onLadder.reason;

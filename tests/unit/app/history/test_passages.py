@@ -653,6 +653,7 @@ def test_an_nfo_naming_no_id_fails_the_passage_with_a_code_the_interface_words(w
     assert detail is not None
     assert detail.error == "the NFO of Metropolis (1927) names no id to compare with Plex's match"
     assert (detail.error_code, detail.error_params) == (RunErrorCode.NFO_NO_ID, {"folder": "Metropolis (1927)"})
+    assert detail.failed_reason == StepReason(StepReasonCode.NFO_NO_ID, {"name": "Metropolis (1927)"})
 
 
 def test_a_refusal_with_the_steps_own_reason_records_it_under_the_reserved_key(world: _World) -> None:

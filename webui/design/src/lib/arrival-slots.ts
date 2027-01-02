@@ -93,7 +93,7 @@ export function waitsOnAnOutage(card: QueueCard): boolean {
 export const TRIAGE_WAITS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own", "already_taken", "superseded"]);
 
 /** What the triage reading asks of a card: the states and reasons of its rungs. */
-type Laddered = { ladder?: readonly { state: string; reason?: string | null }[] | null };
+type Laddered = { ladder?: readonly { rung?: string; state: string; reason?: string | null }[] | null };
 
 /**
  * Whether a card's download is complete and will never be taken: « arrivé » waits on the triage, its torrent
@@ -124,6 +124,32 @@ export function triageWait(card: Laddered): string | null {
 /** The reason of a Plex check whose answer is somebody's to give. */
 const PLEX_ANSWER = "plex_match";
 
+/** The reason of a folder whose identity somebody is asked to choose. */
+const IDENTITY_ANSWER = "identity_pending";
+
+/** The step a check that failed in Plex is named by: no pipeline step, so its card serves none. */
+const PLEX_STEP = "plex";
+
+/**
+ * The step a card stopped on, a Plex check that failed included.
+ *
+ * @param card The card.
+ * @returns The step's key, or undefined for a card no error stopped.
+ */
+export function failedStepOf(card: Laddered & { failedStep?: string }): string | undefined {
+  return card.failedStep ?? ((card.ladder ?? []).some((rung) => rung.rung === "verified" && rung.reason === "step_error") ? PLEX_STEP : undefined);
+}
+
+/**
+ * Whether a stopped rung goes on by itself once its cause is gone: a disk, a room, a service, a ratio.
+ *
+ * @param rung The rung.
+ * @returns True when nobody has to lift it: it waits, and nothing of the medium is broken.
+ */
+export function goesOnAlone(rung: { state: string; resumes?: string | null }): boolean {
+  return rung.state === "blocked" && rung.resumes === "auto";
+}
+
 /**
  * Whether a rung waits for somebody's answer or gesture, rather than for its turn, a disk or a look at Plex.
  *
@@ -132,7 +158,8 @@ const PLEX_ANSWER = "plex_match";
  */
 export function asksSomebody(rung: { state: string; reason?: string | null }): boolean {
   // A PLEX CHECK THAT ASKS IS SERVED AS A STOP, and nothing failed: the folder is filed (operator, 2027-01-01).
-  return rung.reason === PLEX_ANSWER ? rung.state === "waiting" || rung.state === "blocked"
+  // AND A CHOICE OF IDENTITY the same: it waits for somebody, and nothing is broken.
+  return rung.reason === PLEX_ANSWER || rung.reason === IDENTITY_ANSWER ? rung.state === "waiting" || rung.state === "blocked"
     : rung.state === "waiting" && TRIAGE_WAITS.has(rung.reason ?? "");
 }
 

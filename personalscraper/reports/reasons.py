@@ -44,6 +44,7 @@ class StepReasonCode(StrEnum):
     SETTINGS_UNREAD = "step.settings_unread"  # idem, its settings refusing to be read
     FOLDER_LOST = "step.folder_lost"  # name: gone from its name since a step was cut short, not found
     NOT_A_MEDIUM = "step.not_a_medium"  # name, directory, movies, shows: neither a film nor a show, left where it is
+    NFO_NO_ID = "step.nfo_no_id"  # name: a filed folder whose sheet holds no id to compare with Plex's match
 
     INGEST_COPIED = "step.ingest.copied"  # name
     INGEST_MOVED = "step.ingest.moved"  # name
@@ -62,6 +63,7 @@ class StepReasonCode(StrEnum):
     INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
     INGEST_ABORTED = "step.ingest.aborted"  # count, errorClass
     INGEST_NO_TORRENT_CLIENT = "step.ingest.no_torrent_client"
+    INGEST_TORRENT_NOT_COMPLETED = "step.ingest.torrent_not_completed"
     INGEST_CLIENT_OFF = "step.ingest.client_off"  # no client is asked to answer: a state, nothing to ingest
     INGEST_CLIENT_LOCKED_OUT = "step.ingest.client_locked_out"
     INGEST_CLIENT_AUTH_REFUSED = "step.ingest.client_auth_refused"  # status: the HTTP status
@@ -135,6 +137,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_MERGE_IDENTITY_UNVERIFIED = "step.scrape.merge_identity_unverified"  # name, newName
     SCRAPE_JOIN_NAME_TAKEN = "step.scrape.join_name_taken"  # name, newName, files: list, nothing moved
     SCRAPE_LIBRARY_FOLDER_TAKEN = "step.scrape.library_folder_taken"  # folder: another library folder, nothing moved
+    SCRAPE_KEY_REFUSED = "step.scrape.key_refused"  # provider: its id; every provider asked refuses its key
+    SCRAPE_QUESTION_UNWRITTEN = "step.scrape.question_unwritten"  # the question of its identity: a relaunch asks it
     SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
     SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
     # The part is a MissingPart. The cause: ``none`` (a provider answered, none has one), ``unasked`` (no provider could
@@ -257,6 +261,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_SHORTER_KEPT,
         StepReasonCode.FOLDER_LOST,
         StepReasonCode.NOT_A_MEDIUM,
+        StepReasonCode.NFO_NO_ID,
         StepReasonCode.INGEST_ORPHAN_ENTRY,
         StepReasonCode.INGEST_CONTENT_MISSING,
         StepReasonCode.INGEST_ALL_CONTENT_MISSING,
@@ -271,6 +276,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.INGEST_ITEM_FAILED,
         StepReasonCode.INGEST_ABORTED,
         StepReasonCode.INGEST_NO_TORRENT_CLIENT,
+        StepReasonCode.INGEST_TORRENT_NOT_COMPLETED,
         StepReasonCode.INGEST_CLIENT_LOCKED_OUT,
         StepReasonCode.INGEST_CLIENT_AUTH_REFUSED,
         StepReasonCode.INGEST_CLIENT_UNREACHABLE,
@@ -317,6 +323,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.SCRAPE_JOIN_NAME_TAKEN,
         StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN,
+        StepReasonCode.SCRAPE_KEY_REFUSED,
+        StepReasonCode.SCRAPE_QUESTION_UNWRITTEN,
         StepReasonCode.SCRAPE_ARTWORK_FAILED,
         StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
         StepReasonCode.SCRAPE_IMAGE_MISSING,

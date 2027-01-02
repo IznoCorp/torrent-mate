@@ -65,6 +65,14 @@ def test_every_reason_is_worded_like_the_interface(language: str) -> None:
     assert not drifted, drifted
 
 
+@pytest.mark.parametrize("language", list(Language))
+def test_a_refused_key_names_its_provider(language: Language) -> None:
+    """The sentence names the provider, and keeps no placeholder."""
+    with use_language(language):
+        said = reason_in_words(StepReason(StepReasonCode.SCRAPE_KEY_REFUSED, {"provider": "tmdb"}))
+    assert "TMDB" in said and "{{" not in said
+
+
 def _french(key: str, **params: str | int) -> str:
     """The French catalogue text of ``key``."""
     return i18n.t(key, language=Language.FR, **params)
