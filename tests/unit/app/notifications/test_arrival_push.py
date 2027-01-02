@@ -103,7 +103,7 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
             id=RoleId("role-follower"),
             name="follower",
             kind=RoleKind.ORDINARY,
-            rights=frozenset({Right.ACQUISITION_FOLLOW}),
+            rights=frozenset({Right.LIBRARY_READ, Right.ACQUISITION_FOLLOW}),
         ),
         now=1.0,
     )
@@ -260,7 +260,7 @@ def _reads_everyone(store: AppStore) -> None:
     Args:
         store: The store.
     """
-    rights = frozenset({Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS})
+    rights = frozenset({Right.LIBRARY_READ, Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS})
     store.roles.insert_role(
         Role(id=RoleId("role-reads-all"), name="reads all", kind=RoleKind.ORDINARY, rights=rights), now=1.0
     )
@@ -415,7 +415,7 @@ def test_the_better_copy_asked_for_is_told_once_to_who_asked(
             id=RoleId("role-reader"),
             name="reader",
             kind=RoleKind.ORDINARY,
-            rights=frozenset({Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS}),
+            rights=frozenset({Right.LIBRARY_READ, Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS}),
         ),
         now=1.0,
     )
