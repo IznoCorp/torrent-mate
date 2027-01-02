@@ -203,7 +203,7 @@ def test_a_store_carried_before_the_ratio_measures_migrates_and_every_rule_still
     assert [row.pop("season_reason_json") for row in after["wanted"]] == [None] * len(before["wanted"])
     # 068 keeps the instant a switched download's title was asked: nothing carried was switched.
     assert [row.pop("asked_at") for row in after["wanted"]] == [None] * len(before["wanted"])
-    # 073 remembers when an unreadable request was last said: nothing carried was.
+    # 074 remembers when an unreadable request was last said: nothing carried was.
     assert [row.pop("unreadable_said_at") for row in after["wanted"]] == [None] * len(before["wanted"])
     # 062 folds the detection's lists into the one catalogue: its tables and the follows' status column go.
     moved = {"aired_episode", "aired_season_undated", "catalogue_show", "catalogue_episode"}

@@ -140,6 +140,8 @@ export type MediumCard = {
   allFiltered?: boolean;
   /** Every tracker refused its last search for the identifier given: the block says why ([888]). */
   trackerKeyRefused?: boolean;
+  /** Its stored criteria cannot be read: nothing searches it until it is asked again. */
+  criteriaUnreadable?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
   /** Its film's release date, while it is ahead and the request waits on a search: no search before it (row 813). */
@@ -880,6 +882,8 @@ function sentenceOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>
   if (medium.failedReason != null && isStop(medium.failedReason)) return stopInWords(medium.failedReason, medium.failedStep);
   const step = failedStepOf(medium);
   if (step) return failedStepSaid(step, medium.failedReason);
+  // NOTHING CAN SEARCH IT, whatever an earlier search or pick left.
+  if (medium.criteriaUnreadable === true) return i18next.t("surfaces.card.criteriaUnreadable");
   // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the limit, on the card, never in the log alone.
   if (medium.pickHeld) return heldPickSentence(medium.pickHeld, i18next.t) ?? "";
   if (onLadder?.reason) return onLadder.reason;
@@ -915,6 +919,9 @@ function chipOf(medium: MediumCard, onLadder: ReturnType<typeof ladderDrawn>): {
   // « CLOS », in the neutral tone: nothing runs, nothing waits on him.
   if (medium.closure) return { tone: CLOSED_TONE, label: i18next.t("surfaces.ladder.closed") };
   if (awaitsRelease(medium)) return { tone: UPCOMING_TONE, label: i18next.t("surfaces.ladder.notReleased") };
+  // NOTHING SEARCHES IT: « recherche sur les trackers » would say it is searched. // french-ok: the words on screen
+  if (medium.criteriaUnreadable === true)
+    return { tone: AWAITING_ANSWER_TONE, label: i18next.t("surfaces.card.criteriaUnreadableState") };
   if (onLadder) return onLadder.chip;
   return medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null;
 }

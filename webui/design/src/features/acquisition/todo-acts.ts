@@ -17,6 +17,7 @@ import { actOffered, offeredActs } from "./act-rights";
 import {
   blockDoor, keyRefusedOnly, trackersListDoor, plexFoundNothing, plexNoSection, plexTitleSuspect, readUnless, type CardAct,
 } from "./card-markup";
+import { repairAskCardAct } from "./search-again-act";
 import { closureCardAct } from "./closure-markup";
 import { episodeSetAsideCardAct } from "./episode-set-aside";
 import { askedOnce, requestDropCardAct } from "./request-drop";
@@ -79,6 +80,11 @@ export function setAsideActs(card: QueueCard, rights: Rights): CardAct[] {
  * @returns The acts offered, or none.
  */
 export function todoActs(card: QueueCard, rights: Rights): CardAct[] {
+  // CRITERIA NOTHING CAN READ: asking again is the one way out, and an ask's own abandon beside it.
+  if (card.criteriaUnreadable === true) {
+    const drop = askedOnce(card) ? requestDropCardAct(card, card.title, rights.id) : undefined;
+    return offeredActs([repairAskCardAct(card), drop].filter((act) => act !== undefined), card, rights);
+  }
   const cause = causeOf(card);
   // A STEP THAT CANNOT FINISH is unblocked by a relaunch, never by an identity
   // pick: such a card offers « Relancer » and no « Résoudre ».

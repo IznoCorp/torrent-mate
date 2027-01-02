@@ -3316,6 +3316,7 @@
       "emptyFilterBody_other": " Aucun de vos {{count}} suivis ne porte ce nom. Le filtre ignore la casse, les accents et la ponctuation.",
       "pickDoor": "Choisir une release",
       "answeredBy": "Le fichier reçu pour ce film était « {{other}} ». Ce film n'est ni dans la médiathèque ni recherché.",
+      "repairAskFoot": "Redemander",
       "askAgainFoot": "Chercher à nouveau « {{title}} »"
     },
     "accountPage": {
@@ -4666,6 +4667,8 @@
       "searchFilteredToday": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à {{time}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
+      "criteriaUnreadableState": "à redemander",
+      "criteriaUnreadable": "Réglages illisibles : rien n'est cherché. « Redemander » les remet à neuf.",
       "trackerKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",

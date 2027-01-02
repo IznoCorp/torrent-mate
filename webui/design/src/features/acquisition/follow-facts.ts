@@ -127,6 +127,8 @@ export type FollowFacts = {
   profileHelps?: boolean;
   /** Whether every tracker refused the identifier: its way out is Trackers. */
   keyRefused?: boolean;
+  /** Whether a card of it waits with criteria nothing can read: asking again is its way out. */
+  criteriaUnreadable?: boolean;
   /**
    * A cost limit of the configuration refused every release of its last search: the setting that lifts it, with the
    * door's words. The quality profile lifts none of it. Null otherwise.
@@ -673,7 +675,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // and the act led the panel of a medium that goes on by itself.
   const blockedOwn = resolvable.filter(subject.own).filter((one) => causeOf(one) === "resolve");
   // A REFUSED IDENTIFIER IS CORRECTED IN TRACKERS: such a card has no identity to pick.
-  const resolving = blockedOwn.filter((one) => !keyRefusedOnly(one));
+  const resolving = blockedOwn.filter((one) => !keyRefusedOnly(one) && one.criteriaUnreadable !== true);
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
   // EVERY RELEASE OF THE LAST SEARCH WAS REFUSED, and by what: the card's own answer, else its follow's.
@@ -733,6 +735,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     toResolve,
     toProfile,
     keyRefused: blockedOwn.some(keyRefusedOnly),
+    criteriaUnreadable: blockedOwn.some((one) => one.criteriaUnreadable === true),
     profileHelps: liftedByProfile(lastRefusals),
     costDoor: allRefused ? costDoor(lastRefusals, i18next.t) : null,
     // NOT ONLY WHERE THE LAST SEARCH REFUSED THEM: the releases kept outlive one that concludes nothing.

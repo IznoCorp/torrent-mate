@@ -3316,6 +3316,7 @@
       "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case, accents and punctuation.",
       "pickDoor": "Choose a release",
       "answeredBy": "The file that came for this film was “{{other}}”. This film is neither in the library nor searched for.",
+      "repairAskFoot": "Ask again",
       "askAgainFoot": "Search “{{title}}” again"
     },
     "accountPage": {
@@ -4666,6 +4667,8 @@
       "searchFilteredToday": "Searched, releases exist but none passes the profile — next search at {{time}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
+      "criteriaUnreadableState": "to ask again",
+      "criteriaUnreadable": "Unreadable settings: nothing is searched. \"Ask again\" resets them.",
       "trackerKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",

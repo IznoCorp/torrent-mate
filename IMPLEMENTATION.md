@@ -259,8 +259,9 @@ of his replaced, is not here.
 - **Nothing silent**: every skip, wait, deferral and error shown with its reason. Built: the follow and
   the card say why a request still waits after a grab that took nothing (torrent file not downloaded,
   client that refused it, identifier refused, nobody sharing it…), after a download that disappeared, and
-  after a stalled one replaced; a paused follow says only its pause. Left: a request whose stored criteria
-  cannot be read goes back to the queue with a log line alone (a damaged store, never seen).
+  after a stalled one replaced; a paused follow says only its pause. A request whose stored criteria cannot be
+  read says it on its card and its follow's, and « Redemander » writes ordinary ones in their place; the log says
+  it once an hour. Missing: nothing in the code.
 - **The interface reflects the real state of the data**, with an executable cross-check at zero
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
   `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
