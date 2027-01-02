@@ -14,10 +14,15 @@ from personalscraper.acquire.events import SeedObligationBreached, SeedObligatio
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.model import Account
+from personalscraper.app.jobs import health_check
 from personalscraper.app.notifications.push_events import PushRelay
+from personalscraper.app.notifications.push_memory import component_entry, push_memory_of
 from personalscraper.app.notifications.wiring import build_push_relay, rearm_health_finding
 from personalscraper.app.store.store import AppStore, build_app_store
+from personalscraper.app.system.components import service_apps
+from personalscraper.conf.environment import current_environment
 from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.i18n import Language
@@ -259,6 +264,36 @@ def test_a_disk_the_health_check_finds_again_is_told_at_its_next_outage(
     disk = test_config.disks[0].id
     process(_tripped(disk))
     rearm_health_finding(test_config)
+    process(act=_unmounted(disk))
+
+    assert len(push.sent) == 2
+
+
+@pytest.mark.parametrize("breaker_first", [True, False])
+def test_a_disk_back_between_two_health_checks_is_told_at_its_next_outage(
+    process: Callable[..., None], push: _Push, test_config: Config, breaker_first: bool
+) -> None:
+    """The health check found the first outage; its breaker closes, then opens again before the next pass."""
+    disk = test_config.disks[0].id
+    if breaker_first:
+        process(_tripped(disk))
+    process(act=_unmounted(disk))
+    process(CircuitBreakerClosed(breaker=f"disk:{disk}"))
+    process(_tripped(disk))
+    process(act=_unmounted(disk))
+
+    assert len(push.sent) == 2
+
+
+def test_a_health_check_that_finds_only_a_daemon_already_told_ends_the_disks_outage(
+    process: Callable[..., None], push: _Push, test_config: Config
+) -> None:
+    """The disk is back while the web is still down: its next outage is another one."""
+    disk = test_config.disks[0].id
+    process(act=_unmounted(disk))
+    push_memory_of(test_config).remember(component_entry("web"), True, 3600)
+    web = service_apps(current_environment())["web"]
+    health_check._push(test_config, Settings(), [health_check._Anomaly("down", "system.service_down", service=web)])
     process(act=_unmounted(disk))
 
     assert len(push.sent) == 2

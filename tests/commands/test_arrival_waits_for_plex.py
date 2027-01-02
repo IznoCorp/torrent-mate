@@ -342,3 +342,18 @@ def test_an_arrival_waiting_in_an_unwritable_memory_is_told_at_once(
     environment.file("one", (1, 2))
 
     assert environment.push.said == [_FILED]
+
+
+def test_an_arrival_left_half_sent_at_its_filing_is_still_told_when_it_waits(
+    environment: _Environment, store: AppStore
+) -> None:
+    """Said to be leaving is not said: the supervisor tells it all the same."""
+    environment.push.dies = True
+    with pytest.raises(KeyboardInterrupt):
+        environment.file("one", (1, 2))  # its journey is unknown yet: said at once, as filed
+    environment.push.dies = False
+    _journey(store, "one", (1, 2))
+    environment.file("one", (1, 2))
+    environment.look(minutes=31)
+
+    assert len(environment.push.said) == 2

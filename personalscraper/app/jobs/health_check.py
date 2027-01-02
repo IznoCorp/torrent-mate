@@ -313,6 +313,8 @@ def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
     told = {app for app, component in components.items() if memory.recall(component_entry(component))}
     found = [line for line in anomalies if isinstance(line, _Anomaly) and line.params.get("service") not in told]
     if not found:
+        # Nothing else stands: what an earlier pass said is over, and is said again when it comes back.
+        rearm_health_finding(config)
         return
     # The component's id, never its PM2 app's name: the device names it as the System screen does.
     down = [

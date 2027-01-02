@@ -1001,7 +1001,8 @@ class PushRelay:
         """
         if arrival.key in self._telling:
             return
-        if self._memory is not None and self._memory.recall(arrival.key) is not None:
+        known = None if self._memory is None else self._memory.recall(arrival.key)
+        if known is not None and known != _SENDING:
             waiting.forget(arrival.key)  # told, by a process stopped before it wrote the wait over
             return
         if arrival.sending is not None:
@@ -1015,7 +1016,7 @@ class PushRelay:
             if word is PlexWord.AWAITED and now - arrival.filed_at < WAIT_AT_MOST_S:
                 return
             code = arrival.code if word is PlexWord.SHOWN else _FILED_CODES[arrival.code]
-        if not self._tell_arrival(arrival, code, resent=arrival.sending is not None):
+        if not self._tell_arrival(arrival, code, resent=arrival.sending is not None or known is not None):
             waiting.forget(arrival.key)
 
     def _tell_arrival(self, arrival: Arrival, code: str, *, resent: bool) -> bool:
@@ -1494,6 +1495,9 @@ class PushRelay:
             disk = self._disk_of(event.breaker)
             if disk is not None:
                 self._memory.forget(disk_down_entry(disk))
+                # The health check may have said this outage too: it is over for both.
+                left = [fact for fact in self._found_standing() if fact != f"disk:{disk}"]
+                self._memory.remember(HEALTH_FINDING, left, UNTIL_REARMED_S)
 
     def on_service_state_changed(self, event: ServiceStateChanged) -> None:
         """Push a service or a dependency that stopped answering, once for its outage.
