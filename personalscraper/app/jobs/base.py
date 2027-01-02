@@ -30,6 +30,9 @@ class JobResult:
         error_params: The facts that code's words name.
         error: The technical lines of the failure (the anomalies found, in the log's English), kept
             beside the code as a detail; ``None`` when the job states none.
+        warned: A check ran to its end and found something: its run closes ``warned``, never ``error``.
+            ``error_code``, ``error_params`` and ``error`` then say what; a check sets them on a run that
+            found nothing too, to word its result.
     """
 
     code: int
@@ -38,6 +41,7 @@ class JobResult:
     error_code: RunErrorCode | None = None
     error_params: Mapping[str, str | int] = field(default_factory=dict)
     error: str | None = None
+    warned: bool = False
 
 
 class JobBoundary(Protocol):

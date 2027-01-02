@@ -137,10 +137,17 @@ another heavy one. A cadence is changed per job under `schedules.jobs`, either k
 | `owed-retry` | `35 * * * *` | `55 * * * *` | |
 | `plex-watchlist-refresh` | `5 * * * *` | `55 * * * *` | |
 | `old-traces` | `45 1 * * *` | `15 2 * * *` | |
+| `coherence-check` | `50 4 * * *` | `20 5 * * *` | |
 
 The table is `app/schedulers/jobs.py`'s; the file wins if they differ. The seed purge deletes torrents and their files, so
 it exists only in the sandboxes and the command is refused in prod. `pipeline.tunnels.enabled` (in `pipeline.json5`) turns
 on the tunnels, the per-release path from completion to Plex match, beside the batch run.
+
+`coherence-check` runs the two checks of what the screens say ([`commands.md`](commands.md) « Coherence checks »). It only
+reads: the stores, the torrent client and the staging area, never a library disk, so the library check's rules about files
+and filed folders are left to the run by hand. It takes no lock and sends no notification. Système says its last result, and
+its run says what was found: `warned` with the anomalies by kind and title, `incomplete` when the torrent client did not
+answer and nothing else was found, `error` when a check could not run (a store missing).
 
 The supervisor closes the journal rows of runs whose process is gone, once a minute (`pipeline_run` rows left `running`
 by a SIGKILL become `killed`). The `health-check` job revokes the push subscriptions whose device did not refresh its
@@ -348,6 +355,7 @@ listings, the readings of a file's facts and the openings of a file under the li
 | `library-catalogue-refresh`, 200 shows of 5 seasons | 0.1 s, the providers' answers apart (1,200 calls) | 66 MB | none | none | |
 | `scripts/check-acquisition-coherence.py` | 0.1 s | 81 MB | none | none | |
 | `scripts/check-library-coherence.py`, 1,700 or 10,000 filed journeys | 0.3 s | 126 MB | 3,800 | 3,800 | 1 min |
+| `coherence-check`: 1,700 sheets, 4,000 files, 200 follows, 10,000 aired episodes, 1,000 waiting asks, no journey; the torrent client's answer apart | 0.1 s | 76 MB | none | none | |
 
 The enrich pass was not measured: sparse files hold no track to read.
 

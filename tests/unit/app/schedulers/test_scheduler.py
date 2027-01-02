@@ -239,6 +239,7 @@ def _expected(monday: date) -> dict[JobId, list[float]]:
         JobId.OWED_RETRY: _daily(week, *[(hour, 55) for hour in hours]),
         JobId.PLEX_WATCHLIST: _daily(week, *[(hour, 55) for hour in hours]),
         JobId.OLD_TRACES: _daily(week, (2, 15)),
+        JobId.COHERENCE_CHECK: _daily(week, (5, 20)),
     }
     return {job: sorted({moment.timestamp() for moment in moments}) for job, moments in local.items()}
 

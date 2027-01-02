@@ -1591,6 +1591,19 @@
       },
       {
         "file": "schedules",
+        "key": "schedules.jobs.coherence-check.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.coherence-check.cron",
+        "type": "schedule",
+        "raw": "50 4 * * *",
+        "fallback": "50 4 * * *"
+      },
+      {
+        "file": "schedules",
         "key": "schedules.jobs.old-traces.enabled",
         "type": "boolean",
         "raw": true

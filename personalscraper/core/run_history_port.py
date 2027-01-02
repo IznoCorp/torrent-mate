@@ -57,6 +57,10 @@ class RunErrorCode(StrEnum):
     ``media_owed``, ``plex_gone`` it found). The
     exception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.
 
+    ``COHERENCE_CHECKED`` is no failure: the nightly check of what the screens say puts it on every run it
+    ends (``count``, ``client_unread`` when the torrent client did not answer, and per rule found its count
+    and ``<rule>_titles``), whether the run closed ``success``, ``warned`` or ``incomplete``.
+
     An acquisition pass that ends its job without an exception names why (none carries a fact):
     ``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage
     is no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or
@@ -105,6 +109,7 @@ class RunErrorCode(StrEnum):
     TORRENT_CATEGORY_MISPLACED = "torrent_category_misplaced"
     TORRENT_CLIENT_UNREAD = "torrent_client_unread"
     LIBRARY_UNREAD = "library_unread"
+    COHERENCE_CHECKED = "coherence_checked"
 
 
 #: The exit code by which a command says it ended without failing and without doing all it was asked:

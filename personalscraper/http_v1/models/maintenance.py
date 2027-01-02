@@ -283,6 +283,7 @@ class SchedulerFact(ContractModel):
         "plex-watchlist-refresh",
         "old-traces",
         "rwk",
+        "coherence-check",
     ]
     enabled: bool
     cron: str

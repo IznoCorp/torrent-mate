@@ -1084,6 +1084,48 @@ def _fetch_client_hashes(config: object) -> set[str] | None:
         return None
 
 
+class StoreUnreadable(Exception):
+    """A store the check needs is not there, or is older than what it reads."""
+
+
+def gather(config: object) -> tuple[list[Anomaly], bool]:
+    """Read the environment's stores and its torrent client, and cross-check them.
+
+    Args:
+        config: The loaded :class:`~personalscraper.conf.models.config.Config`.
+
+    Returns:
+        The anomalies, and whether the torrent client answered: without it the client-side rules are skipped.
+
+    Raises:
+        StoreUnreadable: A store is not there, or ``acquire.db`` has no aired catalogue.
+    """
+    acquire_path = config.acquire.db_path  # type: ignore[attr-defined]
+    indexer_path = config.indexer.db_path  # type: ignore[attr-defined]
+    assert acquire_path is not None and indexer_path is not None  # auto-derived by Config
+    for label, path in (("acquire.db", acquire_path), ("library.db", indexer_path)):
+        if not path.exists():
+            raise StoreUnreadable(f"{label} not found at {path}")
+
+    client_hashes = _fetch_client_hashes(config)
+
+    with closing(_open_ro(str(acquire_path))) as acquire_conn, closing(_open_ro(str(indexer_path))) as indexer_conn:
+        # Rules 4 + 7 read the aired catalogue (acquire migration 062). A
+        # read-only connection cannot migrate, so an out-of-date schema is itself
+        # a loud finding — not a traceback.
+        has_aired = acquire_conn.execute(
+            "SELECT 1 FROM pragma_table_info('catalogue_show') WHERE name='undated_seasons'"
+        ).fetchone()
+        if has_aired is None:
+            raise StoreUnreadable(
+                f"acquire.db at {acquire_path} has no aired catalogue (schema < 62) — "
+                "run any acquire command to apply migrations, then re-run this guardrail"
+            )
+        never_filed = _never_filed(config, acquire_conn) if client_hashes is not None else set()
+        anomalies = collect_anomalies(acquire_conn, indexer_conn, client_hashes, never_filed)
+    return anomalies, client_hashes is not None
+
+
 def main() -> int:
     """Run the guardrail against the config-resolved databases.
 
@@ -1098,38 +1140,11 @@ def main() -> int:
 
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
 
-    config = load_config()
-    acquire_path = config.acquire.db_path
-    indexer_path = config.indexer.db_path
-    assert acquire_path is not None and indexer_path is not None  # auto-derived by Config
-    for label, path in (("acquire.db", acquire_path), ("library.db", indexer_path)):
-        if not path.exists():
-            print(f"❌ {label} not found at {path}", file=sys.stderr)
-            return 2
-
-    client_hashes = _fetch_client_hashes(config)
-
-    acquire_conn = _open_ro(str(acquire_path))
-    indexer_conn = _open_ro(str(indexer_path))
-    # Rules 4 + 7 read the aired catalogue (acquire migration 062). A
-    # read-only connection cannot migrate, so an out-of-date schema is itself
-    # a loud finding — not a traceback.
-    has_aired = acquire_conn.execute(
-        "SELECT 1 FROM pragma_table_info('catalogue_show') WHERE name='undated_seasons'"
-    ).fetchone()
-    if has_aired is None:
-        print(
-            f"❌ acquire.db at {acquire_path} has no aired catalogue (schema < 62) — "
-            "run any acquire command to apply migrations, then re-run this guardrail",
-            file=sys.stderr,
-        )
-        return 2
     try:
-        never_filed = _never_filed(config, acquire_conn) if client_hashes is not None else set()
-        anomalies = collect_anomalies(acquire_conn, indexer_conn, client_hashes, never_filed)
-    finally:
-        acquire_conn.close()
-        indexer_conn.close()
+        anomalies, client_read = gather(load_config())
+    except StoreUnreadable as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 2
 
     counted = sum(1 for a in anomalies if a.counted)
     if args.json:
@@ -1140,7 +1155,7 @@ def main() -> int:
         tally = ", ".join(
             f"{sum(1 for a in anomalies if a.severity == level)} {level}" for level in ("error", "warning", "info")
         )
-        skipped = " (client checks SKIPPED)" if client_hashes is None else ""
+        skipped = "" if client_read else " (client checks SKIPPED)"
         print(f"\n{len(anomalies)} anomalies — {tally} ({counted} counted){skipped}.")
     return min(counted, 255)
 

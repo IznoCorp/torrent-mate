@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from rich.console import Console
 
-from personalscraper.app._runner_engine import OUTCOME_INCOMPLETE
+from personalscraper.app._runner_engine import OUTCOME_INCOMPLETE, OUTCOME_WARNED
 from personalscraper.app.acquisition.runner import grab_options_json, own_check_options_json, prime_options_json
 from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
@@ -121,6 +121,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.reconcile import ReconcileSummary
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.acts.service import HandActs
+    from personalscraper.app.jobs.base import JobResult
     from personalscraper.app.tunnels.audio_check import AskSearch
     from personalscraper.app.tunnels.kernels import FilingRecords
     from personalscraper.app.tunnels.steps import RungKernels, TunnelRunContext
@@ -711,6 +712,19 @@ class _PassFailed(_JobFailed):
     """A pass exited non-zero: raised inside its row so the row closes ``error``."""
 
 
+class _JobReport(Exception):
+    """A check ran to its end and says what it found: its row keeps that, whatever its outcome."""
+
+    def __init__(self, result: JobResult) -> None:
+        """Keep the check's result.
+
+        Args:
+            result: What the body answered, its code ``0``.
+        """
+        super().__init__(result.error_code)
+        self.result = result
+
+
 class _JobIncomplete(Exception):
     """A job ended without failing and without doing all it was asked: its row closes ``incomplete``."""
 
@@ -1134,7 +1148,7 @@ def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
     code = FAILED_EXIT
     run_row = request_run_row(request.uid, trigger=request.trigger)
     # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
-    with suppress(_JobFailed, _JobIncomplete), run_row(config, body.command) as recorder:
+    with suppress(_JobFailed, _JobIncomplete, _JobReport), run_row(config, body.command) as recorder:
         bus = EventBus()
         # AN OPEN APPLICATION HEARS THE JOB: what it says would otherwise stay in this process, and its screens stale.
         with nullcontext() if body.streams_itself else _streaming(bus, config):
@@ -1145,6 +1159,8 @@ def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
         if recorder is not None and result.counts:
             status = OUTCOME_INCOMPLETE if result.incomplete else "error" if failed else "success"
             recorder.record_counts(result.counts, status=status)
+        if not failed and result.error_code is not None:
+            raise _JobReport(result)
         if result.incomplete:
             raise _JobIncomplete
         if failed:
@@ -1427,6 +1443,16 @@ def request_run_row(
         )
         try:
             yield _RequestRunRecorder(writer, uid, command)
+        except _JobReport as report:
+            said = report.result
+            writer.finalize(
+                uid,
+                OUTCOME_WARNED if said.warned else OUTCOME_INCOMPLETE if said.incomplete else "success",
+                error=said.error,
+                error_code=said.error_code,
+                error_params=said.error_params,
+            )
+            raise
         except _JobIncomplete:
             writer.finalize(uid, OUTCOME_INCOMPLETE)
             raise

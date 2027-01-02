@@ -195,12 +195,12 @@ def test_the_locks_answer_without_an_index(reader: TestClient) -> None:
 
 
 def test_the_schedulers_are_the_jobs_and_their_cadences(index: Path, reader: TestClient) -> None:
-    """The fifteen jobs production runs, the sandbox's purge not among them; with no engine, each is offline."""
+    """The sixteen jobs production runs, the sandbox's purge not among them; with no engine, each is offline."""
     response = reader.get("/maintenance/schedulers")
 
     assert response.status_code == 200
     facts = response.json()
-    assert len(facts) == 15
+    assert len(facts) == 16
     assert set(facts[0]) == {
         "id",
         "enabled",

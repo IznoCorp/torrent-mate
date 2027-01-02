@@ -22,8 +22,11 @@ type Code = NonNullable<Run["errorCode"]>;
 /** The health check's code: worded from its findings, one sentence each, in a suite of its own below. */
 const HEALTH = "health_anomalies";
 
+/** The nightly check's code: a report, no failure, said by its own suite (`coherence-report.test.ts`). */
+const REPORT = "coherence_checked";
+
 /** Every code of the contract's closed set: a code added there and missing here fails the typecheck. */
-const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number>> = {
+const CODES: Record<Exclude<Code, typeof HEALTH | typeof REPORT>, Record<string, string | number>> = {
   queue_timeout: { seconds: 1800 },
   requeue_timeout: { seconds: 1800 },
   step_timeout: { step: "library-gc --older-than-days 30", seconds: 600 },

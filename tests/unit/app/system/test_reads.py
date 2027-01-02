@@ -1721,6 +1721,7 @@ def test_a_job_says_its_command_and_which_switch_turned_it_off(config: Config, s
         "owed-retry": "owed-retry",
         "plex-watchlist-refresh": "plex-watchlist-refresh",
         "old-traces": "old-traces",
+        "coherence-check": "coherence-check",
         "rwk": "rwk",
     }
 

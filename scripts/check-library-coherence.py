@@ -283,7 +283,12 @@ def _journey_anomalies(
 
 
 def collect_anomalies(
-    library: sqlite3.Connection, app: sqlite3.Connection, staged: Sequence[str], *, now: int | None = None
+    library: sqlite3.Connection,
+    app: sqlite3.Connection,
+    staged: Sequence[str],
+    *,
+    now: int | None = None,
+    read_disks: bool = True,
 ) -> list[Anomaly]:
     """Compare the two stores with the disks.
 
@@ -292,13 +297,16 @@ def collect_anomalies(
         app: ``app.db``, open for reading.
         staged: The media folders the staging holds.
         now: The report's clock, epoch seconds; the machine's when ``None``.
+        read_disks: Look at the library's disks. ``False`` leaves them alone: no rule about a file or a filed
+            folder there is said, and no disk is reported as not read.
 
     Returns:
         The anomalies: the disks not read, the library's, then the staging's and the journeys'.
     """
     found: list[Anomaly] = []
     mounts: dict[int, str] = {}
-    for disk_id, label, mount_path in library.execute("SELECT id, label, mount_path FROM disk ORDER BY id"):
+    rows = library.execute("SELECT id, label, mount_path FROM disk ORDER BY id") if read_disks else ()
+    for disk_id, label, mount_path in rows:
         if mount_path is not None and os.path.isdir(mount_path):
             mounts[disk_id] = mount_path
         else:
@@ -325,6 +333,38 @@ def _open_ro(path: str) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
 
 
+class StoreUnreadable(Exception):
+    """A store the check needs is not there."""
+
+
+def gather(config: object, *, read_disks: bool = True) -> tuple[list[Anomaly], int]:
+    """Read the environment's stores and staging area, and compare them.
+
+    Args:
+        config: The loaded :class:`~personalscraper.conf.models.config.Config`.
+        read_disks: Look at the library's disks (:func:`collect_anomalies`).
+
+    Returns:
+        The anomalies, and how many staged folders were read.
+
+    Raises:
+        StoreUnreadable: A store is not there.
+    """
+    from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415
+
+    library_path, app_path = config.indexer.db_path, config.app_db_path  # type: ignore[attr-defined]
+    for label, path in (("library.db", library_path), ("app.db", app_path)):
+        if path is None or not path.exists():
+            raise StoreUnreadable(f"{label} not found at {path}")
+    staged = [one.path for one in StagingTree(config).staged_folders()]
+    library, app = _open_ro(str(library_path)), _open_ro(str(app_path))
+    try:
+        return collect_anomalies(library, app, staged, read_disks=read_disks), len(staged)
+    finally:
+        library.close()
+        app.close()
+
+
 def main() -> int:
     """Run the check against the environment's own stores.
 
@@ -335,22 +375,13 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="Dump the anomaly list as JSON instead of human lines.")
     args = parser.parse_args()
 
-    from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415
     from personalscraper.conf.loader import load_config  # noqa: PLC0415
 
-    config = load_config()
-    library_path, app_path = config.indexer.db_path, config.app_db_path
-    for label, path in (("library.db", library_path), ("app.db", app_path)):
-        if path is None or not path.exists():
-            print(f"❌ {label} not found at {path}", file=sys.stderr)
-            return 2
-    staged = [one.path for one in StagingTree(config).staged_folders()]
-    library, app = _open_ro(str(library_path)), _open_ro(str(app_path))
     try:
-        anomalies = collect_anomalies(library, app, staged)
-    finally:
-        library.close()
-        app.close()
+        anomalies, staged = gather(load_config())
+    except StoreUnreadable as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 2
 
     counted = sum(1 for one in anomalies if one.counted)
     if args.json:
@@ -358,7 +389,7 @@ def main() -> int:
     else:
         for one in anomalies:
             print(f"{_MARKERS[one.severity]} {one.line()}")
-        print(f"\n{len(anomalies)} anomalies ({counted} counted), {len(staged)} staged folder(s) read.")
+        print(f"\n{len(anomalies)} anomalies ({counted} counted), {staged} staged folder(s) read.")
     return min(counted, 255)
 
 

@@ -91,6 +91,8 @@ _SPECS: Final = (
     JobSpec(JobId.OLD_TRACES, "45 1 * * *", "15 2 * * *", quiet=True),
     # RWK's pass: every four hours, and asked only while ``rwk.mode`` is not off and a tracker is on.
     JobSpec(JobId.RWK, "30 */4 * * *", "45 */4 * * *"),
+    # Nightly, after the night's searches and grabs: what the screens say against what the stores hold.
+    JobSpec(JobId.COHERENCE_CHECK, "50 4 * * *", "20 5 * * *"),
 )
 
 #: Every scheduled job, by id.

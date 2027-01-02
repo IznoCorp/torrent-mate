@@ -229,6 +229,22 @@ def _old_traces(config: Config, settings: Settings, event_bus: EventBus) -> JobR
     return old_traces.run(config, settings, event_bus=event_bus, row=None)
 
 
+def _coherence(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
+    """Run the two checks of what the screens say.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the job emits.
+
+    Returns:
+        What was found.
+    """
+    from personalscraper.app.jobs import coherence  # noqa: PLC0415
+
+    return coherence.run(config, settings, event_bus=event_bus, row=None)
+
+
 #: Every job the worker runs, by id: all but the acquisition passes.
 SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
     {
@@ -244,5 +260,6 @@ SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
         JobId.OWED_RETRY: ScheduledBody("owed-retry", _owed_retry),
         JobId.PLEX_WATCHLIST: ScheduledBody("plex-watchlist-refresh", _plex_watchlist),
         JobId.OLD_TRACES: ScheduledBody("old-traces", _old_traces),
+        JobId.COHERENCE_CHECK: ScheduledBody("coherence-check", _coherence),
     }
 )

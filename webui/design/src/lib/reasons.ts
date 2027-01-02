@@ -516,6 +516,8 @@ export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "er
   // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
   const own = run.failedReason ? knownReasonInWords(run.failedReason) : null;
   if (own !== null) return own;
+  // THE NIGHTLY CHECK'S REPORT is no failure: the page says it apart (`coherenceReport`).
+  if (run.errorCode === COHERENCE_CHECKED) return null;
   if (run.errorCode === HEALTH_ANOMALIES) return healthInWords(run.errorParams ?? {});
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, wordedFacts(run.errorParams ?? {}));
   return run.error ? i18next.t("screens.run.errors.engine_error") : null;
@@ -540,6 +542,47 @@ function wordedFacts(facts: NonNullable<RunDetail["errorParams"]>): Record<strin
       ? { checks: [...new Set(checks.split(CHECKS_SEPARATOR).filter(Boolean).map((check) =>
         i18next.t(`checks.${check}`, { defaultValue: i18next.t("screens.run.checkUnknown") })))].join(", ") } : {}),
   };
+}
+
+/** The code the nightly check of what the screens say puts on every run it ends. */
+const COHERENCE_CHECKED = "coherence_checked";
+
+/** What the nightly check found: its sentences, and one line per kind of anomaly. */
+export interface CoherenceReport {
+  summary: string[];
+  found: string[];
+}
+
+/**
+ * What the nightly check of what the screens say found, in words.
+ *
+ * @param run The passage.
+ * @returns Nothing found or how many, what could not be read and what is not read at night, then each kind of
+ *   anomaly with its count and the titles it is about; `null` for a passage of anything else.
+ */
+export function coherenceReport(run: Pick<RunDetail, "errorCode" | "errorParams">): CoherenceReport | null {
+  if (run.errorCode !== COHERENCE_CHECKED) return null;
+  const facts = run.errorParams ?? {};
+  const count = Number(facts.count);
+  const unread = Boolean(facts.client_unread);
+  const summary: string[] = [];
+  if (count > 0) summary.push(i18next.t("screens.run.coherence.found", { count }));
+  // « Nothing found » is not said over a part that could not be read.
+  else if (!unread) summary.push(i18next.t("screens.run.coherence.nothing"));
+  if (unread) summary.push(i18next.t("screens.run.coherence.clientUnread"));
+  summary.push(i18next.t("screens.run.coherence.disks"));
+  // The rules are the facts named in capitals; their titles, the same name and `_titles`.
+  const found = Object.keys(facts).filter((name) => /^[A-Z_]+$/.test(name)).map((rule) => {
+    const titles = facts[`${rule}_titles`];
+    const said = {
+      what: i18next.t(`screens.run.coherence.rules.${rule}`, { defaultValue: i18next.t("screens.run.coherence.other") }),
+      number: facts[rule],
+    };
+    return titles === undefined
+      ? i18next.t("screens.run.coherence.itemNoTitle", said)
+      : i18next.t("screens.run.coherence.item", { ...said, titles });
+  });
+  return { summary, found };
 }
 
 /** The code of a health check that found something. */
@@ -591,7 +634,7 @@ function healthInWords(facts: NonNullable<RunDetail["errorParams"]>): string {
 
 /** The codes whose technical text says more than their words: it is kept as a detail under them. */
 const DETAILED_CODES: ReadonlySet<string> = new Set([
-  "engine_error", "config_invalid", HEALTH_ANOMALIES,
+  "engine_error", "config_invalid", HEALTH_ANOMALIES, COHERENCE_CHECKED,
   // THEIR WORDS NAME THE ACT; what the engine answered about it is English, and stands in the detail.
   "ingest_refused", "sort_refused", "clean_failed", "scrape_failed", "enforce_failed",
   "verify_blocked", "verify_blocked_at_dispatch", "dispatch_refused", "torrent_not_completed",

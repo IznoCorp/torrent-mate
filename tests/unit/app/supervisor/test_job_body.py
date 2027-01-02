@@ -21,6 +21,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.jobs import (
     backfill_ids,
     catalogue,
+    coherence,
     cross_seed_sweep,
     health_check,
     index,
@@ -164,6 +165,7 @@ def test_every_job_but_the_passes_has_a_body() -> None:
         ("owed-retry", owed_retry, "owed-retry", {}),
         ("plex-watchlist-refresh", plex_watchlist, "plex-watchlist-refresh", {}),
         ("old-traces", old_traces, "old-traces", {}),
+        ("coherence-check", coherence, "coherence-check", {}),
     ],
 )
 def test_each_job_runs_its_body_and_records_its_pass(
@@ -211,6 +213,7 @@ def test_each_job_runs_its_body_and_records_its_pass(
         ("owed-retry", owed_retry),
         ("plex-watchlist-refresh", plex_watchlist),
         ("old-traces", old_traces),
+        ("coherence-check", coherence),
     ],
 )
 def test_what_a_job_says_reaches_the_open_applications_once(
@@ -501,3 +504,30 @@ def test_a_job_a_person_launched_pushes_nothing(
     worker.run_request(request.uid, config=config, settings=object(), store=store)  # type: ignore[arg-type]
 
     assert told == []
+
+
+@pytest.mark.parametrize(
+    ("result", "outcome"),
+    [
+        ({}, "success"),
+        ({"warned": True, "error": "[RULE] line"}, "warned"),
+        ({"incomplete": True}, "incomplete"),
+    ],
+)
+def test_a_checks_report_is_kept_on_its_row_whatever_its_outcome(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, result: dict[str, Any], outcome: str
+) -> None:
+    """A check that ran keeps what it found on its row: warned, incomplete or success, never a failure."""
+    said = JobResult(0, error_code=RunErrorCode.COHERENCE_CHECKED, error_params={"count": 1}, **result)
+    _stub(monkeypatch, coherence, said)
+
+    code, uid = _run(store, config, "coherence-check")
+
+    assert code == 0
+    row, _steps = _row(config, uid)
+    assert (row["outcome"], row["error_code"], json.loads(row["error_params"]), row["error"]) == (
+        outcome,
+        "coherence_checked",
+        {"count": 1},
+        result.get("error"),
+    )

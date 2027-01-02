@@ -265,8 +265,10 @@ of his replaced, is not here.
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
   `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
   2026-12-28, found by hand on the preprod's data and fixed since (torrent-mate#1625,
-  torrent-mate#1636). Nothing schedules them; both were run on the preprod at each delivery of the
-  night of 2027-01-02, with no anomaly.
+  torrent-mate#1636). The nightly `coherence-check` job runs both and Système says what it found
+  (`docs/reference/operations.md` « Scheduling »). It reads no library disk: the library check's rules
+  about files and filed folders are only run by hand. Both were run on the preprod at each delivery of
+  the night of 2027-01-02, with no anomaly.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
   screen (torrent-mate#1537), played whole on the built application, from the tap to Plex's answer
   (`tests/app_e2e/test_replacement_played.py`). A film's follow ends once the film is confirmed in Plex (his

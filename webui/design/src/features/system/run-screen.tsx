@@ -20,7 +20,7 @@ import { useRun } from "./queries";
 import { leftBehindPointer } from "./run-left-behind";
 import { type AcquisitionQueue, useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
-import { reasonInWords, runErrorDetail, runErrorInWords } from "../../lib/reasons";
+import { coherenceReport, reasonInWords, runErrorDetail, runErrorInWords } from "../../lib/reasons";
 import { commandName } from "../../lib/command-name";
 import { splitOutput } from "../../lib/command-log";
 import { ResultView } from "../../ui/result-view";
@@ -320,6 +320,12 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
   const duration = durationInWords(run.durationS, t);
   const failure = runErrorInWords(run);
   const detail = runErrorDetail(run);
+  const report = coherenceReport(run);
+  const folded = detail !== null ? (
+    <Disclosure summary={<span data-part="run/error-detail-toggle">{t("screens.run.errorDetail")}</span>}>
+      <pre className={runLog()} data-part="run/error-detail" tabIndex={0}>{detail}</pre>
+    </Disclosure>
+  ) : null;
   // A COMMAND'S RESULT IS READ HERE IN WORDS TOO: its panel leads to this page, which only held the raw line.
   const result = run.kind === MAINTENANCE && !going ? splitOutput(run.outputTail ?? null).written : null;
   const ended = passageOutcome(run) ?? { word: outcomeWord(run.outcome), tone: OUTCOME_TONE[RUNNING] };
@@ -368,11 +374,26 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
           </p>
           {/* THE ENGINE'S OWN TEXT IS A DETAIL, folded under the words: it helps whoever repairs, and is no
               sentence to meet first. Drawn for the codes whose text says more than their words do. */}
-          {detail !== null ? (
-            <Disclosure summary={<span data-part="run/error-detail-toggle">{t("screens.run.errorDetail")}</span>}>
-              <pre className={runLog()} data-part="run/error-detail" tabIndex={0}>{detail}</pre>
-            </Disclosure>
+          {folded}
+        </div>
+      ) : null}
+
+      {report !== null ? (
+        <div className={headedGroup()}>
+          <h2 className={sectionHeading()} data-part="heading">
+            {t("screens.run.coherence.heading")}
+          </h2>
+          <p className={runStepCounts()} data-part="run/coherence">
+            {report.summary.join(" ")}
+          </p>
+          {report.found.length > 0 ? (
+            <ul className={factList()} data-part="run/coherence-found">
+              {report.found.map((line, index) => (
+                <li className={runStep()} key={index}>{line}</li>
+              ))}
+            </ul>
           ) : null}
+          {folded}
         </div>
       ) : null}
 

@@ -34,6 +34,7 @@ class JobId(StrEnum):
     PLEX_WATCHLIST = "plex-watchlist-refresh"
     OLD_TRACES = "old-traces"
     RWK = "rwk"
+    COHERENCE_CHECK = "coherence-check"
 
 
 class JobScheduleConfig(_StrictModel):
