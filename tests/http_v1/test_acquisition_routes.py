@@ -1338,9 +1338,11 @@ def test_what_an_acquisition_may_choose_is_what_the_engine_reads() -> None:
     assert get_args(SourceName) == OVERRIDE_SOURCES
     assert get_args(CodecName) == OVERRIDE_CODECS
     assert get_args(TrackName) == OVERRIDE_TRACKS
-    assert set(get_args(QualityProfile)) == set(OVERRIDE_RESOLUTIONS)
+    assert set(get_args(QualityProfile)) == {"any", *OVERRIDE_RESOLUTIONS}
     assert set(PreferencesModel.model_fields) == set(OVERRIDE_PREFERENCES)
-    assert set(ProfileOverrideModel.model_fields) == {one.name for one in dataclasses.fields(ProfileOverride)}
+    assert set(ProfileOverrideModel.model_fields) == {
+        one.name for one in dataclasses.fields(ProfileOverride) if one.name != "inherited"
+    }, "what the general profile lends is worked out at each search, never chosen"
 
 
 def test_a_follow_with_no_replacement_leaves_replacing_out(v1_client: ClientFactory) -> None:

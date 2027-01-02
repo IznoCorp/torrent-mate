@@ -14,7 +14,14 @@ import type { ProfileDraft } from "./profile-choices";
 
 // What the server says of an add that would join what stands: nothing stands unless a test says so.
 const held = vi.hoisted(() => ({ rights: true, joined: { joins: false } as Record<string, unknown> | undefined }));
-vi.mock("../../lib/own-quality", () => ({ useJoinedProfile: () => ({ data: held.joined, isError: false }) }));
+const GENERAL = {
+  minResolution: "1080p", audio: ["VF"], sources: ["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"], codecs: ["x265", "x264"],
+  preferredSource: "ranking", preferredCodec: "x265",
+};
+vi.mock("../../lib/own-quality", () => ({
+  useJoinedProfile: () => ({ data: held.joined, isError: false }),
+  useGeneralProfile: () => ({ data: GENERAL, isError: false }),
+}));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../../lib/store-access", () => ({ useStoreContent: () => 0 }));
@@ -101,6 +108,8 @@ describe("a title added with a profile of its own", () => {
     const first = [...html.matchAll(/data-qfirst="([^"]*)"/g)].map((match) => match[1]);
     expect(first.filter((one) => one.startsWith("resolution"))).toEqual(["resolution:", "resolution:1080p", "resolution:2160p"]);
     expect(first.filter((one) => one.startsWith("source"))).toEqual(["source:", "source:BluRay", "source:HDTV"]);
+    // NOTHING TICKED IS THE GENERAL PROFILE'S: its codecs alone may come first.
+    expect(first.filter((one) => one.startsWith("codec"))).toEqual(["codec:", "codec:x265", "codec:x264"]);
   });
 });
 

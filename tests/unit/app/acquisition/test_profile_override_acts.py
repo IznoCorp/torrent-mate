@@ -130,7 +130,9 @@ def test_the_override_is_its_acquisitions_alone(world: FollowWorld) -> None:
     view = world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(override=DISC))
 
     assert view.profile_override == DISC
-    assert [resolve_effective_profile(world.store, item).override for item in items if item is not None] == [
+    assert [
+        resolve_effective_profile(world.store, item, QualityProfile()).override for item in items if item is not None
+    ] == [
         DISC,
         NOTHING,
     ]
@@ -224,7 +226,7 @@ def test_a_show_added_with_its_profile_is_searched_under_it(world: FollowWorld) 
 
     item = world.store.wanted.get(world.season_row(row, 1))
     assert item is not None
-    profile = resolve_effective_profile(world.store, item)
+    profile = resolve_effective_profile(world.store, item, QualityProfile())
     assert (profile.min_resolution, profile.required_audio, profile.override) == (1080, {"VF", "VOSTFR"}, DISC)
 
 

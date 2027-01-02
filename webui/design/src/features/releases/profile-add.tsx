@@ -14,7 +14,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { isAddKept, isAddOut } from "../../lib/adds-out";
 import { sameOverride, type ProfileOverride } from "../../lib/profile-override";
-import { useJoinedProfile } from "../../lib/own-quality";
+import { useGeneralProfile, useJoinedProfile } from "../../lib/own-quality";
 import { sayDrawn, useScreenDraft } from "../../lib/screen-draft";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { useStoreContent } from "../../lib/store-access";
@@ -71,6 +71,7 @@ export function AddProfile({ medium, listed, held = UNHELD }: { medium: AddedMed
   const address = `/quality/${medium.key}`;
   const [draft, setDraft] = useScreenDraft(address, UNTOUCHED);
   const { data: joined, isError, error } = useJoinedProfile(medium.key, medium.kind);
+  const { data: general, isError: generalFailed, error: generalFailure } = useGeneralProfile();
   const joins = joined?.joins === true;
   // WHO JOINS sends their floor alone, whatever a draft made before holds.
   const chosen = chosenProfile(joins ? { floor: draft.floor } : draft, held);
@@ -95,14 +96,17 @@ export function AddProfile({ medium, listed, held = UNHELD }: { medium: AddedMed
         <p className={ruleNote()} data-part="profile/not-settable">{t("screens.profile.addNotOwn")}</p>
       ) : isError && joined === undefined ? (
         <SurfaceError subject={t("screens.acquisition.errorFollows")} failure={error ?? undefined} />
-      ) : joined === undefined ? <Reading /> : (
+      ) : generalFailed && general === undefined ? (
+        <SurfaceError subject={t("screens.profile.generalSubject")} failure={generalFailure ?? undefined} />
+      ) : joined === undefined || general === undefined ? <Reading /> : (
         <>
-          <ProfileApplied floor={floor} exception={exception} override={override} />
+          <ProfileApplied floor={floor} exception={exception} override={override} general={general} />
           <div className={qualityGroup()} inert={asked}>
-            <FloorChoice floor={floor} onChoose={(next) => setDraft(joins ? { floor: next } : { ...draft, floor: next, override: underFloor(override, next) })} />
+            <FloorChoice floor={floor} general={general.minResolution} onChoose={(next) => setDraft(joins ? { floor: next }
+              : { ...draft, floor: next, override: underFloor(override, next ?? general.minResolution) })} />
             {joins ? <p className={ruleNote()} data-part="profile/joined">{t("screens.profile.joinedChoices")}</p> : (
               <>
-                <OverrideChoices override={override} floor={floor} onChange={(next) => setDraft({ ...draft, override: next })} />
+                <OverrideChoices override={override} floor={floor ?? general.minResolution} general={general} onChange={(next) => setDraft({ ...draft, override: next })} />
                 <ExceptionChoice accepted={exception} onChoose={(accepted) => setDraft({ ...draft, exception: accepted })} />
               </>
             )}

@@ -176,6 +176,11 @@
       "schedules.enabled": "Passages programmés par l'application",
       "acquire.db_path": "Emplacement de la base des acquisitions",
       "acquire.accepted_audio": "Langues de la bande son acceptées",
+      "acquire.min_resolution": "Résolution minimale",
+      "acquire.accepted_sources": "Sources acceptées",
+      "acquire.accepted_codecs": "Codecs vidéo acceptés",
+      "acquire.preferred_source": "Source préférée",
+      "acquire.preferred_codec": "Codec vidéo préféré",
       "acquire.max_episode_size_gb": "Taille maximale d'un épisode (Go)",
       "acquire.max_film_size_gb": "Taille maximale d'un film (Go)",
       "acquire.max_season_size_gb": "Taille maximale d'une saison (Go)",
@@ -481,6 +486,11 @@
       "scraper.artwork_language": "La langue des affiches des films, des séries et des saisons. « Langue d'origine du média » : une affiche française pour un film français, américaine pour un film américain ; à défaut, et pour les images de fond : anglais, puis français, puis sans texte. Une affiche déjà en place n'est pas remplacée.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
       "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF, piste française (VF, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH) ; VOSTFR, sous-titres français ; VO, version originale.",
+      "acquire.min_resolution": "La résolution la plus basse acceptée, pour tous les suivis qui n'en choisissent pas une autre.",
+      "acquire.accepted_sources": "Les sources acceptées, pour tous les suivis qui n'en choisissent pas d'autres. Une release dont le nom ne dit pas sa source n'est pas écartée.",
+      "acquire.accepted_codecs": "Les codecs vidéo acceptés, pour tous les suivis qui n'en choisissent pas d'autres. Une release dont le nom ne dit pas son codec n'est pas écartée.",
+      "acquire.preferred_source": "La source qui passe en premier parmi celles acceptées. « Comme le classement » laisse l'ordre au classement des releases.",
+      "acquire.preferred_codec": "Le codec vidéo qui passe en premier parmi ceux acceptés. « Comme le classement » laisse l'ordre au classement des releases.",
       "acquire.max_episode_size_gb": "Aucune release plus lourde n'est prise pour un épisode, ni par le moteur ni quand vous en choisissez une vous-même. Un double ou un triple épisode y a droit pour chacun de ses épisodes ; un lot de plus de trois épisodes est tenu à cette taille en tout. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 3 Go valent 2,79 Gio, l'unité des tailles affichées.",
       "acquire.max_film_size_gb": "Aucune release plus lourde n'est prise pour un film, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 15 Go valent 13,97 Gio, l'unité des tailles affichées.",
       "acquire.max_season_size_gb": "Aucune release plus lourde n'est prise pour une saison entière, ni par le moteur ni quand vous en choisissez une vous-même. Une release dont le tracker n'indique pas la taille est refusée aussi. En gigaoctets décimaux : 50 Go valent 46,57 Gio, l'unité des tailles affichées.",
@@ -647,6 +657,15 @@
           "original": "Langue d'origine du média",
           "fr": "Français",
           "en": "Anglais"
+        },
+        "min_resolution": {
+          "any": "Toutes les résolutions"
+        },
+        "preferred_source": {
+          "ranking": "Comme le classement"
+        },
+        "preferred_codec": {
+          "ranking": "Comme le classement"
         }
       }
     },
@@ -1829,23 +1848,16 @@
     },
     "profile": {
       "joinedChoices": "Ce titre est déjà demandé : vous choisissez votre seule résolution minimale, et la plus haute demandée s'applique. Les sources, codecs, pistes et la VOSTFR ci-dessus sont ceux en vigueur.",
-      "requestNote": "Cette demande part du profil par défaut et n'en change que ce que vous choisissez ici, pour elle seule. Si vous suivez la série, ces choix restent ; sinon ils prennent fin avec la demande.",
+      "requestNote": "Cette demande part du profil général. Ce que vous changez ici ne vaut que pour elle. Si vous suivez la série, ces choix restent ; sinon ils prennent fin avec la demande.",
       "scopeThisRequest": "cette demande seulement",
       "requestRulenote": "Si ce profil n'accepte plus aucun torrent, la demande le signale une fois la recherche en file terminée.",
       "requestNotOwn": "Vous ne réglez pas la qualité de cette demande : seul un compte qui l'a faite, et dont le rôle choisit sa qualité, le peut.",
       "requestFloorNotOwn": "Vous n'avez pas fait cette demande : sa résolution minimale se règle par les comptes qui l'ont faite.",
       "back": "Retour",
-      "defaultProfile": "profil par défaut",
-      "defaultProfileHeading": "Profil par défaut",
       "unknownMedium": "Média non suivi",
-      "leadBefore": "Ce profil",
-      "leadEmphasis": "filtre",
-      "leadAfter": ": il élimine ce qui ne conviendra jamais. Il n'ordonne pas — ce qui survit est départagé par le classement global.",
       "minResolution": "Résolution minimale",
-      "minResolutionHint": "Un plancher, pas une liste : tout ce qui est en dessous est écarté.",
+      "minResolutionHint": "Tout ce qui est en dessous est écarté.",
       "singleChoice": "Un seul choix",
-      "noFloor": "Pas de plancher de ma part",
-      "noFloorHint": "Je n'écarte aucune résolution",
       "orBetter": "ou mieux",
       "hint720": "Écarte tout ce qui est sous 720p",
       "hint1080": "Écarte le 720p et en dessous",
@@ -1867,11 +1879,9 @@
         "VOSTFR": "Sous-titres français",
         "VO": "Version originale"
       },
-      "inForce": "En vigueur : {{floor}} — la plus haute qualité demandée par ceux qui peuvent la choisir.",
-      "inForceDefault": "le profil par défaut",
+      "inForce": "Résolution en vigueur : {{floor}}. Si plusieurs comptes demandent ce titre, la plus haute s'applique.",
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
-      "followNote": "Ce suivi part du profil par défaut et n'en change que ce que vous choisissez ici, pour lui seul : le profil lui-même ne bouge pas, et ce que vous ne changez pas le suit.",
-      "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
+      "followNote": "Ce suivi part du profil général. Ce que vous changez ici ne vaut que pour ce suivi ; le reste suit le profil général.",
       "exceptionHeading": "Exception VOSTFR",
       "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que ce titre accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
       "acceptSubtitles": "Accepter la VOSTFR",
@@ -1885,15 +1895,11 @@
       "blockedDefault": "Rien n'a été écrit : un autre réglage en attente dans le même fichier a été refusé. Corrigez-le dans Réglages, puis enregistrez.",
       "othersToo_one": "« Enregistrer » écrit aussi {{count}} autre réglage en attente dans Réglages.",
       "othersToo_other": "« Enregistrer » écrit aussi les {{count}} autres réglages en attente dans Réglages.",
-      "notFollowed": "Ce média n'est pas suivi : il n'a pas de plancher à régler.",
+      "notFollowed": "Ce média n'est pas suivi : il n'a pas de qualité à régler.",
       "notOwn": "Vous ne réglez pas la qualité de ce suivi : seul un compte qui l'a demandé, et dont le rôle choisit sa qualité, le peut.",
       "floorNotOwn": "Vous n'avez pas demandé ce suivi : sa résolution minimale se règle par les comptes qui l'ont demandé.",
-      "acceptedNow": "Pistes acceptées : {{audio}}.",
-      "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
-      "audioSubject": "le réglage des pistes audio",
       "name": "Profil de qualité",
-      "applied": "Profil appliqué",
-      "titleChanges": "Ce titre y change",
+      "titleChanges": "Changé pour ce titre",
       "changesNothing": "rien",
       "only": "{{values}} seulement",
       "first": "{{value}} d'abord",
@@ -1903,10 +1909,10 @@
         "codec": "Codec vidéo",
         "language": "Piste française"
       },
-      "asProfile": "comme le profil",
+      "asProfile": "comme le profil général",
       "asRanking": "Comme le classement",
       "keepOnly": "Ne garder que",
-      "keepOnlyHint": "Rien de coché : toutes, comme le profil. Une release dont le nom ne le dit pas est écartée dès qu'un choix est coché.",
+      "keepOnlyHint": "Rien de coché : comme le profil général ({{accepted}}). Dès qu'un choix est coché, une release dont le nom ne le dit pas est écartée.",
       "passesFirst": "Passe en premier",
       "trackHints": {
         "MULTI": "Plusieurs langues, dont le français",
@@ -1914,15 +1920,15 @@
         "VFQ": "Doublage du Québec",
         "VF": "Française, sans précision (VF, FRENCH)"
       },
-      "overrideHeading": "Pour ce titre seulement",
+      "overrideHeading": "Sources, codecs et pistes de ce titre",
       "overrideHint": "« Ne garder que » écarte tout le reste. « Passe en premier » ne refuse rien : le classement général départage le reste. Le français, la taille maximale, le freeleech et les ratios restent ceux des réglages.",
-      "backToProfile": "Revenir au profil par défaut",
+      "backToProfile": "Revenir au profil général",
       "savedOverride": "Ce titre change : {{changes}}.",
-      "savedNoOverride": "Ce titre suit de nouveau le profil et le classement.",
+      "savedNoOverride": "Ce titre suit de nouveau le profil général et le classement.",
       "searchedAgain": "Ce que le profil lui avait refusé est recherché de nouveau, et téléchargé si une version convient.",
       "countedAtSearch": "comptés par la recherche, pas ici",
-      "addFilmNote": "Ce film sera demandé avec le profil par défaut, et ce que vous y changez ici pour lui seul. Sa première recherche en tiendra compte.",
-      "addShowNote": "Cette série sera suivie avec le profil par défaut, et ce que vous y changez ici pour elle seule. Sa première recherche en tiendra compte.",
+      "addFilmNote": "Ce film sera demandé avec le profil général, et ce que vous y changez ici pour lui seul. Sa première recherche en tiendra compte.",
+      "addShowNote": "Cette série sera suivie avec le profil général, et ce que vous y changez ici pour elle seule. Sa première recherche en tiendra compte.",
       "addFilm": "Ajouter avec ce profil",
       "followShow": "Suivre avec ce profil",
       "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande.",
@@ -1934,7 +1940,24 @@
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
       "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
       "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
-      "replacing": "Un remplacement est demandé : seule une version meilleure que celle en place sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que celle en place : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions."
+      "replacing": "Un remplacement est demandé : seule une version meilleure que celle en place sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Pour une autre qualité, choisissez une résolution minimale plus haute que celle en place : toute version à cette résolution sera acceptée. Le reste du profil ne fait qu'écarter des versions.",
+      "generalProfile": "Profil général",
+      "generalHeading": "Profil de qualité général",
+      "generalSubject": "le profil de qualité général",
+      "generalNote": "Ce profil vaut pour toute l'application : chaque série et chaque film suivis en partent. Il écarte ce qui ne convient pas ; le classement départage le reste. Sur la page d'un suivi, on peut le changer pour ce suivi seul.",
+      "openGeneral": "Profil de qualité général →",
+      "anyResolution": "toutes les résolutions",
+      "everyResolution": "Toutes les résolutions",
+      "everySource": "toutes les sources",
+      "everyCodec": "tous les codecs",
+      "hintAny": "N'écarte aucune résolution",
+      "asGeneral": "Comme le profil général",
+      "asGeneralFirst": "Comme le profil général ({{value}})",
+      "accepted": "Acceptés",
+      "unsaidKept": "Une release dont le nom ne dit pas sa source ou son codec n'est pas écartée par ces listes.",
+      "readOnlyGeneral": "Il se règle dans Réglages, par un compte qui modifie la configuration.",
+      "inForceGeneral": "celle du profil général",
+      "keepOnlyTracksHint": "Rien de coché : toutes. Dès qu'un choix est coché, une release dont le nom ne le dit pas est écartée."
     },
     "add": {
       "back": "Retour",
@@ -3029,12 +3052,12 @@
           "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film ou une autre série porte ce titre"
         },
         "source": {
-          "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",
-          "notKept_other": "{{count}} trouvées, aucune d'une source gardée pour ce titre"
+          "notKept_one": "{{count}} trouvée, pas d'une source acceptée par le profil",
+          "notKept_other": "{{count}} trouvées, aucune d'une source acceptée par le profil"
         },
         "codec": {
-          "notKept_one": "{{count}} trouvée, pas dans un codec gardé pour ce titre",
-          "notKept_other": "{{count}} trouvées, aucune dans un codec gardé pour ce titre"
+          "notKept_one": "{{count}} trouvée, pas dans un codec accepté par le profil",
+          "notKept_other": "{{count}} trouvées, aucune dans un codec accepté par le profil"
         },
         "track": {
           "notKept_one": "{{count}} trouvée, pas avec une piste française gardée pour ce titre",
@@ -3050,10 +3073,10 @@
           "language_other": "{{count}} dans aucune langue acceptée par le profil",
           "resolution_one": "{{count}} pas à la résolution du profil",
           "resolution_other": "{{count}} pas à la résolution du profil",
-          "source_one": "{{count}} d'une source pas gardée pour ce titre",
-          "source_other": "{{count}} d'une source pas gardée pour ce titre",
-          "codec_one": "{{count}} dans un codec pas gardé pour ce titre",
-          "codec_other": "{{count}} dans un codec pas gardé pour ce titre",
+          "source_one": "{{count}} d'une source que le profil n'accepte pas",
+          "source_other": "{{count}} d'une source que le profil n'accepte pas",
+          "codec_one": "{{count}} dans un codec que le profil n'accepte pas",
+          "codec_other": "{{count}} dans un codec que le profil n'accepte pas",
           "track_one": "{{count}} sans piste française gardée pour ce titre",
           "track_other": "{{count}} sans piste française gardée pour ce titre",
           "stereo_3d_one": "{{count}} en 3D",
@@ -4058,8 +4081,8 @@
       "conflictFiles_one": " {{files}} a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
       "conflictFiles_other": " {{files}} ont changé sur le disque pendant que vous les éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",
       "replayConflict": "Conflit de version : {{files}} a changé sur le disque avant le retour du réseau. Rien n'y a été écrit.",
-      "defaultProfileTitle": "Profil de qualité par défaut",
-      "defaultProfileSubtitle": "Les pistes audio qu'une release doit porter, pour tous les suivis.",
+      "defaultProfileTitle": "Profil de qualité général",
+      "defaultProfileSubtitle": "Résolution, sources, codecs et pistes audio acceptés, pour tous les suivis.",
       "restartHeld": "Hors connexion : le redémarrage n'a pas encore été demandé au service. Il partira au retour du réseau.",
       "restartAsked": "Redémarrage demandé.",
       "saving": "Enregistrement…",
@@ -5783,7 +5806,7 @@
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
       "replacing": "Remplacement demandé : la version en place reste dans la médiathèque jusqu'à ce que la nouvelle soit rangée.",
-      "profileOverride": "Profil adapté pour cette acquisition : {{changes}}. Le reste suit le profil par défaut."
+      "profileOverride": "Profil adapté pour cette acquisition : {{changes}}. Le reste suit le profil général."
     },
     "reassign": {
       "act": "Réaffecter…",
@@ -6215,7 +6238,7 @@
       "gone": "« {{title}} » n'est plus suivi : rien n'a été changé.",
       "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé.",
       "profileKept": "« {{title}} » était déjà demandé : son profil en place s'applique ({{changes}}), vos choix ne le remplacent pas.",
-      "profileKeptPlain": "« {{title}} » était déjà demandé : son profil en place, celui par défaut, s'applique, vos choix ne le remplacent pas."
+      "profileKeptPlain": "« {{title}} » était déjà demandé : son profil en place, le profil général, s'applique, vos choix ne le remplacent pas."
     },
     "deck": {
       "loaded": "{{count}} suggestions de plus — la réserve en compte {{total}}.",
@@ -7198,11 +7221,11 @@
         },
         "refused_source": {
           "title": "Aucune version retenue",
-          "body": "{{title}} : des releases existent, aucune d'une source gardée pour ce titre."
+          "body": "{{title}} : des releases existent, aucune d'une source acceptée par le profil."
         },
         "refused_codec": {
           "title": "Aucune version retenue",
-          "body": "{{title}} : des releases existent, aucune dans un codec gardé pour ce titre."
+          "body": "{{title}} : des releases existent, aucune dans un codec accepté par le profil."
         },
         "refused_track": {
           "title": "Aucune version retenue",

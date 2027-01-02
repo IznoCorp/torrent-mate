@@ -380,7 +380,7 @@ def test_resolve_effective_profile_uses_series_json(store: ConcreteAcquireStore)
     )
     item = _available_item_for(followed_id=fid, tvdb_id=1)
 
-    resolved = resolve_effective_profile(store, item)
+    resolved = resolve_effective_profile(store, item, QualityProfile())
     assert resolved.exclude_3d is False
     assert resolved.min_resolution == Resolution.R1080P
 
@@ -389,7 +389,7 @@ def test_resolve_effective_profile_default_without_follow(store: ConcreteAcquire
     """An un-followed item resolves to the permissive default (exclude_3d True)."""
     from personalscraper.acquire.service import resolve_effective_profile
 
-    resolved = resolve_effective_profile(store, _pending_item(tvdb_id=9))
+    resolved = resolve_effective_profile(store, _pending_item(tvdb_id=9), QualityProfile())
     assert resolved.exclude_3d is True
 
 
