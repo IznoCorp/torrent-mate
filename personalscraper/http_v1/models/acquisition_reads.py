@@ -301,8 +301,8 @@ class SearchResults(ContractModel):
         total: How many the provider has.
         shown: How many this page carries.
         results: The page, best first.
-        degraded: The providers whose television search failed while the page was served from the
-            others; empty for a whole lot.
+        degraded: The providers one of whose searches failed while the page was served without it,
+            so that results may be missing; empty for a whole lot.
     """
 
     total: int

@@ -18,6 +18,8 @@ detects a durable outage.
   (`REQUEST_COOLDOWN_S`, `app/composition.py`), so a page is not told « not answering » long after the provider is
   back.
 - TVDB signs in before its first read, on a circuit of its own (`tvdb-bootstrap`) kept from one try to the next.
+- A provider held off by its open circuit was not asked: a scrape the others answer nothing to ends as « providers
+  unavailable », never as an unknown medium, and its journey waits for that provider (`provider_unreachable`).
 - `guard()` is the check-then-raise (`CircuitOpenError`) the clients call, in place of `can_proceed()` plus a
   hand-built exception.
 - Every breaker is built with an `EventBus` and emits `CircuitBreakerOpened`, `CircuitBreakerClosed` and

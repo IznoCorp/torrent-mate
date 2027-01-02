@@ -209,8 +209,8 @@ class SearchPage:
         total: How many ranked candidates the search holds, not how many the page carries.
         offset: The zero-based index of the page's first row.
         limit: The most rows the page may carry.
-        degraded: The providers whose television search failed while the lot was served from the
-            others: the page is then partial, and says of whom.
+        degraded: The providers one of whose searches failed while the lot was served without it:
+            the page is then partial, and says of whom.
     """
 
     results: tuple[SearchedMedium, ...]
@@ -523,8 +523,8 @@ class ProviderSearch:
             kind: The kind restriction, or ``None`` for both.
 
         Returns:
-            The ranked candidates, best first, and the television providers that failed while the lot
-            was served from the others.
+            The ranked candidates, best first, and the providers one of whose searches failed while the
+            lot was served without it.
 
         Raises:
             AppUnavailable: ``provider.unavailable`` when the registry cannot be built or the

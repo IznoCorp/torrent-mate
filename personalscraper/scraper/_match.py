@@ -60,6 +60,37 @@ def failure_reason(exc: Exception) -> Literal["circuit_open", "network", "other"
     return "network" if isinstance(exc, (ApiError, requests.RequestException, OSError)) else "other"
 
 
+def say_held_off(
+    registry: ProviderRegistry, capability: type, item_context: dict[str, Any], asked: tuple[str, ...] = ()
+) -> ProviderExhausted | None:
+    """Say that a chain came to nothing while some of its providers were held off by their open circuit.
+
+    Nobody asked them, so the medium is not unknown: :class:`ProviderExhaustedEvent` is emitted, as for a provider
+    that was asked and stayed silent.
+
+    Args:
+        registry: The provider registry.
+        capability: The chain capability.
+        item_context: Diagnostic context carried on the event.
+        asked: The providers that were asked and hold nothing.
+
+    Returns:
+        What the caller says or raises; ``None`` when no provider was held off.
+    """
+    held_off = list(registry.held_off(capability))
+    if not held_off:
+        return None
+    attempted = [AttemptOutcome(provider=RegistryProviderName(name), reason="circuit_open") for name in held_off]
+    attempted += [AttemptOutcome(provider=RegistryProviderName(name), reason="empty_result") for name in asked]
+    registry.emit_provider_exhausted(capability=capability.__name__, attempted=attempted, item=item_context)
+    return ProviderExhausted(
+        capability=capability,
+        attempted=attempted,
+        item_context=item_context,
+        last_exception=CircuitOpenError(held_off[0], 0.0),
+    )
+
+
 def run_chain(
     registry: ProviderRegistry,
     capability: type,

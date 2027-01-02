@@ -19,12 +19,13 @@ via re-exports in the parent module.
 
 from __future__ import annotations
 
+from functools import partial
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher
-from personalscraper.core._contracts import ApiError
+from personalscraper.core._contracts import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
 from personalscraper.scraper.image_sources import told_of, whole_still
 
@@ -215,8 +216,25 @@ def ordered_episode_providers(
             # for this show, or the lock contract neutralized it.
             continue
         candidates.append((name, _rank(name), _make_fetch(provider, provider_id)))
+    # HELD OFF BY ITS CIRCUIT, a provider is not asked: the season it would have given is unread, never empty.
+    for name in registry.held_off(EpisodeFetcher):
+        if provider_ids.get(name) is not None:
+            candidates.append((name, _rank(name), partial(_held_off, name)))
     candidates.sort(key=lambda c: c[1])
     return [(name, fetch) for name, _, fetch in candidates]
+
+
+def _held_off(provider: str, _season: int) -> NoReturn:
+    """Stand for the season of a provider whose circuit is open.
+
+    Args:
+        provider: Its name.
+        _season: The season.
+
+    Raises:
+        CircuitOpenError: Always.
+    """
+    raise CircuitOpenError(provider, 0.0)
 
 
 def fetch_season_with_fallback(

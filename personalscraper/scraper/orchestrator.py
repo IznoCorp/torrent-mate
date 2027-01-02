@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 from personalscraper.lock import FolderBusy
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.scraper._match import say_held_off
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.classifier import ClassifierMixin
@@ -285,6 +286,7 @@ class Scraper(
         eligible_providers = self._registry.chain(MovieDetailsProvider)  # type: ignore[type-abstract]
         if not eligible_providers:
             log.warning("movies_tmdb_circuit_open", directory=movie_dir.name)
+            say_held_off(self._registry, MovieDetailsProvider, {"title": movie_dir.name, "media_type": "movie"})
             return ScrapeResult(
                 media_path=movie_dir,
                 media_type="movie",
@@ -360,6 +362,7 @@ class Scraper(
         eligible_providers = self._registry.chain(TvDetailsProvider)  # type: ignore[type-abstract]
         if not eligible_providers:
             log.warning("tvshows_both_circuits_open", directory=show_dir.name)
+            say_held_off(self._registry, TvDetailsProvider, {"title": show_dir.name, "media_type": "tvshow"})
             return ScrapeResult(
                 media_path=show_dir,
                 media_type="tvshow",
