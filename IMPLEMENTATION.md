@@ -127,22 +127,24 @@ included, and read on the preprod the same day. Replays on dev and on isolated c
 followed on 2026-12-28, and dev was replayed whole on 2027-01-02 as the Admin, a member and a guest, at 390 and
 1440, without a download, a search or a grab; what they found is fixed, save what `BUGS.md` and § 4 name. None
 of this is the operator's own test of the preprod (§ 4). The table says what no session is recorded to have played for
-real.
+real. Where it says « on stand-ins », the act is played by `tests/app_e2e` from the tap to what every screen says at
+its end, on the built application and the real server, with invented stores, torrent client, trackers, providers and
+Plex (2027-01-02).
 
 | Journey | Not played for real |
 | --- | --- |
 | Sign-in: password, Plex | nothing: he played and validated the Plex sign-in on the preprod on 2026-12-26 |
-| Add a film: search, download, filing, Plex | played whole on dev; « Remplacer » a held film; a film refused by the size ceiling or the freeleech-only list |
-| Follow a show and receive its episodes | played on dev; an episode that airs, is taken, filed and seen in Plex on the preprod |
-| Acquisition's three tabs tell the truth | « Vérifier maintenant » against real trackers; the removal of a running download |
-| Library: browse, sheet, delete | played on dev; a deletion after an NFO corrected outside the application, held by tests on real folders alone |
-| Trackers, ratio, seeding obligations | a real change of a tracker's switch or threshold from its panel |
-| Settings: quality profile, ranking, trackers | a secret written or removed from its panel |
-| Système and Maintenance | the maintenance commands other than « Indexer la médiathèque » |
+| Add a film: search, download, filing, Plex | played whole on dev; « Remplacer » a held film; on stand-ins only: a film refused by the size ceiling or the freeleech-only list |
+| Follow a show and receive its episodes | played on dev; an episode that airs, is taken, filed and seen in Plex on the preprod (on stand-ins only) |
+| Acquisition's three tabs tell the truth | « Vérifier maintenant » against real trackers; on stand-ins only: the removal of a running download |
+| Library: browse, sheet, delete | played on dev; on stand-ins only: a deletion after an NFO corrected outside the application |
+| Trackers, ratio, seeding obligations | on stand-ins only: a change of a tracker's switch or threshold from its panel |
+| Settings: quality profile, ranking, trackers | on stand-ins only: a secret written or removed from its panel |
+| Système and Maintenance | on stand-ins only: the maintenance commands other than « Indexer la médiathèque » |
 | Notifications | a push received on his phone for a filing on the preprod (§ 5) |
 | Accounts | read on dev as a member and as a guest (2027-01-02); a real person's sign-in with such a role on the preprod |
 | « Découvrir », explorations, « Lecture » | read on dev; a person's own Plex list (empty there); a saga's page |
-| RWK | read on dev, off there; an automatic pass read from its take to the end of its seeding |
+| RWK | read on dev, off there; on stand-ins only: a take, by hand and by the automatic pass, to the end of its seeding |
 
 ## 4. What comes next
 
