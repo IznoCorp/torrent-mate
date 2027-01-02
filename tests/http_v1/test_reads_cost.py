@@ -21,8 +21,10 @@ import personalscraper.acquire.catalogue as catalogue_module
 import personalscraper.indexer.library_view as library_view_module
 import personalscraper.indexer.migrations as _migrations_pkg
 from personalscraper.acquire.catalogue import air_date_of
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import AcquireStore, build_acquire_store
+from personalscraper.app.accounts.account_repository import AccountRepository
+from personalscraper.app.accounts.role_repository import RoleRepository
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -218,3 +220,144 @@ def test_a_stored_air_date_is_not_parsed_by_strptime(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(catalogue_module, "datetime", _NoStrptime)
 
     assert air_date_of("2020-01-31") == date(2020, 1, 31)
+
+
+def _waiting_episodes(config: Config, first: int, count: int) -> None:
+    """Ask for a show's episodes, each searched in vain: one card each.
+
+    Args:
+        config: The config whose ``acquire.db`` holds them.
+        first: The first episode's number.
+        count: How many.
+    """
+    ref = MediaRef(tvdb_id=7900)
+    with closing(build_acquire_store(config.acquire)) as store:
+        known = store.follow.find_all_by_ref(ref, kind="show")
+        followed = known[0].id if known else store.follow.add(FollowedSeries(media_ref=ref, title="Show", added_at=10))
+        assert followed is not None
+        store.requesters.upsert(
+            FollowRequester(
+                followed_id=followed, account_id="account-1", via="follow", floor=None, paused=False, since=10
+            )
+        )
+        for number in range(first, first + count):
+            store.wanted.add(
+                WantedItem(
+                    media_ref=ref,
+                    kind="episode",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=1,
+                    episode=number,
+                    last_search_at=30,
+                    last_search_outcome="no_results",
+                )
+            )
+
+
+def _asked_of(statements: list[str], table: str) -> int:
+    """How many statements read a table."""
+    return sum(f"FROM {table} " in f"{' '.join(one.split())} " for one in statements)
+
+
+def test_the_queue_reads_a_follow_and_its_people_once_for_all_its_cards(
+    test_config: Config, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each card read its follow, its show's whole catalogue and its requesters' accounts again: 12,000 statements."""
+    client = v1_client(role="admin")
+    people: list[str] = []
+    real_account, real_role = AccountRepository.account, RoleRepository.role
+    monkeypatch.setattr(
+        AccountRepository, "account", lambda self, one: (people.append("account"), real_account(self, one))[1]
+    )
+    monkeypatch.setattr(RoleRepository, "role", lambda self, one: (people.append("role"), real_role(self, one))[1])
+    _waiting_episodes(test_config, 1, 2)
+    _, few, _ = _cost_of(client, "/acquisition/to-handle", monkeypatch)
+    asked_few = len(people)
+    people.clear()
+    _waiting_episodes(test_config, 3, 6)
+
+    _, many, _ = _cost_of(client, "/acquisition/to-handle", monkeypatch)
+
+    assert len(people) == asked_few
+    for table in ("followed_series", "catalogue_show", "catalogue_episode", "acquisition_requester"):
+        assert _asked_of(many, table) == _asked_of(few, table), table
+
+
+def test_the_deck_reads_the_follows_once_for_all_its_cards(
+    test_config: Config, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each card of the deck searched the follows table again."""
+    client = v1_client(role="admin")
+
+    def deck(first: int, count: int) -> None:
+        """Add cards to the deck."""
+        with closing(build_acquire_store(test_config.acquire)) as store:
+            conn = store._ensure_open()  # type: ignore[attr-defined]
+            conn.executemany(
+                "INSERT INTO suggestion (provider, provider_id, kind, title, reason, seed_key, refreshed_at)"
+                " VALUES ('tmdb', ?, 'movie', ?, 'popular_now', 'movie:tmdb:1', 1)",
+                [(str(number), f"Film {number}") for number in range(first, first + count)],
+            )
+
+    def cost() -> int:
+        """Read the deck, counting what it asks of the follows."""
+        statements: list[str] = []
+        real_connect = sqlite3.connect
+
+        def traced_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            """Open a connection whose statements are noted."""
+            conn: sqlite3.Connection = real_connect(*args, **kwargs)
+            conn.set_trace_callback(statements.append)
+            return conn
+
+        with monkeypatch.context() as patched:
+            patched.setattr(sqlite3, "connect", traced_connect)
+            response = client.get("/acquisition/suggestions")
+        assert response.status_code == 200, response.text
+        assert response.json()["suggestions"]
+        return _asked_of(statements, "followed_series")
+
+    deck(1, 2)
+    few = cost()
+    deck(3, 9)
+    assert cost() == few
+
+
+def test_an_incomplete_show_something_comes_for_reads_its_catalogue_once(
+    test_config: Config, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its catalogue and its held episodes were read again to count what is on its way."""
+    client = v1_client(role="admin")
+    _asked_seasons(test_config, client, 1, 1)
+    with closing(sqlite3.connect(str(test_config.indexer.db_path))) as conn:
+        conn.execute(
+            "INSERT INTO media_item(id,kind,title,title_sort,year,category_id,external_ids_json,date_created,"
+            "date_modified) VALUES (1,'show','T','T',2020,'x','{\"tvdb\": {\"series_id\": \"7001\"}}',1,1)"
+        )
+        conn.execute("INSERT INTO season(id,item_id,number) VALUES (1,1,1)")
+        conn.execute("INSERT INTO episode(id,season_id,number) VALUES (1,1,1)")
+        conn.execute("INSERT INTO media_release(id,episode_id) VALUES (1,1)")
+        conn.execute("INSERT INTO disk(uuid,label,mount_path,is_mounted) VALUES ('u','D','/nowhere',1)")
+        conn.execute("INSERT INTO path(disk_id,rel_path) VALUES (1,'x')")
+        conn.execute(
+            "INSERT INTO media_file(release_id,path_id,filename,size_bytes,mtime_ns,oshash,scan_generation,"
+            "last_verified_at) VALUES (1,1,'a.mkv',1000000000,1,'a',1,1)"
+        )
+        conn.commit()
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        conn = store._ensure_open()
+        conn.execute(
+            "INSERT INTO catalogue_show(provider,provider_id,fetched_at,last_attempt_at) VALUES ('tvdb','7001',1,1)"
+        )
+        conn.executemany(
+            "INSERT INTO catalogue_episode(provider,provider_id,season,episode,air_date) VALUES ('tvdb','7001',1,?,?)",
+            [(1, "2020-01-01"), (2, "2020-01-08")],
+        )
+
+    _, statements, listed = _cost_of(client, "/library/incomplete", monkeypatch)
+    asked = sum("FROM catalogue_episode" in one and "'7001'" in one for one in statements)
+
+    assert (listed, asked) == (1, 1)
+    assert client.get("/library/incomplete").json()[0]["onItsWay"] == 1

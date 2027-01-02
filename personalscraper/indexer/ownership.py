@@ -28,6 +28,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.ownership import LiveTitles, OwnershipUnknown, reason_of
 from personalscraper.core.path_forms import is_same_or_under
+from personalscraper.core.sqlite import rows_at_once
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
@@ -122,16 +123,33 @@ def is_owned(
 # Provider IDs live in ``media_item.external_ids_json`` (migration 005 dropped
 # the flat ``tvdb_id`` / ``tmdb_id`` / ``imdb_id`` columns and consolidated them
 # into a hierarchical JSON column ``{provider: {series_id, episode_id}}``).
-# The match clauses below mirror ``indexer/query.py``: numeric providers
-# (tvdb, tmdb) ``CAST(... AS INTEGER)`` so an int bind param matches the
-# string-stored ``series_id``; IMDb stays raw TEXT because its IDs carry the
-# ``tt`` prefix. The indexes ``idx_external_ids_{tvdb,tmdb,imdb}`` (migration
-# 005) cover the raw ``json_extract`` path.
+# THE BARE ``json_extract`` IS WHAT THE INDEXES ``idx_external_ids_{tvdb,tmdb,imdb}``
+# COVER: under a ``CAST`` no index answers and each title asked walks the library. So
+# the value is the one converted (:func:`bound_id`): an id is stored as text, and a number
+# written as a number is found too.
 _PROVIDER_CLAUSES: dict[str, str] = {
-    "tvdb": "CAST(json_extract(mi.external_ids_json, '$.tvdb.series_id') AS INTEGER)=?",
-    "tmdb": "CAST(json_extract(mi.external_ids_json, '$.tmdb.series_id') AS INTEGER)=?",
-    "imdb": "json_extract(mi.external_ids_json, '$.imdb.series_id')=?",
+    name: f"json_extract(mi.external_ids_json, '$.{name}.series_id') IN (?, ?)" for name in ("tvdb", "tmdb", "imdb")
 }
+
+
+#: The largest whole number SQLite holds: a longer one is refused as it is bound.
+_LARGEST_NUMBER = 2**63 - 1
+
+
+def bound_id(value: int | str) -> tuple[int | str, str]:
+    """Bind an id to a clause that compares it in both the forms it is stored in, as :data:`_PROVIDER_CLAUSES` does.
+
+    Args:
+        value: The id at the provider.
+
+    Returns:
+        It as a number where it is one SQLite can hold, then as text.
+    """
+    text = str(value)
+    # The digits are counted first: Python itself refuses to read a number of some thousands of them.
+    digits = text.isascii() and text.isdigit() and len(text) <= len(str(_LARGEST_NUMBER))
+    return int(text) if digits and int(text) <= _LARGEST_NUMBER else text, text
+
 
 #: The lightest file of an extension the pipeline does not list that still counts as a video. No feature or
 #: episode is lighter; the side files of an unlisted extension the production index holds beside its videos
@@ -196,6 +214,7 @@ VIDEO_WITH_CONTENT_SQL = _held_video_sql()
 _HELD_VIDEO_SQL = VIDEO_WITH_CONTENT_SQL.format(alias="mf")
 
 # Base EXISTS clause for a live file linked to a movie-level media_item.
+# ``+mi.kind`` keeps the kind's own index out of the plan: it lists half the library, the id's index one row.
 # The {provider_clause} placeholder is replaced by the caller with a concrete
 # WHERE fragment from ``_PROVIDER_CLAUSES``.
 _MOVIE_EXISTS_TMPL = (
@@ -203,7 +222,7 @@ _MOVIE_EXISTS_TMPL = (
     "SELECT 1 FROM media_item mi"
     " JOIN media_release mr ON mr.item_id = mi.id"
     " JOIN media_file mf ON mf.release_id = mr.id"
-    " WHERE mi.kind='movie' AND {provider_clause}"
+    " WHERE +mi.kind='movie' AND {provider_clause}"
     " AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")"
 )
 
@@ -219,7 +238,7 @@ _EPISODE_EXISTS_TMPL = (
     " JOIN media_release mr ON mr.episode_id = e.id"
     " LEFT JOIN episode ee ON ee.id = mr.episode_end_id"
     " JOIN media_file mf ON mf.release_id = mr.id"
-    " WHERE mi.kind='show' AND {provider_clause}"
+    " WHERE +mi.kind='show' AND {provider_clause}"
     " AND s.number=? AND ? BETWEEN e.number AND COALESCE(ee.number, e.number)"
     " AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")"
 )
@@ -236,7 +255,7 @@ _OWNED_PAIRS_TMPL = (
     " JOIN episode e2 ON e2.season_id = s.id"
     " AND e2.number BETWEEN e.number AND COALESCE(ee.number, e.number)"
     " JOIN media_file mf ON mf.release_id = mr.id"
-    " WHERE mi.kind='show' AND {provider_clause}"
+    " WHERE +mi.kind='show' AND {provider_clause}"
     " AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL
 )
 
@@ -270,7 +289,7 @@ def owned_episode_pairs(
         if value is None:
             continue
         sql = _OWNED_PAIRS_TMPL.format(provider_clause=_PROVIDER_CLAUSES[provider])
-        for row in conn.execute(sql, (value,)).fetchall():
+        for row in rows_at_once(conn, sql, bound_id(value), width=2):
             pairs.add((int(row[0]), int(row[1])))
     return pairs
 
@@ -310,15 +329,15 @@ def _is_owned_movie(
     """
     if tvdb_id is not None:
         sql = _MOVIE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tvdb"])
-        if _run_exists(conn, sql, (tvdb_id,)):
+        if _run_exists(conn, sql, bound_id(tvdb_id)):
             return True
     if tmdb_id is not None:
         sql = _MOVIE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tmdb"])
-        if _run_exists(conn, sql, (tmdb_id,)):
+        if _run_exists(conn, sql, bound_id(tmdb_id)):
             return True
     if imdb_id is not None:
         sql = _MOVIE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["imdb"])
-        if _run_exists(conn, sql, (imdb_id,)):
+        if _run_exists(conn, sql, bound_id(imdb_id)):
             return True
     return False
 
@@ -347,15 +366,15 @@ def _is_owned_episode(
     """
     if tvdb_id is not None:
         sql = _EPISODE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tvdb"])
-        if _run_exists(conn, sql, (tvdb_id, season, episode)):
+        if _run_exists(conn, sql, (*bound_id(tvdb_id), season, episode)):
             return True
     if tmdb_id is not None:
         sql = _EPISODE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tmdb"])
-        if _run_exists(conn, sql, (tmdb_id, season, episode)):
+        if _run_exists(conn, sql, (*bound_id(tmdb_id), season, episode)):
             return True
     if imdb_id is not None:
         sql = _EPISODE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["imdb"])
-        if _run_exists(conn, sql, (imdb_id, season, episode)):
+        if _run_exists(conn, sql, (*bound_id(imdb_id), season, episode)):
             return True
     return False
 
@@ -743,7 +762,9 @@ class IndexerOwnershipChecker:
             if self._strict:
                 self._require_known(conn)
             sql = f"SELECT 1 FROM media_item mi WHERE ({ids}) AND {_SHOW_WITH_FOLDER_SQL} LIMIT 1"  # noqa: S608
-            return conn.execute(sql, tuple(asked.values())).fetchone() is not None
+            return (
+                conn.execute(sql, [one for value in asked.values() for one in bound_id(value)]).fetchone() is not None
+            )
         except OwnershipUnknown:
             raise
         except Exception as exc:  # noqa: BLE001 — fail-soft: never raise into the caller
@@ -838,4 +859,11 @@ class IndexerOwnershipChecker:
         log.info("indexer.ownership.closed", db_path=str(self._db_path))
 
 
-__all__ = ["VIDEO_WITH_CONTENT_SQL", "HeldShow", "IndexerOwnershipChecker", "is_owned", "owned_episode_pairs"]
+__all__ = [
+    "VIDEO_WITH_CONTENT_SQL",
+    "HeldShow",
+    "IndexerOwnershipChecker",
+    "bound_id",
+    "is_owned",
+    "owned_episode_pairs",
+]

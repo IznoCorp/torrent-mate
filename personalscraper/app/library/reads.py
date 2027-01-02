@@ -34,7 +34,7 @@ from personalscraper.app.library.catalogue import (
     missing_pairs,
     off_catalogue,
 )
-from personalscraper.app.library.completeness import CatalogueView
+from personalscraper.app.library.completeness import CatalogueView, MeasuredShow
 from personalscraper.app.library.copies import SubtitleTrack, VideoTracks, read_folder, tracks_of, unplaced_subtitles
 from personalscraper.app.library.facts import https_url, refuse_not_found
 from personalscraper.app.library.files import MediumFiles, measure_folders
@@ -524,42 +524,42 @@ class LibraryReads:
         coming = self._on_its_way(actor)
         with open_reader(self._index) as reader:
             rows = reader.live_items(kind="show")
-            measured = self._view.library_completeness(reader, rows, self._today())
+            measured = self._view.library_measured(reader, rows, self._today())
         posters = self._language_posters()
         synopses = self._language_synopses(_named(rows))
         found: list[tuple[int, IncompleteEntry]] = []
         for row in rows:
-            counts = measured.get(row.item_id)
-            if counts is not None and counts.missing > 0:
+            show = measured.get(row.item_id)
+            if show is not None and show.counts.missing > 0:
                 found.append(
                     (
-                        counts.missing,
+                        show.counts.missing,
                         IncompleteEntry(
                             _entry(row, posters, synopses),
-                            counts.owned,
-                            counts.aired,
-                            *self._count_coming(row, coming),
+                            show.counts.owned,
+                            show.counts.aired,
+                            *self._count_coming(row, show, coming),
                         ),
                     )
                 )
         found.sort(key=lambda pair: -pair[0])
         return [entry for _, entry in found]
 
-    def _count_coming(self, row: IndexItem, coming: Coming) -> tuple[int, int]:
+    def _count_coming(self, row: IndexItem, show: MeasuredShow, coming: Coming) -> tuple[int, int]:
         """Count a show's missing episodes something brings.
 
         Args:
             row: The show's row.
+            show: The same show, measured.
             coming: What is on its way.
 
         Returns:
-            The count, and how many of them are only asked; its catalogue is read only for a show something is on
-            its way for.
+            The count, and how many of them are only asked.
         """
         units = coming.of(row.ids)
         if not units:
             return 0, 0
-        lacking = missing_pairs(self._view.catalogue_of(row) or [], self._view.owned_pairs(row), self._today())
+        lacking = missing_pairs(show.episodes, show.held, self._today())
         on_their_way = brought(units, lacking)
         return len(on_their_way), len(on_their_way - brought(coming.taken(row.ids), lacking))
 

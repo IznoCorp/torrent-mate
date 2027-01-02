@@ -10,12 +10,28 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.app.library.catalogue import Completeness, catalogue_key, completeness
 from personalscraper.indexer.library_view import IndexItem, LibraryReader
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredShow:
+    """A show measured against its catalogue, and what the measure was made of.
+
+    Attributes:
+        counts: How much of what it has aired is held.
+        episodes: Its catalogue.
+        held: The ``(season, episode)`` pairs the library holds of it.
+    """
+
+    counts: Completeness
+    episodes: Sequence[CatalogueEpisode]
+    held: set[tuple[int, int]]
 
 
 class CatalogueView:
@@ -126,21 +142,36 @@ class CatalogueView:
         Returns:
             ``{item_id: completeness}`` for the show rows whose catalogue is known.
         """
+        return {item_id: one.counts for item_id, one in self.library_measured(reader, rows, today).items()}
+
+    def library_measured(
+        self, reader: LibraryReader, rows: Sequence[IndexItem], today: date
+    ) -> dict[int, MeasuredShow]:
+        """Measure every catalogued show of the library at once, keeping what each was measured on.
+
+        Args:
+            reader: The open index.
+            rows: The live rows.
+            today: The reference date.
+
+        Returns:
+            What :meth:`library_completeness` says of each, with its catalogue and its held episodes.
+        """
         held = reader.live_episode_pairs()
         by_key: dict[tuple[str, str], list[IndexItem]] = {}
         for row in rows:
             key = catalogue_key(row.ids, row.canonical_provider) if row.kind == "show" else None
             if key is not None:
                 by_key.setdefault(key, []).append(row)
-        measured: dict[int, Completeness] = {}
+        measured: dict[int, MeasuredShow] = {}
         for key, sharing in by_key.items():
             with self._lock:
                 episodes = self._catalogue.episodes(*key)
             if episodes is None:
                 continue
-            owned = set().union(*(held.get(row.item_id, set()) for row in sharing))
+            owned: set[tuple[int, int]] = set().union(*(held.get(row.item_id, set()) for row in sharing))
             counts = completeness(episodes, owned, today)
             if counts is not None:
                 for row in sharing:
-                    measured[row.item_id] = counts
+                    measured[row.item_id] = MeasuredShow(counts, episodes, owned)
         return measured

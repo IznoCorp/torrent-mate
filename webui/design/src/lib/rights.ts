@@ -89,14 +89,19 @@ export const NO_RIGHTS: Rights = {
   holdsAny: () => false,
 };
 
+/** What each account answered may do, derived once: whoever compares two readings of one answer finds them the same. */
+const derived = new WeakMap<Account, Rights>();
+
 /**
- * Derives what an account may do from what the server answered.
+ * Derives what an account may do from what the server answered: the same rights for the same answer.
  *
  * @param account The answer of `readAccount`, or undefined before it lands.
  * @returns The account's rights.
  */
 export function rightsOf(account: Account | undefined): Rights {
   if (account === undefined) return NO_RIGHTS;
+  const known = derived.get(account);
+  if (known !== undefined) return known;
   const forbidden = account.forbiddenWrites;
   // THE ROLE'S KIND IS THE ONE THING READ OFF THE ROLE, and only here: it is
   // the contract's closed marker of the system role that bypasses the list, not
@@ -105,14 +110,16 @@ export function rightsOf(account: Account | undefined): Rights {
   const carried = new Set<Right>(account.role.rights);
   const holds = (right: Right): boolean =>
     !forbidden.includes(right) && (bypass || carried.has(right));
-  return {
+  const rights: Rights = {
     known: true,
     id: account.id,
     remoteOn: account.remoteOn,
     forbidden,
     holds,
-    holdsAny: (rights) => rights.some(holds),
+    holdsAny: (asked) => asked.some(holds),
   };
+  derived.set(account, rights);
+  return rights;
 }
 
 /** What an acquisition says of who asked for it. */

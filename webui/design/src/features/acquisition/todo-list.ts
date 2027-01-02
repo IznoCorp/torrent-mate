@@ -29,8 +29,14 @@ export type TodoList = {
   waits: ReturnType<typeof longWaitCards>;
 };
 
+/** The last list made: the badge, the tab and its filter ask for the same one in a row. */
+let listed: { queue: AcquisitionQueue; rights: Rights; off: TriggerOff | null; list: TodoList } | null = null;
+
+/** What each card answered, and for whose rights. */
+const answered = new WeakMap<QueueCard, { rights: Rights; asks: boolean }>();
+
 /**
- * Lists what « À traiter » holds.
+ * Lists what « À traiter » holds: the same list for the same answer, rights and trigger.
  *
  * @param queue The queue's answer.
  * @param rights The account's rights.
@@ -38,13 +44,16 @@ export type TodoList = {
  * @returns Its cards, by kind.
  */
 export function todoList(queue: AcquisitionQueue, rights: Rights, off: TriggerOff | null): TodoList {
-  return {
+  if (listed !== null && listed.queue === queue && listed.rights === rights && listed.off === off) return listed.list;
+  const list = {
     cards: todoCards(queue, (card) => isOwn(card, rights)),
     outages: outageCards(queue),
     holds: triggerHolds(queue, off),
     lost: lostSeedCards(queue),
     waits: longWaitCards(queue),
   };
+  listed = { queue, rights, off, list };
+  return list;
 }
 
 /**
@@ -78,8 +87,13 @@ export function asksOf(item: TodoItem, rights: Rights): boolean {
   if (item.hold) {
     return item.hold.reason === "configuration" ? rights.holds("configuration.write") : settles([triggerHoldCardAct(item.hold, rights)]);
   }
+  // ASKED OF EVERY CARD BY THE BADGE, THE ORDER AND THE FIGURES: judged once for the same rights.
+  const known = answered.get(item.card);
+  if (known?.rights === rights) return known.asks;
   const abandon = item.card.closure == null ? filingAbandonCardAct(item.card) : undefined;
-  return settles([...todoActs(item.card, rights), ...(abandon === undefined ? [] : offeredActs([abandon], item.card, rights))]);
+  const asks = settles([...todoActs(item.card, rights), ...(abandon === undefined ? [] : offeredActs([abandon], item.card, rights))]);
+  answered.set(item.card, { rights, asks });
+  return asks;
 }
 
 /**
