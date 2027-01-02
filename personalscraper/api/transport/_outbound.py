@@ -1,0 +1,176 @@
+"""Where a request the server makes on its own may go, and how much it may bring back.
+
+A download or image address comes from an outside answer (a tracker, a metadata provider). It is
+asked only over HTTP(S) and only when every address its host resolves to is on the public Internet:
+never this machine, its private network or a link-local address. The hosts the operator configured
+are the exception: they may live on the local network.
+
+:class:`PublicOnlyAdapter` does this at the ``requests`` adapter, which every hop of a redirect goes
+through, so each one is judged as the first address is.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import socket
+import time
+from collections.abc import Collection
+from typing import Any, Final
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import parse_url
+
+#: The resolver, by a name of its own so a test answers it without the network.
+_resolve = socket.getaddrinfo
+
+#: The prefix under which a NAT64 gateway reads an IPv4 address in an IPv6 one.
+_NAT64: Final = ipaddress.ip_network("64:ff9b::/96")
+
+#: The bytes read at a time from a body that has a ceiling.
+_CHUNK: Final = 65536
+
+
+class OutboundRefused(requests.exceptions.InvalidURL):
+    """The request is not made, or its answer not kept.
+
+    A ``RequestException`` and a ``ValueError``: every caller that takes a failed download or a
+    malformed address takes this one too.
+    """
+
+
+def _is_public(address: str) -> bool:
+    """Whether an address is on the public Internet.
+
+    Args:
+        address: An IPv4 or IPv6 address, as the resolver writes it.
+
+    Returns:
+        True for a global unicast address, judged on the IPv4 address an IPv6 one carries.
+    """
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(address.partition("%")[0])
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64:
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global and not ip.is_multicast
+
+
+def check_address(url: str, trusted_hosts: Collection[str] = ()) -> None:
+    """Refuse an address the server must not ask.
+
+    Args:
+        url: The address about to be requested.
+        trusted_hosts: The host names the operator configured, asked wherever they are.
+
+    Raises:
+        OutboundRefused: Not HTTP(S), no host, or a host that is not wholly on the public Internet.
+        requests.exceptions.ConnectionError: The host's name does not resolve.
+    """
+    # Parsed as the connection parses it (``urllib3``): two readings of one address must not differ.
+    parsed = parse_url(url)
+    if parsed.scheme not in ("http", "https") or not parsed.host:
+        raise OutboundRefused("address refused: only http and https are asked")
+    host = parsed.host.strip("[]").lower()
+    if host in trusted_hosts:
+        return
+    try:
+        found = _resolve(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as exc:
+        raise requests.exceptions.ConnectionError(f"{host}: the name does not resolve") from exc
+    if not found or not all(_is_public(str(one[4][0])) for one in found):
+        raise OutboundRefused(f"address refused: {host} is not on the public Internet")
+
+
+class PublicOnlyAdapter(HTTPAdapter):
+    """A ``requests`` adapter that judges every address before it connects, and bounds what it reads."""
+
+    def __init__(self, *, trusted_url: str = "", max_bytes: int | None = None, deadline_s: float | None = None) -> None:
+        """Build the adapter.
+
+        Args:
+            trusted_url: The configured address whose host is asked wherever it is; empty for none.
+            max_bytes: The heaviest body read for a caller that does not stream; ``None`` sets no ceiling.
+            deadline_s: The longest such a body may take to arrive; ``None`` sets no deadline.
+        """
+        super().__init__()
+        host = parse_url(trusted_url).host if trusted_url else None
+        self._trusted = frozenset({host.strip("[]").lower()}) if host else frozenset[str]()
+        self._max_bytes = max_bytes
+        self._deadline_s = deadline_s
+
+    def send(
+        self,
+        request: requests.PreparedRequest,
+        stream: bool = False,
+        timeout: Any = None,
+        verify: bool | str = True,
+        cert: Any = None,
+        proxies: Any = None,
+    ) -> requests.Response:
+        """Send one request, a redirect's hop included.
+
+        Args:
+            request: The prepared request.
+            stream: Whether the caller reads the body itself, under its own ceiling.
+            timeout: Seconds to connect, and between two reads.
+            verify: Whether the certificate is verified.
+            cert: The client certificate.
+            proxies: The proxies.
+
+        Returns:
+            The response, its body already read when the adapter bounds it.
+
+        Raises:
+            OutboundRefused: The address is refused, or the body is too heavy or too slow.
+            requests.exceptions.ConnectionError: The host's name does not resolve.
+        """
+        check_address(request.url or "", self._trusted)
+        bounded = self._max_bytes is not None and not stream
+        response = super().send(
+            request, stream=stream or bounded, timeout=timeout, verify=verify, cert=cert, proxies=proxies
+        )
+        if bounded:
+            self._read(response)
+        return response
+
+    def _read(self, response: requests.Response) -> None:
+        """Read a response's body whole, never past the ceiling nor the deadline.
+
+        Args:
+            response: The response, its body still on the wire.
+
+        Raises:
+            OutboundRefused: The body passes the ceiling or the deadline.
+        """
+        ends = None if self._deadline_s is None else time.monotonic() + self._deadline_s
+        body = bytearray()
+        try:
+            for chunk in response.iter_content(chunk_size=_CHUNK):
+                body.extend(chunk)
+                if self._max_bytes is not None and len(body) > self._max_bytes:
+                    raise OutboundRefused(f"answer refused: heavier than {self._max_bytes} bytes")
+                if ends is not None and time.monotonic() > ends:
+                    raise OutboundRefused("answer refused: slower than the time it may take")
+        finally:
+            response.close()
+        # What ``Response.content`` answers once read: ``requests`` offers no other way to hand a body back.
+        response._content = bytes(body)
+        response._content_consumed = True  # type: ignore[attr-defined]
+
+
+def guard_session(
+    session: requests.Session, *, trusted_url: str = "", max_bytes: int | None = None, deadline_s: float | None = None
+) -> None:
+    """Send every HTTP(S) request of a session through :class:`PublicOnlyAdapter`.
+
+    Args:
+        session: The session.
+        trusted_url: The configured address whose host is asked wherever it is.
+        max_bytes: The heaviest body read for a call that does not stream.
+        deadline_s: The longest such a body may take to arrive.
+    """
+    adapter = PublicOnlyAdapter(trusted_url=trusted_url, max_bytes=max_bytes, deadline_s=deadline_s)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
