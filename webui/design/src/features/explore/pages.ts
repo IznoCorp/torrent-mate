@@ -81,6 +81,10 @@ export function useBothKinds<Page extends Paged, Key extends QueryKey>(
     isReadingMore: answers.some((one) => one.isFetchingNextPage),
     error: failed[0]?.error ?? null,
     retry: () => failed.forEach((one) => void one.refetch()),
+    /** Whether what failed is a page further on, each kind still holding what it read. */
+    isCut: failed.length > 0 && failed.every((one) => one.data !== undefined),
+    /** Asks again the page that failed. */
+    readOn: () => failed.forEach((one) => void (one.hasNextPage ? one.fetchNextPage() : one.refetch())),
     /** Reads on the kind known the least far down: it is the one the rest waits for. */
     readMore: () => answers.forEach((one, place) => {
       if (one.hasNextPage && ends[place] === furthest) void one.fetchNextPage();

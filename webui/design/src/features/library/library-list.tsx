@@ -286,6 +286,20 @@ export function LibraryList(): ReactElement {
   // here gated it on `phase === "prete"` and on having rows, which silently
   // dropped the end mark under a search that matched nothing and the sentinel
   // under the error surface. Measured against the legacy's own drawing.
+  // WHAT STANDS AT THE FOOT WHILE THE NEXT PAGE IS OUT.
+  const awaitedFoot = grid ? (
+    <div className={posterGrid()} data-part="grid">
+      <Skeletons count={3} shape="tile" />
+    </div>
+  ) : table ? (
+    <AwaitedRows count={2} />
+  ) : (
+    <div className={`${section()} ${cardColumns()}`} data-part="section">
+      {Array.from({ length: 2 }, (_, index) => (
+        <div key={index} className={skeleton({ shape: "row" })} data-skeleton="" />
+      ))}
+    </div>
+  );
   let foot: ReactElement | null = null;
   {
     if (complete) {
@@ -296,41 +310,33 @@ export function LibraryList(): ReactElement {
         </p>
       );
     } else if (listing.isError) {
+      // IN THE ROOM OF THE PLACEHOLDERS, unseen under it: shorter than them, it would pull the rows read down at the foot.
       foot = (
-        <div className={loadError()} data-part="load-error">
-          <b>{t("screens.library.loadErrorLead")}</b>
-          {t("screens.library.loadErrorRest", { count })}
-          {/* THE ONLY CONTROL ON A MIGRATED PAGE THAT IS NOT DELEGATED. Every
-              other one emits a `data-*` the legacy's document-level handler
-              reads; this one is React's own — and it works from inside the
-              portal because React attaches its listeners to each portal
-              CONTAINER as well as to the root. It was inert all the same until
-              R79 measured it alone, for a different reason: the load it starts
-              read this render's snapshot, where the error it had just cleared
-              was still set. */}
-          <button
-            className={loadErrorAction()}
-            id="libretry"
-            onClick={() => void listing.fetchNextPage()}
-          >
-            {t("screens.library.retry")}
-          </button>
+        <div className="grid *:[grid-area:1/1]">
+          <div className="invisible" aria-hidden="true">{awaitedFoot}</div>
+          <div className={`${loadError()} self-start`} data-part="load-error">
+            <b>{t("screens.library.loadErrorLead")}</b>
+            {t("screens.library.loadErrorRest", { count })}
+            {/* THE ONLY CONTROL ON A MIGRATED PAGE THAT IS NOT DELEGATED. Every
+                other one emits a `data-*` the legacy's document-level handler
+                reads; this one is React's own — and it works from inside the
+                portal because React attaches its listeners to each portal
+                CONTAINER as well as to the root. It was inert all the same until
+                R79 measured it alone, for a different reason: the load it starts
+                read this render's snapshot, where the error it had just cleared
+                was still set. */}
+            <button
+              className={loadErrorAction()}
+              id="libretry"
+              onClick={() => void listing.fetchNextPage()}
+            >
+              {t("screens.library.retry")}
+            </button>
+          </div>
         </div>
       );
     } else {
-      foot = grid ? (
-        <div className={posterGrid()} data-part="grid">
-          <Skeletons count={3} shape="tile" />
-        </div>
-      ) : table ? (
-        <AwaitedRows count={2} />
-      ) : (
-        <div className={`${section()} ${cardColumns()}`} data-part="section">
-          {Array.from({ length: 2 }, (_, index) => (
-            <div key={index} className={skeleton({ shape: "row" })} data-skeleton="" />
-          ))}
-        </div>
-      );
+      foot = awaitedFoot;
     }
   }
 

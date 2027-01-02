@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import { dateLabel } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
+import { PageMissed } from "../../ui/page-missed";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants";
 import { followedKeys } from "./follow-keys";
@@ -74,7 +75,9 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
     studioTitlesQuery({ id, of, kind, section, all: view.all === true, year: null });
   const ahead = useAhead(askedAhead, kinds, { upcoming: known && canAsk, undated: known && canAsk });
   // THE RELEASED LIST'S TOTAL HOLDS NOTHING TO COME: the server asks the catalogue for what is dated up to today.
-  const released = isAhead ? { ...ahead, total: 0, isReadingMore: false, readMore: () => undefined } : read;
+  const released = isAhead
+    ? { ...ahead, total: 0, isReadingMore: false, readMore: () => undefined, isCut: false, readOn: () => undefined }
+    : read;
   const all = canAsk ? released.titles : kept(released.titles, "held", followed);
   // WHAT ONLY A WHOLE LIST CAN ANSWER is left aside where it is not one: an address kept from a smaller reading.
   const narrowed: ExploreView = isAhead ? { ...view, year: undefined } : view;
@@ -85,6 +88,8 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
   const isRowKnown = isAhead || !canAsk || ahead.isComplete || ahead.error !== null;
   const isReady = isRowKnown && (released.isComplete || (released.isRead && asks.sort === undefined && !asks.q));
   const toCome = viewed(ahead.titles, { kind: view.kind }, followed);
+  // A PAGE FURTHER ON THAT FAILED leaves the titles drawn; a list that needs the whole of itself says it could not be read.
+  const isMissed = released.isCut && isReady;
   const isCut = released.firsts.some((first) => !first.complete);
   // A COUNT IS SAID WHERE IT IS KNOWN: a list still read by pages has the server's, unless it is narrowed here.
   const count = released.isComplete ? drawn.length : !whole && released.isRead && canAsk && !view.only ? released.total : undefined;
@@ -124,7 +129,7 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
         <AheadRow count={toCome.length} nearest={toCome[0]}
           onOpen={() => onOpen(changed({}, { part: "upcoming", kind: view.kind, mode: view.mode }))} />
       )}
-      {released.error ? (
+      {released.error && !isMissed ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={released.error} onRetry={released.retry} />
       ) : !isReady ? <ReadingPosters />
         : drawn.length === 0 && released.isComplete ? <NothingThere nothing={all.length === 0} searched={Boolean(asks.q)} />
@@ -134,8 +139,12 @@ export function StudioScreen({ id, of, view, onView, onOpen, follows }: StudioPr
                 <TitleList titles={drawn} followed={followed} role={false} mode={view.mode}
                   question={`studio:${of}:${id}:${JSON.stringify(asks)}`} />
               )}
-              {!whole && !released.isComplete ? (
-                <button type="button" className={`${actionButton({ kind: "cardFoot", size: "footer" })} min-h-[44px]`} data-part="explore/more"
+              {isMissed ? (
+                <PageMissed retry={t("screens.library.retry")} onRetry={released.readOn}>
+                  <b>{t("screens.library.farLoadError")}</b>
+                </PageMissed>
+              ) : !whole && !released.isComplete ? (
+                <button type="button" className={`${actionButton({ kind: "cardFoot", size: "footer" })} min-h-[44px]`} data-part="explore/more" data-read-on=""
                   disabled={released.isReadingMore} onClick={released.readMore}>
                   {t("screens.explore.more")}
                 </button>

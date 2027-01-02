@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
 import { dateLabel } from "../../lib/clock";
+import { PageMissed } from "../../ui/page-missed";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { followedKeys } from "./follow-keys";
 import { ExploreZone } from "./list-zone";
@@ -82,6 +83,8 @@ export function PersonScreen({ id, view, onView, onOpen, follows }: PersonProps)
   const drawn = keptBy(view);
   // ANOTHER ORDER, OR A SEARCH, IS OF THE WHOLE LIST: drawn over a part of it, its rows would move at every page.
   const isReady = listed.isComplete || (listed.isRead && view.sort === undefined && !view.q);
+  // A PAGE FURTHER ON THAT FAILED leaves the titles drawn; a list that needs the whole of itself says it could not be read.
+  const isCut = !isAhead && read.isCut && isReady;
   const open = (aside: Part) => onOpen(changed({}, { part: aside, kind: view.kind, job: view.job, mode: view.mode }));
 
   if (person.isError) {
@@ -118,11 +121,17 @@ export function PersonScreen({ id, view, onView, onOpen, follows }: PersonProps)
         <AheadRow count={counted("upcoming") + counted("undated")} onOpen={() => open("upcoming")}
           nearest={viewed(ahead.titles, { kind: view.kind }, followed)[0]} />
       ) : null}
-      {listed.error ? (
+      {listed.error && !isCut ? (
         <SurfaceError subject={t("screens.explore.listSubject")} failure={listed.error} onRetry={listed.retry} />
       ) : !isReady ? <ReadingPosters />
-        : drawn.length === 0 ? <NothingThere nothing={all.length === 0} searched={Boolean(view.q)} />
+        // CUT, it never says there is nothing: the rest is not read.
+        : drawn.length === 0 ? (isCut ? null : <NothingThere nothing={all.length === 0} searched={Boolean(view.q)} />)
           : <TitleList titles={drawn} followed={followed} role mode={view.mode} question={question} />}
+      {isCut ? (
+        <PageMissed retry={t("screens.library.retry")} onRetry={read.readOn}>
+          <b>{t("screens.library.farLoadError")}</b>
+        </PageMissed>
+      ) : null}
       {main ? (["own", "small"] as const).map((aside) => (counted(ASIDE[aside]) === 0 ? null : (
         <AsideRow key={aside} part={`explore/aside/${aside}`} label={t(`screens.explore.aside.${aside}.label`)}
           hint={t(`screens.explore.aside.${aside}.hint`)} count={counted(ASIDE[aside])} onOpen={() => open(aside)} />

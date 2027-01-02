@@ -45,6 +45,7 @@ import { gathered, kindAsked, SEARCH_PAGE, useProviderSearch } from "./search-qu
 import { actionButton, backAction, emptyNote, resultCount, screen, screenBar, scrollport, searchField, searchInput, section, viewSwitch, viewSwitchButton } from "../../ui/variants";
 import { unreadOf } from "../../lib/unread";
 import { SkeletonLine, SurfaceError, SurfaceUnread } from "../../ui/state-surfaces";
+import { PageMissed } from "../../ui/page-missed";
 import { AddFooter } from "./add-footer";
 import { SearchDegraded } from "./search-degraded";
 import {
@@ -176,6 +177,8 @@ export function AddScreen() {
   // the one `searchResults()` reads back for the act.
   const searchRead = useProviderSearch(q ?? "", kindAsked(addKind));
   const SEARCH = searchRead.data === undefined ? undefined : gathered(searchRead.data.pages);
+  // A NEXT PAGE THAT FAILED LEAVES THE RESULTS READ: only a search that answered nothing is drawn as one.
+  const searchFailed = searchRead.isError && searchRead.data === undefined;
   const filtered = (SEARCH?.results ?? []).map((r, i) => ({ r, i }));
   const total = SEARCH?.total ?? 0;
   const rows = filtered.map(({ r, i }) => resultCard(r, String(i), follows)).join("");
@@ -277,8 +280,8 @@ export function AddScreen() {
         </div>
         {/* A LOT ONE PROVIDER DID NOT CONTRIBUTE TO SAYS SO ([947]), over its results and over « aucun
             résultat » alike: a series only the silent provider holds is not one that does not exist. */}
-        {hasQuery && !searchRead.isError ? <SearchDegraded degraded={SEARCH?.degraded} /> : null}
-        {hasQuery && searchRead.isError ? (
+        {hasQuery && !searchFailed ? <SearchDegraded degraded={SEARCH?.degraded} /> : null}
+        {hasQuery && searchFailed ? (
           // A SEARCH THAT FAILED IS NOT A SEARCH THAT FOUND NOTHING: it says why and asks again.
           // IN THE PLACE EVERY OTHER ANSWER OF THIS SCREEN STANDS IN: on its own it touched both edges and the buttons.
           <div className={emptyNotePlace()}>
@@ -338,14 +341,21 @@ export function AddScreen() {
             {/* THE OTHERS ARE ONE TAP AWAY: the next page of the same search, added under this one. */}
             {searchRead.hasNextPage ? (
               <div className={emptyNotePlace()}>
+                {searchRead.isError ? (
+                  <PageMissed retry={t("screens.library.retry")} onRetry={() => void searchRead.fetchNextPage()}>
+                    <b>{t("screens.library.farLoadError")}</b>
+                  </PageMissed>
+                ) : (
                 <button
                   className={actionButton({ kind: "panelAction" })}
                   data-part="result/more"
+                  data-read-on=""
                   disabled={searchRead.isFetchingNextPage}
                   onClick={() => void searchRead.fetchNextPage()}
                 >
                   {t("screens.add.showMore", { count: Math.min(total - filtered.length, SEARCH_PAGE) })}
                 </button>
+                )}
               </div>
             ) : null}
           </>

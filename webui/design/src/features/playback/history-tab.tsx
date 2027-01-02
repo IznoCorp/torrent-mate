@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactElement } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useUiState, writeUiState } from "../../lib/store-access";
+import { PageMissed } from "../../ui/page-missed";
 import { PillSelect } from "../../ui/pill-select";
 import { SearchField } from "../../ui/search-field";
 import { SplitView } from "../../ui/split-view";
@@ -115,7 +116,14 @@ export function HistoryTab(): ReactElement {
                   ))}
                 </section>
               ))}
-              {read.hasNextPage ? <More next={() => void read.fetchNextPage()} busy={read.isFetchingNextPage} /> : null}
+              {/* A PAGE THAT FAILED IS ASKED AGAIN BY THE READER, or by the return of the network
+                  (`lib/read-recovery.ts`): the foot that takes it by itself would ask without end. */}
+              {!read.hasNextPage ? null : read.isError ? (
+                <PageMissed retry={t("screens.maintenance.retry")} onRetry={() => void read.fetchNextPage()}>
+                  <b>{t("screens.maintenance.loadErrorLead")}</b>
+                  {t("screens.maintenance.loadErrorRest", { count: viewings.length })}
+                </PageMissed>
+              ) : <More next={() => void read.fetchNextPage()} busy={read.isFetchingNextPage} />}
             </div>
           )}
           detail={(beside) => beside && shown ? <ViewingDetail key={shown.id} viewing={shown} /> : null}
