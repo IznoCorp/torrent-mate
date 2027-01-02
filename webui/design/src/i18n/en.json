@@ -1713,7 +1713,7 @@
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
       "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
-      "replacing": "A replacement is requested: only a version better than the one in place will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than yours: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
+      "replacing": "A replacement is requested: only a version better than the one in place will be taken, by the general ranking. If the quality of the version in place could not be read, the new one is not compared with it and may be of lower or identical quality. For another quality, pick a minimum resolution higher than the one in place: any version at that resolution will be accepted. The rest of the profile only sets versions aside."
     },
     "add": {
       "back": "Back",
@@ -2654,6 +2654,7 @@
       },
       "followFoot": "Follow",
       "pillAll": "All",
+      "pillNewSeasons": "New seasons",
       "pillPlexList": "My Plex list",
       "pillSeries": "Series",
       "pillMovies": "Movies",
@@ -2967,6 +2968,8 @@
       "headerFilms_one": "{{count}} movie",
       "headerFilms_other": "{{count}} movies",
       "headerCount": "{{series}} and {{films}} to discover",
+      "headerNewSeasons_one": "{{count}} series to resume",
+      "headerNewSeasons_other": "{{count}} series to resume",
       "headerPlexList_one": "{{count}} title put aside on Plex",
       "headerPlexList_other": "{{count}} titles put aside on Plex",
       "headerLoading": "Reading suggestions…",
@@ -6277,6 +6280,7 @@
     "noneOf": {
       "movie": "No movie to discover for the moment.",
       "show": "No series to discover for the moment.",
+      "seasons": "No new season to propose.",
       "plex": "No title put aside on Plex."
     },
     "noneOfRest": "Only some of the titles are shown.",
@@ -6301,6 +6305,7 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
+      "seasons": "These are the library's series with a new season announced or lately out, that you do not follow. Follow one, and the season will come. Tap “Not interested”, and the series is no longer proposed here: you can still follow it from its page.",
       "watchlist": "These are the titles you added to your Plex watchlist. It is read again regularly, and shown to you alone. Nothing is downloaded until you ask, and nothing is changed at Plex.",
       "from": "These titles resemble what you follow and what the library holds.",
       "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what the library holds.",
@@ -6324,6 +6329,10 @@
       "show": "Series"
     },
     "reason": {
+      "new_season": {
+        "ahead": "Season {{season}} starts on {{date}}.",
+        "out": "Season {{season}} came out on {{date}}."
+      },
       "popular_now": {
         "unnamed": "Popular right now."
       },
@@ -6829,7 +6838,7 @@
           "body": "{{title}} is now in {{quality}}."
         },
         "follows_ended": {
-          "title": "Follows completed",
+          "title": "Follows removed",
           "body": "Complete in the library, removed from your follows: {{titles}}."
         },
         "episode": {
@@ -6845,7 +6854,7 @@
           "body": "{{title}} — {{count}} episodes are available."
         },
         "follows_ended_more": {
-          "title": "Follows completed",
+          "title": "Follows removed",
           "body": "Complete in the library, removed from your follows: {{titles}} and {{others}} others."
         }
       },
@@ -7370,7 +7379,7 @@
       },
       "follow": {
         "film_ended": "“{{name}}” is in the library: this film leaves your follows.",
-        "show_ended": "“{{name}}” is over and complete in the library: this show leaves your follows."
+        "show_ended": "“{{name}}” is complete in the library and nothing else is announced: this show leaves your follows."
       },
       "trailers": {
         "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",

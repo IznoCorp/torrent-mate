@@ -820,17 +820,17 @@ class TestPlexList:
         rejections = _Rejections({"account-requester": {("tmdb", "4", "show")}})
         service, _ = _service(tmp_path, _Library(show_tmdb={2}), rejections, watchlist=watched)
 
-        assert _walk(service, limit, plex=True) == ["1", "3", "5", "2"]
-        first = service.read(_actor(), None, limit=limit, plex=True)
+        assert _walk(service, limit, apart="plex") == ["1", "3", "5", "2"]
+        first = service.read(_actor(), None, limit=limit, apart="plex")
         assert (first.plex_total, first.totals) == (4, {"movie": 0, "show": 1})
-        assert service.read(_actor(), None, plex=True).items[-1].standing == "held"
+        assert service.read(_actor(), None, apart="plex").items[-1].standing == "held"
 
     def test_a_reader_with_no_list_reads_none(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
         """Nothing, and never the deck in its place."""
         store.suggestions.replace_deck([_row("tmdb", "99")])
         service, _ = _service(tmp_path, watchlist=[])
 
-        page = service.read(_actor(), None, plex=True)
+        page = service.read(_actor(), None, apart="plex")
 
         assert (page.items, page.after, page.plex_total) == ((), None, 0)
 

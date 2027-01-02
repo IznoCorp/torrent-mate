@@ -838,7 +838,7 @@ class TestReadSuggestions:
             "year": 2021,
             "kind": "show",
             "rating": 7.5,
-            "why": {"code": "similar_to_owned", "titles": [], "count": None},
+            "why": {"code": "similar_to_owned", "titles": [], "count": None, "season": None, "airsOn": None},
             "ids": {"tmdb": 1},
             "poster": "https://img/p.jpg",
             "posterHighDefinition": None,
@@ -865,7 +865,7 @@ class TestReadSuggestions:
         first = client.get("/acquisition/suggestions").json()
         second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()
 
-        assert first["totals"] == {"movies": 12, "shows": 13, "plex": 0}
+        assert first["totals"] == {"movies": 12, "shows": 13, "plex": 0, "seasons": 0}
         assert "totals" not in second
         # The scheduler of the test's configuration is off: nothing rebuilds the deck by itself, and it is told.
         assert first["refresh"] == {"cron": None}
@@ -1193,7 +1193,7 @@ class TestReadSuggestionsOfOneKind:
 
         cards = first["suggestions"] + second["suggestions"]
         assert (len(cards), {card["kind"] for card in cards}, second["nextCursor"]) == (25, {"movie"}, None)
-        assert first["totals"] == {"movies": 25, "shows": 25, "plex": 0}
+        assert first["totals"] == {"movies": 25, "shows": 25, "plex": 0, "seasons": 0}
 
     def test_a_kind_that_is_none_is_a_bad_request(self, v1_client: Callable[..., TestClient]) -> None:
         """Only ``movie`` and ``show`` are kinds."""

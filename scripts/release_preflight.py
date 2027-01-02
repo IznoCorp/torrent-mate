@@ -10,6 +10,7 @@ It reads and writes nothing. One line per check:
 - the two PM2 apps name their environment, overlay and secrets file;
 - the secrets file holds each name production needs, and none that was not to be copied;
 - production's overlay loads in ``prod`` and holds the four settings v1's production needs;
+- while RWK is on, production has its ratio tag and its folder;
 - each enabled tracker, and each metadata provider the settings name, has its key in the secrets file;
 - its torrent client carries production's scope, and its data folder is not v0's and is marked
   ``prod``;
@@ -309,6 +310,27 @@ def scope_lines(config: Config) -> list[Line]:
     return [Line(True, f"overlay: torrent client {active!r} has its production_scope")]
 
 
+def ratio_lines(config: Config) -> list[Line]:
+    """Judge that RWK, switched on, has the tag and the folder it takes a torrent with.
+
+    Args:
+        config: Production's overlay, loaded.
+
+    Returns:
+        One line per fault, or one green line; none while RWK is off.
+    """
+    if config.rwk.mode == "off":
+        return []
+    scope = config.torrent.active_scope()
+    folder = config.rwk.download_dir
+    lines: list[Line] = []
+    if scope is None or not scope.ratio_tags:
+        lines.append(Line(False, "overlay: RWK is on and the torrent client's production_scope has no ratio_tag"))
+    if folder is None or not folder.is_dir():
+        lines.append(Line(False, f"RWK is on and its folder (rwk.download_dir) does not exist: {folder}"))
+    return lines or [Line(True, f"RWK is on, with its tag and its folder {folder}")]
+
+
 def data_folder_lines(config: Config, v0_data: Path) -> list[Line]:
     """Judge that production's data folder is its own.
 
@@ -578,7 +600,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         lines.append(Line(True, f"the overlay {args.config} loads in 'prod'"))
         lines += overlay_lines(config) + tracker_lines(config, args.env_file)
-        lines += provider_lines(config, args.env_file) + scope_lines(config)
+        lines += provider_lines(config, args.env_file) + scope_lines(config) + ratio_lines(config)
         lines += data_folder_lines(config, args.v0_data) + disk_lines(config) + track_lines(config)
     lines += v0_run_lines(args.v0_data)
     lines += config_copy_lines(args.v0_config, args.config)

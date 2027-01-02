@@ -95,8 +95,10 @@ L'écran Acquisitions contrôle l'acquisition **automatique** de films et de sé
 - **Série** : l'interface montre **ce qui est déjà sorti vs ce qui est en médiathèque**, saison par
   saison, **épisode par épisode**, pour voir ce qui reste à acquérir. Une série **annoncée
   terminée** et complète se retire des suivis automatiquement, comme un film, une fois son dernier épisode dans
-  Plex. Une série seulement **à jour** (le dernier épisode sorti est récupéré, mais la série n'est pas annoncée
-  terminée) **reste suivie** : d'autres épisodes peuvent sortir (opérateur, 2026-12-29).
+  Plex. Une série **entre deux saisons** part
+  aussi : un mois après son dernier épisode, si elle est complète dans Plex et que rien d'autre n'est annoncé
+  (opérateur, 2027-01-02 : « À un mois après, on peut retirer une série du suivi si elle n'a pas de nouvel épisode
+  annoncé »). Une série suivie de nouveau alors qu'elle est complète **attend sa prochaine saison et reste suivie**.
 - **Watcher** : vérifie s'il y a de nouveaux épisodes → s'ils sont en médiathèque → sinon s'ils sont
   disponibles sur les trackers → si oui, les récupère. Il tourne **sur cron ET sur demande manuelle
   dans l'interface**. Le déclenchement manuel **montre le run** : lancé → en cours → **résultat

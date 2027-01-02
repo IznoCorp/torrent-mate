@@ -42,11 +42,11 @@ export type Place = {
   readAt: number; scrolled: number; edge: number; foot: number; tops: Map<string, number>; sides: Map<string, Sides>;
 };
 
-/** Where a row starts and ends across the view. */
-type Sides = readonly [left: number, right: number];
+/** Where a row starts and ends across the view, and its height. */
+type Sides = readonly [left: number, right: number, height: number];
 
 /** A row whose sides are not told is as wide as the view. */
-const WHOLE_WIDTH: Sides = [0, 1];
+const WHOLE_WIDTH: Sides = [0, 1, 0];
 
 /** How much of a view may scroll by before it is read again: as much is read past its head and its foot. */
 const READ_AGAIN = 0.5;
@@ -94,6 +94,22 @@ function pinOf(node: Element, view: Element, known: Map<Element, Element | null>
 }
 
 /**
+ * Whether a control is in a closed fold: nobody reads it, and the browser gives it a place all the same, over what
+ * stands under the fold.
+ *
+ * @param node The control.
+ * @returns True when a fold above it is closed and it is not that fold's own line.
+ */
+function isFolded(node: Element): boolean {
+  let fold = node.closest("details:not([open])");
+  while (fold !== null) {
+    if (!fold.querySelector(":scope > summary")?.contains(node)) return true;
+    fold = fold.parentElement?.closest("details:not([open])") ?? null;
+  }
+  return false;
+}
+
+/**
  * Each control of a view by its name, those two bear the same name left out.
  *
  * @param view The view.
@@ -104,10 +120,10 @@ function controlsOf(view: Element): Map<string, { node: HTMLElement; top: number
   const twice = new Set<string>();
   for (const node of view.querySelectorAll<HTMLElement>(HOLDS)) {
     const box = node.getBoundingClientRect();
-    if (box.height === 0) continue;
+    if (box.height === 0 || isFolded(node)) continue;
     const name = nameOf(node);
     if (controls.has(name)) twice.add(name);
-    controls.set(name, { node, top: box.top, sides: [box.left, box.right] });
+    controls.set(name, { node, top: box.top, sides: [box.left, box.right, box.height] });
   }
   for (const name of twice) controls.delete(name);
   return controls;
@@ -148,27 +164,46 @@ export function carried({ readAt, scrolled, edge, foot, tops }: Omit<Place, "sid
   return new Map([...tops].map(([name, top]) => [name, top - by] as const).filter(([, top]) => top >= edge - ROUNDING && top < foot));
 }
 
+/** A row read, and where it stood. */
+type Row = { top: number; side: Sides };
+
 /**
- * How much of the view's width some rows take, added up.
+ * The rows that stand at the left or at the right of all those of another group.
  *
- * @param rows Their sides.
- * @returns The sum of their widths.
+ * @param group The rows of the group.
+ * @param others The others.
+ * @returns Those the group is neither over nor under.
  */
-function widthOf(rows: readonly Sides[]): number {
-  return rows.reduce((sum, [from, to]) => sum + to - from, 0);
+function besideOf<One extends Row>(group: readonly Row[], others: readonly One[]): One[] {
+  const left = Math.min(...group.map(({ side }) => side[0]));
+  const right = Math.max(...group.map(({ side }) => side[1]));
+  return others.filter(({ side: [from, to] }) => to <= left || from >= right);
 }
 
 /**
- * Whether some of the rows that moved stand beside all those that stayed, and not under them.
+ * The second column of a view, of which the first stayed: the rows that moved beside it. A button at the right of a row
+ * further down is no column: what its row bears under the first group moved with it, at its height.
  *
- * @param stayed The sides of the rows that stayed.
- * @param moved Those of the rows that moved.
- * @returns True in two columns of which one alone moved.
+ * @param still The rows that stayed.
+ * @param gone The rows that moved.
+ * @returns The rows of the second column; none in a single one.
  */
-function isBeside(stayed: readonly Sides[], moved: readonly Sides[]): boolean {
-  const left = Math.min(...stayed.map(([from]) => from));
-  const right = Math.max(...stayed.map(([, to]) => to));
-  return moved.some(([from, to]) => to <= left || from >= right);
+function secondColumn<One extends Row>(still: readonly Row[], gone: readonly One[]): One[] {
+  const beside = besideOf(still, gone);
+  const under = gone.filter((row) => !beside.includes(row));
+  return beside.filter(({ top, side }) =>
+    !under.some((row) => row.top < top + side[2] && top < row.top + row.side[2]));
+}
+
+/**
+ * How wide the column of some rows is.
+ *
+ * @param rows The rows.
+ * @returns From where the first starts to where the last ends, across the view; 0 when there is none.
+ */
+function widthOf(rows: readonly Row[]): number {
+  if (rows.length === 0) return 0;
+  return Math.max(...rows.map(({ side }) => side[1])) - Math.min(...rows.map(({ side }) => side[0]));
 }
 
 /**
@@ -179,8 +214,8 @@ function isBeside(stayed: readonly Sides[], moved: readonly Sides[]): boolean {
  * place: then, as when they part anywhere else, they are followed when most of them went the same way.
  *
  * A ROW THAT STAYED keeps the view where it is: what changed is under it. Save in two columns, a sheet's on a desktop,
- * which cannot both be held when one alone grows: the one that holds more of what is read is followed, each row counted
- * by its width, since a column of texts bears few controls.
+ * which cannot both be held when one alone grows: the wider is what is read, and it is the one held. Their controls do not
+ * tell it: a column of texts bears few.
  *
  * @param before Where they stood.
  * @param after Where they stand.
@@ -190,30 +225,32 @@ function isBeside(stayed: readonly Sides[], moved: readonly Sides[]): boolean {
 export function movedBy(
   before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>, sides: ReadonlyMap<string, Sides> = new Map(),
 ): number {
-  const runs: { moved: number; from: number; to: number; rows: Sides[] }[] = [];
+  const runs: { moved: number; from: number; to: number; rows: Row[] }[] = [];
   const counts = new Map<number, number>();
-  const still: Sides[] = [];
-  const gone: { moved: number; side: Sides }[] = [];
+  const still: Row[] = [];
+  const gone: (Row & { moved: number })[] = [];
   for (const [name, top] of [...before].sort(([, one], [, other]) => one - other)) {
     const now = after.get(name);
     if (now === undefined) continue;
     const moved = Math.round(now - top);
     const side = sides.get(name) ?? WHOLE_WIDTH;
-    if (Math.abs(moved) < ROUNDING) { still.push(side); continue; }
-    gone.push({ moved, side });
+    if (Math.abs(moved) < ROUNDING) { still.push({ top, side }); continue; }
+    gone.push({ moved, top, side });
     counts.set(moved, (counts.get(moved) ?? 0) + 1);
     const last = runs.at(-1);
-    if (last?.moved === moved) { last.to = now; last.rows.push(side); }
-    else runs.push({ moved, from: now, to: now, rows: [side] });
+    if (last?.moved === moved) { last.to = now; last.rows.push({ top, side }); }
+    else runs.push({ moved, from: now, to: now, rows: [{ top, side }] });
   }
-  if (still.length > 0 && !isBeside(still, gone.map(({ side }) => side))) return 0;
+  if (still.length > 0) {
+    const column = secondColumn(still, gone);
+    const went = new Set(column.map(({ moved }) => moved));
+    return went.size === 1 && widthOf(column) > widthOf(still) ? column[0].moved : 0;
+  }
   const [first, second] = runs;
-  const isOnePlace = still.length === 0 && runs.length === 2 && first.rows.length > 1 && first.to < second.from;
-  if (isOnePlace && !isBeside(first.rows, second.rows)) return first.moved;
+  const isOnePlace = runs.length === 2 && first.rows.length > 1 && first.to < second.from;
+  if (isOnePlace && besideOf(first.rows, second.rows).length === 0) return first.moved;
   const [most, count] = [...counts].reduce((best, one) => (one[1] > best[1] ? one : best), [0, 0]);
-  if (still.length === 0) return count * 2 > gone.length ? most : 0;
-  const along = widthOf(gone.filter(({ moved }) => moved === most).map(({ side }) => side));
-  return along * 2 > widthOf([...still, ...gone.map(({ side }) => side)]) ? most : 0;
+  return count * 2 > gone.length ? most : 0;
 }
 
 /**
@@ -228,8 +265,11 @@ export function movedBy(
  * @returns The distance; 0 when the rows did not move on the screen, whoever held them.
  */
 export function owed(place: Place, now: ReadonlyMap<string, number>, scrolled: number): number {
-  const onScreen = movedBy(carried(place), now, place.sides);
-  return scrolled === place.scrolled || onScreen === 0 ? onScreen : movedBy(carried({ ...place, scrolled }), now, place.sides);
+  const onScreen = carried(place);
+  if (scrolled === place.scrolled) return movedBy(onScreen, now, place.sides);
+  // ONE THAT STANDS WHERE IT WAS, after a scroll, is one somebody held: the scroll was made for it.
+  if ([...onScreen].some(([name, top]) => Math.abs((now.get(name) ?? Infinity) - top) < ROUNDING)) return 0;
+  return movedBy(carried({ ...place, scrolled }), now, place.sides);
 }
 
 /**
