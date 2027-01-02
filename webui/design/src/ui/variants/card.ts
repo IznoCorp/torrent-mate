@@ -139,7 +139,7 @@ export const cardFraction = cva("frac text-2 font-bold tabular-nums");
 /** A rating, in a ring of the tone that says it is good. */
 export const cardRating = cva(
   "crating text-1 font-bold py-1 px-3 rounded-full border " +
-    "[border-color:color-mix(in_oklab,var(--color-success)_40%,transparent)] text-success ml-3 first:ml-0",
+    "[border-color:color-mix(in_oklab,var(--color-success)_40%,transparent)] text-success-text ml-3 first:ml-0",
 );
 
 /**

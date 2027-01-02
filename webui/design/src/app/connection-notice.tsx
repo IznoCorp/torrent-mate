@@ -86,7 +86,8 @@ export function ConnectionMark(): ReactElement | null {
       {...(waiting === 0 ? {} : { "data-pending": String(waiting) })}
     >
       <span className={connectionDot({ condition })} />
-      <span className="ps-dot__label hidden sm:inline">
+      {/* ON A PHONE THE DOT IS A COLOUR ALONE: its word leaves the drawing, never what a screen reader reads. */}
+      <span className="ps-dot__label max-sm:sr-only">
         {t(`connection.${condition}.short`)}
       </span>
     </span>,

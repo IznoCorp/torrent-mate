@@ -83,7 +83,7 @@ export const screenBar = cva(
 );
 
 /** What a screen's bar says at its right end — the sheet's address, the profile's name. */
-export const screenBarNote = cva("ml-auto text-2 text-muted-foreground");
+export const screenBarNote = cva("m-0 ml-auto text-2 font-normal text-muted-foreground");
 
 /**
  * The back control itself.

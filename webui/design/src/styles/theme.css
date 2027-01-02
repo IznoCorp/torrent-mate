@@ -297,7 +297,8 @@
     --color-info-text: oklch(0.78 0.11 225);
     --color-success-text: var(--color-success);
     --color-warning-text: var(--color-warning);
-    --color-waiting-text: var(--color-waiting);
+    /* A step above its mark: on a card that is pointed at, the mark itself reads 4.46 on its own tint. */
+    --color-waiting-text: oklch(0.76 0.15 345);
     --color-upcoming-text: var(--color-upcoming);
     --color-info: oklch(0.68 0.125 225);
     --color-waiting: oklch(0.74 0.16 345);
@@ -339,7 +340,8 @@
   --color-card: oklch(1 0 0);
   --color-popover: oklch(1 0 0);
   --color-muted: oklch(0.967 0.002 286);
-  --color-muted-foreground: oklch(0.52 0.01 286);
+  /* 4.5:1 on the muted ground too, where a neutral chip writes it: a hundredth above, it read 4.38. */
+  --color-muted-foreground: oklch(0.505 0.01 286);
   --color-border: oklch(0.91 0.004 286);
   --color-primary: oklch(0.76 0.155 70);
   --color-primary-text: oklch(0.5 0.13 70);

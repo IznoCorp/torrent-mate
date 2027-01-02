@@ -163,7 +163,7 @@ export function NavigationDrawer(): ReactElement {
         </svg>
         <span>
           Torrent
-          <em className="[font-style:normal] text-primary">Mate</em>
+          <em className="[font-style:normal] text-primary-text">Mate</em>
         </span>
         </span>
         <button

@@ -131,7 +131,7 @@ export const actionButton = cva(
       { kind: "cardFoot", tone: "solid", class: "border-primary bg-primary text-primary-foreground" },
       // The action is still offered, but it will REPLACE something already
       // owned — the tone says so before the dialog does.
-      { kind: "cardFoot", tone: "owned", class: "border-warning bg-transparent text-warning" },
+      { kind: "cardFoot", tone: "owned", class: "border-warning bg-transparent text-warning-text" },
       { kind: "add", tone: "plain", class: "border-primary bg-primary text-primary-foreground" },
       // Carried out, and it stays readable and in place: the receipt for the
       // tap, not a button that vanished.

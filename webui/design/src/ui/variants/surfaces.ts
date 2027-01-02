@@ -509,7 +509,8 @@ export const loadFooterAction = cva(
  *
  * (was: A topic: a rubric of settings, or of maintenance actions.) */
 export const topicRow = cva(
-  "topic flex items-center gap-6 w-full text-left border rounded-3 " +
+  // THE COUNT GOES UNDER THE WORDS once they no longer hold beside it, the room they need counted in the reader's size.
+  "topic flex flex-wrap items-center gap-x-6 gap-y-2 w-full text-left border rounded-3 " +
     "[&_.rt]:block [&_.rt]:text-5 [&_.rt]:font-semibold " +
     "[&_.rs]:block [&_.rs]:mt-1 [&_.rs]:text-3 [&_.rs]:text-muted-foreground [&_.rs]:leading-[1.4] " +
     "[&_.rn]:flex-none [&_.rn]:text-3 [&_.rn]:font-semibold [&_.rn]:text-muted-foreground",
