@@ -213,7 +213,16 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   | a video found nowhere whole | | nothing is removed: the backup stays and is said |
   | the disk is not mounted | | the record waits; the journey blocks `content_missing`, its staged folder whole or gone, and is resumed when the disk is back |
   | another worker has the record, or the disk answers errors | | the journey stays queued and tries again (`CutFilingWaits`); it is never closed « files absent » while its record is there |
+  | anything raises once the files are placed (the library's database held by another writer) | the record | never a block: the index is owed (`dispatch.index_not_told`), anything else queues the journey again, and it goes on from its record (`EngineKernels._after_placed`) |
+  | the videos are no more in the library when the journey comes | the record, settled | the record goes, the staged copy is filed again; nothing is removed nor said on the record's word (`is_filed`) |
+  | a release chosen later has taken their place | the record, settled | that release keeps its files and its record: the film is `superseded`, the episode left to it (`kept_newer`) |
 
+  The library side alone is settled for another journey. Its own dispatch (`Filing.taken_up`, asked by the tunnel before
+  it reads the staged folder, `cut_filing_of`) then copies nothing: it removes the staged files the record proves, closes
+  the journal's row, and tells the index, the bus and the journey, under the correlation id of the dispatch that was cut,
+  so that a notice already sent is not sent twice. A journey's record waits for it without limit; one of the batch whose
+  staged folder is gone has nobody to tell, and goes after thirty days, logged. Staged files that are not those of the
+  record are another release, filed as usual.
 - **A process stopped for good anywhere, the other steps.** Each is played by a test that kills it before each of its
   changes, then starts again.
 
@@ -229,16 +238,6 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   NOTHING IS MOVED OVER WHAT CAME SINCE. An undo taken up again knows the whole folder by the disk's own number
   (`folder_id`): another folder at its place, or one at each place, leaves both where they are and the record with them,
   so that a person asks for it again.
-  | anything raises once the files are placed (the library's database held by another writer) | the record | never a block: the index is owed (`dispatch.index_not_told`), anything else queues the journey again, and it goes on from its record (`EngineKernels._after_placed`) |
-  | the videos are no more in the library when the journey comes | the record, settled | the record goes, the staged copy is filed again; nothing is removed nor said on the record's word (`is_filed`) |
-  | a release chosen later has taken their place | the record, settled | that release keeps its files and its record: the film is `superseded`, the episode left to it (`kept_newer`) |
-
-  The library side alone is settled for another journey. Its own dispatch (`Filing.taken_up`, asked by the tunnel before
-  it reads the staged folder, `cut_filing_of`) then copies nothing: it removes the staged files the record proves, closes
-  the journal's row, and tells the index, the bus and the journey, under the correlation id of the dispatch that was cut,
-  so that a notice already sent is not sent twice. A journey's record waits for it without limit; one of the batch whose
-  staged folder is gone has nobody to tell, and goes after thirty days, logged. Staged files that are not those of the
-  record are another release, filed as usual.
 - **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
   destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
   still requires to be seeded is not destroyed: a filing over the very files an owed torrent seeds from waits,

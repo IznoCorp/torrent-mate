@@ -7,6 +7,7 @@ starts again, twice. What is compared is the files by their bytes, the journeys,
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
 import shutil
@@ -178,6 +179,57 @@ def test_an_undo_stopped_anywhere_goes_to_its_end(show: _Shared, alone: bool, at
 
 
 @pytest.mark.parametrize("at", _STOPS)
+def test_an_undo_that_leaves_a_file_stopped_anywhere_goes_to_its_end(show: _Shared, at: int) -> None:
+    """A video came in the place of one: the other is back with its journey and its request, and that one stays."""
+    scene = _Scene(show, alone=True)
+    _here, _away, journeys, requests, question, _recorded = scene.stands()
+    scene.say()
+    came = show.folder / "Saison 04" / "S04E01 - Name.mkv"
+    came.parent.mkdir(exist_ok=True)
+    came.write_bytes(b"came since")
+
+    with _stopped_after(at) as made, contextlib.suppress(_Killed):
+        scene.undo()
+    if at == 1:
+        scene.undo()
+    scene.start_again()
+
+    here, away, *rest = scene.stands()
+    assert came.read_bytes() == b"came since"
+    assert here is not None and "Saison 04/S04E02 - Name.mkv" in here, made
+    assert away is not None and away and all("S04E01" in one for one in away), made
+    assert rest == [journeys, requests, question, 1], made
+
+
+@pytest.mark.parametrize("alone", [False, True], ids=["whole", "one season"])
+@pytest.mark.parametrize("said_again", [False, True])
+def test_an_undo_its_own_process_ended_meanwhile_is_not_done_twice(
+    show: _Shared, alone: bool, said_again: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found under way, over before its folder is held: what a person did since stays."""
+    scene = _Scene(show, alone)
+    scene.say()
+    with _stopped_after(2), pytest.raises(_Killed):
+        scene.undo()
+    staged = show.services.acts._staged
+    found = staged.cut_filings()
+    assert found
+    scene.undo()
+    if said_again:
+        scene.say()
+    else:
+        for one in scene.show.services.app_store.tunnels.on_staging_path(str(show.folder)):
+            one.staging_path = None
+            show.services.app_store.tunnels.save(one)
+    held = scene.stands()
+    monkeypatch.setattr(staged, "cut_filings", lambda: found)
+
+    scene.start_again()
+
+    assert scene.stands() == held
+
+
+@pytest.mark.parametrize("at", _STOPS)
 def test_a_whole_folder_filed_away_and_stopped_anywhere_is_ended_or_never_left(show: _Shared, at: int) -> None:
     """At its place, everything is as if it had not been stopped; still where it was, it can be asked again."""
     scene = _Scene(show, alone=False)
@@ -256,6 +308,51 @@ def test_an_undo_stopped_once_back_never_takes_another_folder_for_its_own(show: 
     scene.start_again()
 
     assert scene.stands() == held
+
+
+def test_a_filing_stopped_whose_folder_was_replaced_since_ties_nothing_to_the_other(show: _Shared) -> None:
+    """The filed folder was taken elsewhere by hand and another made at its name: it is not said never to have left."""
+    scene = _Scene(show, alone=False)
+    with _stopped_after(2) as made, pytest.raises(_Killed):
+        scene.say()
+    assert made[-1] == "moved"
+    scene.away.rename(show.folder.parent.parent / "elsewhere")
+    show.folder.mkdir()
+    (show.folder / "another.mkv").write_bytes(b"another")
+    held = scene.stands()
+
+    scene.start_again()
+
+    assert scene.stands() == held
+
+
+def test_an_undo_over_two_filesystems_stopped_once_copied_goes_to_its_end(
+    show: _Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Copied, the folder has another number for the disk: it is its own all the same."""
+    scene = _Scene(show, alone=False)
+    before = scene.stands()
+    scene.say()
+    rename = os.rename
+
+    def across(old: Any, new: Any) -> None:
+        """Refuse the folder's own rename, as from one filesystem to another."""
+        if Path(old) == scene.away:
+            raise OSError(errno.EXDEV, "Cross-device link")
+        rename(old, new)
+
+    monkeypatch.setattr(os, "rename", across)
+
+    def ended(*_args: object) -> None:
+        """Stop there."""
+        raise _Killed
+
+    with monkeypatch.context() as patch, pytest.raises(_Killed):
+        patch.setattr(ProvenanceGrabDates, "move_path", ended)
+        scene.undo()
+    scene.start_again()
+
+    assert scene.stands() == before
 
 
 @pytest.mark.parametrize("at", _STOPS)
