@@ -4120,7 +4120,8 @@
           "continues": "is under way and goes on through the restart."
         }
       },
-      "errorSubject": "the settings"
+      "errorSubject": "the settings",
+      "changedElsewhereReloadFirst": "Saving will first ask you to reload the settings, then writes your value instead."
     },
     "noAccess": {
       "title": "This account has no access to any page.",

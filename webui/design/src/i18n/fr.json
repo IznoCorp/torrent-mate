@@ -4077,6 +4077,7 @@
       "reloaded": "Réglages rechargés. Vos changements sont gardés : enregistrez à nouveau.",
       "changedElsewhereLead": "Changé aussi ailleurs.",
       "changedElsewhereItem": "{{setting}} : en place maintenant « {{value}} ».",
+      "changedElsewhereReloadFirst": "Enregistrer demandera d'abord de recharger les réglages, puis écrira votre valeur à la place.",
       "changedElsewhereRest": "Enregistrer écrira votre valeur à la place.",
       "inPlaceNow": "Changé ailleurs. En place maintenant : {{value}}",
       "conflictFiles_one": " {{files}} a changé sur le disque pendant que vous l'éditiez : ce qui est à l'écran ne décrit plus ce qui est enregistré. Rien n'y a été écrit.",

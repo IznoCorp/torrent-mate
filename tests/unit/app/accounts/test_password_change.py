@@ -20,6 +20,7 @@ from personalscraper.app.accounts import credentials as credentials_module
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.credentials import CredentialService
+from personalscraper.app.accounts.events import OwnAccountMoved
 from personalscraper.app.accounts.model import Account, PlexLink, Role
 from personalscraper.app.accounts.passwords import PASSWORD_MINIMUM, hash_password, verify_password
 from personalscraper.app.accounts.ratelimit import MAX_FAILED_ATTEMPTS, WINDOW_SECONDS, SlidingWindowRateLimiter
@@ -588,13 +589,16 @@ class TestResetAccountPassword:
         assert caught.value.params == params
         assert _stored_hash(store, "local") == before
 
-    def test_publishes_nothing(self, roster: RosterService, sessions: SessionService, bus: EventBus) -> None:
-        """No event: a reset moves no right."""
-        seen: list[object] = []
+    def test_says_the_account_s_own_sessions_moved(
+        self, roster: RosterService, sessions: SessionService, bus: EventBus
+    ) -> None:
+        """One event, naming that account alone: its open tabs are told their session ended, no right moved."""
+        seen: list[Event] = []
         bus.subscribe(Event, seen.append)
         admin, _ = _signed_in(sessions, "admin")
         roster.reset_account_password(admin, "local", password=_NEW)
-        assert seen == []
+        assert [type(event) for event in seen] == [OwnAccountMoved]
+        assert isinstance(seen[0], OwnAccountMoved) and seen[0].account_ids == ("local",)
 
 
 def test_no_password_reaches_a_refusal_or_a_log(
