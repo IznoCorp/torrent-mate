@@ -41,7 +41,7 @@ export function TopicRow({ title, subtitle, value, target, fit, pane, current }:
   return (
     <button className={topicRow({ fit, place: pane ? (current ? "current" : "pane") : "card" })} data-part="topic"
       aria-current={pane && current ? "true" : undefined} {...target}>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-[1_1_calc(130*var(--text-unit))]">
         <span className="rt" data-part="topic/title">{title}</span>
         {subtitle ? <span className="rs" data-part="topic/subtitle">{subtitle}</span> : null}
       </span>

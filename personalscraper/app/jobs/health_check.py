@@ -316,7 +316,7 @@ def check_own_backup() -> list[str]:
     """Report that this environment's nightly snapshot has not come (:func:`check_backup`).
 
     Returns:
-        Its anomaly list; empty outside production, the one environment the snapshot saves.
+        Its anomaly list; empty outside production, the one environment that watches its own snapshot.
     """
     if current_environment() is not Environment.PROD:
         return []

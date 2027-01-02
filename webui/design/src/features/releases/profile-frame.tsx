@@ -44,9 +44,10 @@ export function ProfileFrame({
           <Icon paths={icons.left} />
           {t("screens.profile.back")}
         </button>
-        <span className={screenBarNote()}>
+        {/* THE SCREEN'S TITLE, drawn small: a screen reader going from heading to heading found none here. */}
+        <h1 className={screenBarNote()}>
           {label}
-        </span>
+        </h1>
       </div>
       <div className={scrollport()} data-part="viewport">
         <div

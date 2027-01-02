@@ -196,7 +196,7 @@ describe("the seasons of the show that plays", () => {
 describe("the strip at the foot of a page", () => {
   it("bears what else stands there: the notice of a lost connection starts at its top", () => {
     const html = drawn(createElement(RemoteStrip), read(ON));
-    expect(html).toContain(`h-[${STRIP_HEIGHT}]`);
+    expect(html).toContain(`h-[${STRIP_HEIGHT.replaceAll(" ", "")}]`);
     expect(connectionNotice()).toContain("+var(--tm-strip-h,0px)+");
   });
 });

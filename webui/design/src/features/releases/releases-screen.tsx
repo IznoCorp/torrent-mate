@@ -202,9 +202,9 @@ export function ReleasesScreen() {
           <Icon paths={icons.left} />
           {t("screens.releases.back")}
         </button>{" "}
-        <span className={screenBarNote()}>
+        <h1 className={screenBarNote()}>
           {baseTitle(title)}
-        </span>
+        </h1>
       </div>
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="surface/body">

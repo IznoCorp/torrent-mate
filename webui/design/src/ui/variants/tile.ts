@@ -79,7 +79,7 @@ export const tileSubtitle = cva(
  * figure over the picture — the tone that sorts the grid at a glance was gone.
  */
 export const tileBadge = cva(
-  "tilebadge absolute top-[5px] right-[5px] grid place-items-center h-[17px] min-w-[17px] py-0 px-2 " +
+  "tilebadge absolute top-[5px] right-[5px] grid place-items-center h-[calc(17*var(--text-unit))] min-w-[calc(17*var(--text-unit))] py-0 px-2 " +
     "rounded-full border-2 border-background text-1 font-bold",
   {
     variants: {

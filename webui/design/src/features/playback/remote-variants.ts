@@ -181,16 +181,17 @@ export const panePlayer = cva("flex-none pb-5 @[1100px]:w-[55%] @[1100px]:overfl
 
 export const paneLists = cva("flex flex-1 min-h-0 flex-col border-t border-border pt-5 @[1100px]:border-t-0 @[1100px]:pt-0");
 
-/** The strip above the bottom bar, on every page. */
+/** The strip above the bottom bar, on every page. ITS PLACE IS FIXED, so its words grow by a quarter at most, and it with them. */
 export const strip = cva(
   "absolute left-0 right-0 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-save-bar-h,0px))] desk:left-[var(--tm-rail-w)] "
-    + "z-[29] flex h-[61px] items-center gap-2 border-t border-border bg-popover py-3 pl-[calc(var(--spacing-5)+env(safe-area-inset-left))] "
+    + "z-[29] flex h-[calc(23px+38*var(--text-unit-held))] items-center gap-2 border-t border-border bg-popover py-3 pl-[calc(var(--spacing-5)+env(safe-area-inset-left))] "
     + "pr-[calc(var(--spacing-4)+env(safe-area-inset-right))]",
 );
 
 export const stripOpen = cva(
   "flex flex-1 min-w-0 min-h-[48px] items-center gap-5 border-0 bg-transparent p-0 text-left "
-    + "[&_b]:block [&_b]:truncate [&_b]:text-4 [&_b]:font-semibold [&_small]:block [&_small]:truncate [&_small]:text-3 [&_small]:text-muted-foreground",
+    + "[&_b]:block [&_b]:truncate [&_b]:[font-size:calc(13*var(--text-unit-held))] [&_b]:font-semibold "
+    + "[&_small]:block [&_small]:truncate [&_small]:[font-size:calc(12*var(--text-unit-held))] [&_small]:text-muted-foreground",
 );
 
 export const stripButton = cva(
