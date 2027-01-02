@@ -181,6 +181,22 @@ describe("an answer that says a service is silent", () => {
     stop();
   });
 
+  it("replaces the failure it follows: the server is back, the service is not yet", async () => {
+    const client = createQueryClient();
+    const stop = installReadRecovery(client, around(), () => 0);
+    const key = ["/api/v1/playback/now"];
+    let ask = async (): Promise<unknown> => { throw DOWN; };
+    await client.prefetchQuery({ queryKey: key, queryFn: () => ask() });
+    ask = async () => ({ plex: "away" });
+    await vi.advanceTimersByTimeAsync(FIRST_AGAIN_MS);
+    expect(client.getQueryState(key)).toMatchObject({ status: "success", data: { plex: "away" } });
+
+    ask = async () => ({ plex: "heard" });
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS);
+    expect(client.getQueryData(key)).toEqual({ plex: "heard" });
+    stop();
+  });
+
   it("is not one where the client was switched off", async () => {
     const client = createQueryClient();
     installReadRecovery(client, around(), () => 0);

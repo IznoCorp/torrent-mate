@@ -147,7 +147,8 @@ async function answers(client: QueryClient, query: Query): Promise<boolean> {
       client, queryKey: query.queryKey, signal: new AbortController().signal, meta: query.meta,
       pageParam: initialPageParam, direction: "forward",
     });
-    return !saysSilent(query.queryKey, answer);
+    // OVER A FAILURE, any answer is better than the failure: the screen then names the service that is silent.
+    return query.state.status === "error" || !saysSilent(query.queryKey, answer);
   } catch (failure) {
     return !isOutage(failure);
   }
