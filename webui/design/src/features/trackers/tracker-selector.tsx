@@ -16,6 +16,7 @@ import { trackerName } from "../../lib/tracker-name";
 import { useDownloads } from "./queries";
 import { sizeOf } from "../../lib/byte-size";
 import { roomOf, torrentFilters, torrentsInView, weightOf } from "./torrents-in-view";
+import { listedEntries } from "../../lib/client-answer";
 import { filterZone, pillBar, pillScroll } from "../../ui/variants";
 import { PillSelect } from "../../ui/pill-select";
 
@@ -29,7 +30,7 @@ export function TrackerSelector(): ReactElement {
   const state = useUiState();
   const filters = torrentFilters(state);
   const { tracker, obligation } = filters;
-  const entries = useDownloads().data?.downloads;
+  const entries = listedEntries(useDownloads().data);
   // THE FIGURE IS OF WHAT THE LIST SHOWS, both filters applied.
   const count = entries && torrentsInView(entries, filters).length;
   // FILTERING, THE SECOND PILL SAYS HOW MANY AND HOW MUCH: over, the room they give back; owed, the room they take.
