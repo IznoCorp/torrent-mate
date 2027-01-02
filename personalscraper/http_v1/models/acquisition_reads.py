@@ -20,7 +20,7 @@ from personalscraper.app.acquisition.owned_copy import OwnedCopy
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.recommendation_sources import SourceFact, SourceState
 from personalscraper.app.acquisition.releases import ReleaseOffer
-from personalscraper.app.acquisition.search import SearchedMedium, SearchPage
+from personalscraper.app.acquisition.search import SearchedMedium, SearchPage, ref_of
 from personalscraper.app.acquisition.suggestions import SuggestedMedium, SuggestionPage
 from personalscraper.conf.models._ranking import RankingBonuses, RankingConfig, RankingCriterion, ThresholdEntry
 from personalscraper.core.identity import MediaRef
@@ -262,13 +262,9 @@ class SearchResultModel(ContractModel):
         Returns:
             The body; a result whose provider id is not a number has no ``ids``.
         """
-        ref = None
-        if medium.provider_id > 0:
-            ref = (
-                MediaRef(tmdb_id=medium.provider_id)
-                if medium.provider == "tmdb"
-                else MediaRef(tvdb_id=medium.provider_id)
-            )
+        # BOTH IDS OF A SHOW ITS PROVIDER NAMES: a follow made under the other one is the same show, and with one id
+        # the screen read it as a show to add.
+        ref = ref_of(medium) if medium.provider_id > 0 else None
         return cls(
             title=medium.title,
             year=medium.year,
