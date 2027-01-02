@@ -20,7 +20,7 @@ import pytest
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
-from personalscraper.acquire.reconcile import reconcile_wanted
+from personalscraper.acquire.reconcile import ABSENT_SINCE, reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.app.errors import AppNotFound
@@ -481,6 +481,27 @@ def test_a_torrent_removed_event_is_emitted_for_each_entry(
         (_HASH_A, "c411", "removedHere"),
         (_HASH_B, None, "removedHere"),
     ]
+
+
+def test_only_a_download_removed_short_of_its_end_is_read_as_gone(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """The removal is said at once of one that ran; the watcher's proof is not waited for. A complete one says none."""
+    running = replace(_item(_HASH_A, _DOWNLOADS / "Running"), progress=0.4)
+    client = FakeClient([running, _item(_HASH_B, _DOWNLOADS / "Complete")])
+    bus, _ = events
+    removal = _removal(client, store, bus, tmp_path)
+
+    removal.remove(_HASH_A, False, "account:1")
+    removal.remove(_HASH_B, False, "account:1")
+
+    gone = store.download_readings.get(_HASH_A)
+    assert gone is not None and (gone.progress, gone.removed_at) == (0.4, _NOW)
+    assert store.download_readings.get(_HASH_B) is None
+    assert list(store.watch.get_marks(ABSENT_SINCE)) == [_HASH_A]
 
 
 def test_an_unknown_hash_is_not_found_and_nothing_is_touched(

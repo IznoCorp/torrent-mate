@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import { rightsOf } from "../../lib/rights";
-import { followCaption, followedNote } from "./follow-caption";
+import { followCaption, followedNote, followReasons } from "./follow-caption";
 import type { Follow } from "./types";
 
 const RIGHTS = rightsOf(undefined);
@@ -21,5 +21,15 @@ describe("the last line of a follow's row", () => {
     const searches = i18next.t("screens.acquisition.searchesMany", { count: 13 });
     expect(followCaption(FOLLOW, RIGHTS, NEXT)).not.toContain(searches);
     expect(followedNote(FOLLOW, RIGHTS)).toContain(searches);
+  });
+});
+
+describe("a follow whose download left before it was filed", () => {
+  beforeEach(async () => { await i18next.changeLanguage("en"); });
+
+  it("says the download is gone, and never that the search found nothing", () => {
+    const gone = { ...FOLLOW, kind: "movie", searches: 1, grabFailed: "gone_from_client" } as Follow;
+    expect(followReasons(gone, null)).toContain(i18next.t("screens.acquisition.grabFailed.gone_from_client"));
+    expect(followReasons(gone, null)).not.toContain(i18next.t("surfaces.card.searchVerdictBare"));
   });
 });
