@@ -413,8 +413,5 @@ torrent-mate#173, torrent-mate#175 and torrent-mate#176 are still open.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod
   existed; missing: a measurement on a normal day, and of the preprod.
-- **Everything he reports is noted and corrected, never forgotten** (2026-09-29). The rule is
-  `BUGS.md`'s (« enters here the same day, in their words »); missing: the two testers' reports left
-  « taken » since October closed or entered.
 - **Not asked by him, listed by the earlier sessions:** admin impersonation,
   pausing one download from a screen.
