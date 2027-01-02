@@ -371,6 +371,9 @@ class PlexRemote(PlexClient):
     def end_playback(self, device: str, session_id: str, reason: str) -> Sent:
         """Have the server end a playback.
 
+        Plex documents the call as a POST (developer.plex.tv, « Terminate a session »); ``python-plexapi`` sends a
+        GET. The documented one goes first, and the other where it is not taken.
+
         Args:
             device: The device that plays it.
             session_id: The session.
@@ -380,7 +383,11 @@ class PlexRemote(PlexClient):
             What became of it.
         """
         self._guard(device)
-        return self._send("GET", "/status/sessions/terminate", {"sessionId": session_id, "reason": reason})[0]
+        asked = {"sessionId": session_id, "reason": reason}
+        sent = self._send("POST", "/status/sessions/terminate", asked)[0]
+        if sent in (Sent.REFUSED, Sent.GONE):
+            sent = self._send("GET", "/status/sessions/terminate", asked)[0]
+        return sent
 
     # -- The queue ------------------------------------------------------------------
 

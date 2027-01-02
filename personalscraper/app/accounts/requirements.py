@@ -250,6 +250,8 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "playOnDevice": holds(Right.PLAYBACK_COMMAND),
         "changeRemoteQueue": holds(Right.PLAYBACK_COMMAND),
         "stopPlayback": holds(Right.PLAYBACK_STOP),
+        # Starting on another player, then ending the first: the service asks ``playback.stop`` too.
+        "continuePlayback": holds(Right.PLAYBACK_COMMAND),
     }
 )
 

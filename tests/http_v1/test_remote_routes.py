@@ -21,6 +21,7 @@ _ACTS = (
     ("/remote/devices/1/commands", {"verb": "pause", "expects": {}}),
     ("/remote/devices/1/play", {"medium": {"provider": "tmdb", "providerId": "42"}, "kind": "movie", "scope": "film"}),
     ("/remote/devices/1/queue", {"act": "shuffle", "expectsVersion": 1}),
+    ("/remote/devices/2/continue", {"fromDevice": 1, "message": "bye"}),
     ("/playback/now/play-1/stop", {"message": "bye"}),
 )
 
@@ -40,6 +41,15 @@ def test_with_the_remote_off_every_act_is_refused(
     answer = v1_client(rights=_COMMAND).post(path, json=body)
 
     assert (answer.status_code, answer.json()["code"]) == (409, "remote.off")
+
+
+def test_moving_a_playback_needs_the_stop_right_too(v1_client: Callable[..., TestClient]) -> None:
+    """Command alone starts elsewhere and could not end the first one: refused whole."""
+    client = v1_client(rights=frozenset({Right.PLAYBACK_COMMAND}))
+
+    answer = client.post("/remote/devices/2/continue", json={"fromDevice": 1, "message": "bye"})
+
+    assert (answer.status_code, answer.json()["code"]) == (403, "right.missing")
 
 
 def test_with_the_remote_off_no_device_is_listed(v1_client: Callable[..., TestClient]) -> None:

@@ -24,8 +24,8 @@ from typing import Final, Literal
 from personalscraper.api.plex_playback import PlexPlayback, PlexPlayer
 from personalscraper.api.plex_remote import PlexQueue, PlexRemote, PlexTimeline, Sent
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.accounts.rights import Right
+from personalscraper.app.accounts.authorise import authorise, requires
+from personalscraper.app.accounts.rights import Right, holds
 from personalscraper.app.errors import (
     AppBadRequest,
     AppConflict,
@@ -41,6 +41,7 @@ from personalscraper.app.playback.service import PlaybackView
 from personalscraper.app.playback.shelf import PlexShelf
 from personalscraper.app.remote.abilities import QUEUE_CHANGE, Abilities
 from personalscraper.app.remote.choosing import Chooser, Scope
+from personalscraper.app.remote.continuing import carried, seen_playing
 from personalscraper.app.remote.model import (
     Chapter,
     LastAct,
@@ -79,6 +80,7 @@ _PLAIN: Final = {Verb.PLAY: "play", Verb.PAUSE: "pause", Verb.STOP: "stop"}
 type Order = Literal["aired", "random"]
 type QueueAct = Literal["add", "remove", "move", "shuffle", "stopAfter", "order"]
 type Expects = tuple[str | None, str | None]
+type Continued = Literal["moved", "both"]
 
 
 def _refusal(kind: type[AppRefusal], code: RefusalCode, detail: str) -> AppRefusal:
@@ -132,6 +134,7 @@ class RemoteService:
         bus: EventBus,
         clock: Callable[[], float] = time.time,
         shelf: PlexShelf | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Keep what is read and what acts.
 
@@ -144,6 +147,7 @@ class RemoteService:
             bus: Where a move is said.
             clock: Epoch seconds.
             shelf: Finds films and episodes in Plex; one over ``plex`` by default.
+            sleep: Waits between two askings of a player that is starting.
         """
         self._store = store
         self._reads = reads
@@ -152,6 +156,7 @@ class RemoteService:
         self._may = may_command
         self._bus = bus
         self._clock = clock
+        self._sleep = sleep
         self._listing = threading.Lock()
         self._players: dict[str, PlexPlayer] = {}
         self._listed_at: float | None = None
@@ -413,6 +418,84 @@ class RemoteService:
         _taken(sent)
         self._note(actor, row, Verb.STOP)
 
+    @requires("continuePlayback")
+    def continue_on(
+        self,
+        actor: Actor,
+        device_id: int,
+        source_id: int,
+        *,
+        message: str,
+        expects: str | None = None,
+        replaces: str | None = None,
+        play_id: str | None = None,
+    ) -> Continued:
+        """Start on one player what another plays, at the same place, then end it on the other.
+
+        The new player starts first, and the old playback is ended only once the new one is seen playing it.
+
+        Args:
+            actor: Who moves it.
+            device_id: The player it goes to.
+            source_id: The one that plays it.
+            message: What the old one's screen says.
+            expects: The item the person was looking at on the old one, when they read its remote.
+            replaces: The item the new one plays that this takes the place of.
+            play_id: The playback the person was looking at, when they read it among what plays.
+
+        Returns:
+            ``moved``; ``both`` when the old one could not be ended.
+
+        Raises:
+            AppRefusal: As :meth:`play`; ``right.missing`` without ``playback.stop``, ``request.invalid`` for one
+                player at both ends, ``playback.ended`` when nothing plays on the old one,
+                ``remote.not_started`` when the new one is never seen playing it (the old one plays on).
+        """
+        authorise(actor, holds(Right.PLAYBACK_STOP))
+        if source_id == device_id:
+            raise _refusal(AppBadRequest, RefusalCode.REQUEST_INVALID, "It already plays there.")
+        remote, row = self._target(device_id)
+        source = self._source(actor, source_id, play_id)
+        first, second = sorted((device_id, source_id))
+        with self._lock(first), self._lock(second):
+            player = self._player(row)
+            line = None
+            if self._commanded_here(source) and source.machine_id in self._listed():
+                line = remote.timeline(source.machine_id)[1]
+            if expects is not None and (line is None or self._screen.name_of(line) != expects):
+                raise _refusal(AppConflict, RefusalCode.REMOTE_MOVED, "The device plays something else.")
+            sessions = None if self._plex is None else self._plex.sessions()
+            session = next((one for one in sessions or [] if one.player_id == source.machine_id), None)
+            if line is None and session is None:
+                if sessions is None:
+                    raise _refusal(AppUnavailable, RefusalCode.REMOTE_NO_ANSWER, "Plex did not answer.")
+                raise _refusal(AppNotFound, RefusalCode.PLAYBACK_ENDED, "This playback has ended.")
+            if line is None and session is not None and session.kind not in ("movie", "episode"):
+                raise _refusal(AppConflict, RefusalCode.REMOTE_NOT_ACCEPTED, "Only a video goes to another player.")
+            before = self._line(remote, row)
+            if before is not None and replaces != self._screen.name_of(before):
+                raise _refusal(AppConflict, RefusalCode.REMOTE_MOVED, "The device already plays something.")
+            what = carried(remote, source.machine_id, line, session, most=_QUEUE_MOST)
+            sent = start(remote, row.machine_id, player, what.keys, offset=what.position_ms)
+            self._abilities.answered(row, "playMedia", sent)
+            _taken(sent)
+            self._lines.pop(row.machine_id, None)
+            there = seen_playing(remote, row.machine_id, what.keys[0], before, sleep=self._sleep)
+            if there is None:
+                raise _refusal(AppConflict, RefusalCode.REMOTE_NOT_STARTED, "The device never played it.")
+            self._forget_cut(row)
+            self._same_tracks(remote, row, there, what.audio_id, what.subtitle_id)
+            self._note(actor, row, Verb.PLAY)
+            if session is None or not session.session_id:
+                return "both"
+            sent = remote.end_playback(source.machine_id, session.session_id, message)
+            self._abilities.answered(source, "terminate", sent)
+            # A session the server no longer holds has ended.
+            if sent not in (Sent.ACCEPTED, Sent.GONE):
+                return "both"
+            self._note(actor, source, Verb.STOP)
+            return "moved"
+
     @requires("playOnDevice")
     def play(
         self,
@@ -558,6 +641,63 @@ class RemoteService:
         return self._remote_of(actor, self._device(device_id))
 
     # -- Within --------------------------------------------------------------------------
+
+    def _source(self, actor: Actor, device_id: int, play_id: str | None) -> DeviceRow:
+        """Give the player a playback is taken from, refusing one the reader may not end or may not see.
+
+        Without ``playback.view`` it is a television of the remote alone, as :meth:`read_remote` shows it.
+
+        Args:
+            actor: Who moves it.
+            device_id: The player.
+            play_id: The playback named among what plays.
+
+        Returns:
+            It.
+
+        Raises:
+            AppRefusal: ``remote.device_gone``, ``remote.not_listed``, ``playback.ended``.
+        """
+        row = self._device(device_id)
+        # A phone is never commanded, and its playback is still ended: Plex's server does it.
+        if not self._may(row.machine_id):
+            raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device is not commanded here.")
+        if not actor.holds(Right.PLAYBACK_VIEW):
+            self._listed_here(row)
+            there = self._playing_on(row)
+            away = there is not None and there.viewing.at_home is False
+            if away or (row.machine_id not in self._listed() and row.listed_at is None):
+                raise _refusal(AppForbidden, RefusalCode.REMOTE_NOT_LISTED, "This device cannot be commanded.")
+        if play_id is not None:
+            people = self._reads.visible(actor)
+            if not any(
+                one.play_id == play_id and one.viewing.device_id == row.id and one.viewing.person_id in people
+                for one in self._store.playback.now()
+            ):
+                raise _refusal(AppNotFound, RefusalCode.PLAYBACK_ENDED, "This playback has ended.")
+        return row
+
+    def _same_tracks(
+        self, remote: PlexRemote, row: DeviceRow, line: PlexTimeline, audio_id: int | None, subtitle_id: int | None
+    ) -> None:
+        """Put on a player the language and the subtitles of the one it took over, where it takes them.
+
+        Args:
+            remote: What acts.
+            row: The player.
+            line: What it says it plays.
+            audio_id: The audio stream to play.
+            subtitle_id: The subtitle stream to show; 0 for none.
+        """
+        controls = self._abilities.controls(row, line)
+        wanted = (
+            (Verb.AUDIO, "audioStreamID", audio_id, line.audio_id),
+            (Verb.SUBTITLES, "subtitleStreamID", subtitle_id, line.subtitle_id or 0),
+        )
+        for verb, name, value, shown in wanted:
+            if value is not None and value != shown and verb in controls:
+                sent = remote.command(row.machine_id, "setStreams", {name: str(value)})
+                self._abilities.answered(row, "setStreams", sent, verb=verb)
 
     def _followed(self, remote: PlexRemote, row: DeviceRow, queue: PlexQueue, *, cut: bool, moved: bool) -> None:
         """Have a device take up its changed queue.
