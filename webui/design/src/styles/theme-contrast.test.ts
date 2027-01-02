@@ -4,6 +4,7 @@
 // of the tone over the card). A media sheet's fact value paints its chip's word muted, whatever the chip's tone: on
 // the success and warning grounds it read 4.46 and 4.22.
 import { describe, expect, it } from "vitest";
+import { connectionNotice } from "../ui/variants/layout";
 // @ts-expect-error -- this project types no Node module; vitest runs in Node, and a CSS import reads empty here.
 import { readFileSync } from "node:fs";
 
@@ -51,6 +52,16 @@ describe("the light theme's words", () => {
     "reads the %s word at 4.5:1 on a card", (tone) => {
       expect(contrast(`${tone}-text`, "card")).toBeGreaterThanOrEqual(4.5);
     });
+});
+
+describe("the notice of a lost connection", () => {
+  it.each([["dark", dark], ["light", light]])("reads at 4.5:1 on its tint in the %s theme", (_, theme) => {
+    const ground = token("danger", theme).map((v, at) =>
+      linear(0.12 * encoded(v) + 0.88 * encoded(token("background", theme)[at])));
+    const [word, under] = [luminance(token("danger-text", theme)), luminance(ground)];
+    expect((Math.max(word, under) + 0.05) / (Math.min(word, under) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    expect(connectionNotice({ condition: "lost" })).toMatch(/text-danger-text(?![\w-])/);
+  });
 });
 
 /* A SIGNAL IS NOT AN INK. The mark's amber, green and orange are made for a dot or a fill: as words on white they read
