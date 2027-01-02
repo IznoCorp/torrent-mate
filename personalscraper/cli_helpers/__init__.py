@@ -146,11 +146,11 @@ def _format_validation(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
-def _told(label_key: str, event: str, message: str) -> typer.Exit:
+def _told(label: str, event: str, message: str) -> typer.Exit:
     """Say on the console why a command stops, and keep it in the log.
 
     Args:
-        label_key: The key of the words before the reason.
+        label: The words before the reason.
         event: The log's event.
         message: The reason.
 
@@ -159,7 +159,7 @@ def _told(label_key: str, event: str, message: str) -> typer.Exit:
     """
     get_logger("cli").error(event, message=message)
     # The reason is text, never markup: « [missing_credentials] » would vanish as a style.
-    state["console"].print(Text.assemble((t(label_key), "red"), " ", message))
+    state["console"].print(Text.assemble((label, "red"), " ", message))
     return typer.Exit(1)
 
 
@@ -178,12 +178,12 @@ def handle_cli_errors(func: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return func(*args, **kwargs)
         except ValidationError as exc:
-            raise _told("cli_core.helpers.config_error_label", "config_error", _format_validation(exc)) from exc
+            raise _told(t("cli_core.helpers.config_error_label"), "config_error", _format_validation(exc)) from exc
         except (RegistryConfigError, TrackerConfigError) as exc:
             reason = "; ".join(f"{one.provider}: {one.message}" for one in exc.issues)
-            raise _told("cli_core.helpers.config_error_label", "config_error", reason) from exc
+            raise _told(t("cli_core.helpers.config_error_label"), "config_error", reason) from exc
         except ApiError as exc:
-            raise _told("cli_core.helpers.service_error_label", "service_error", str(exc)) from exc
+            raise _told(t("cli_core.helpers.service_error_label"), "service_error", str(exc)) from exc
 
     return wrapper
 
