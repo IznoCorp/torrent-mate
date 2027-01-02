@@ -42,9 +42,9 @@
     "rescrape_disk_help": "Refresh only this disk",
     "rescrape_episodes_kept": "{{title}}: {{number}} video file(s) left as they are — the catalogue lists no episode for them: {{files}}. Nothing was renamed or deleted for them.",
     "rescrape_help": "Refresh the metadata of library items via TMDB/TVDB.\n\nOnly repairs what is broken per item: missing NFO, missing artwork,\nunrenamed episodes. Items already conforming are skipped.\n\nWhen ``--item-id`` is given, exactly that item is targeted by indexer DB\nlook-up, whether it needs it or not, so that items with a\nvalid NFO can still be refreshed.  Requires the indexer DB to be\nconfigured.  Mutually exclusive with ``--disk`` and ``--category``.\n\nExamples:\n    personalscraper library-rescrape --dry-run\n    personalscraper library-rescrape --only artwork\n    personalscraper library-rescrape --disk {{disk_id}} --max-items 50\n    personalscraper library-rescrape --interactive\n    personalscraper library-rescrape --item-id 1600",
-    "rescrape_id_mismatch": "{{title}}: nothing was rewritten — the stored id names “{{fetched}}” ({{fetchedYear}}), not this folder. Fix its identification from its page.",
-    "rescrape_id_mismatch_no_title": "{{title}}: nothing was rewritten — the stored id names a record with no readable title, not this folder. Fix its identification from its page.",
-    "rescrape_id_mismatch_no_year": "{{title}}: nothing was rewritten — the stored id names “{{fetched}}” (year unknown), not this folder. Fix its identification from its page.",
+    "rescrape_id_mismatch": "{{title}}: nothing was rewritten — the stored id names “{{fetched}}” ({{fetchedYear}}), not this folder. Fix its identification from its sheet.",
+    "rescrape_id_mismatch_no_title": "{{title}}: nothing was rewritten — the stored id names a record with no readable title, not this folder. Fix its identification from its sheet.",
+    "rescrape_id_mismatch_no_year": "{{title}}: nothing was rewritten — the stored id names “{{fetched}}” (year unknown), not this folder. Fix its identification from its sheet.",
     "rescrape_item_help": "Refresh the metadata of exactly one library item via TMDB/TVDB, live.\n\nThe per-medium twin of ``library-rescrape --item-id``: no dry run, no filter,\nwhether the item needs it or not. It holds the right to write itself (exit 3\nwhen another writer holds it, the code the maintenance runner re-queues on).\n\nExamples:\n    personalscraper library-rescrape-item 1600",
     "rescrape_item_id_help": "The indexer DB id of the item to refresh.",
     "rescrape_summary": "{{fixed_label}} {{fixed}}  {{skipped_label}} {{skipped}}  {{errors_label}} {{errors}}  {{total}}",
@@ -104,7 +104,7 @@
     "release_orphans_count": "release_orphans_count: {{value}}",
     "relink_applied": "{{label}} linked={{linked}}, unmatched={{unmatched}}, span_repaired={{span_repaired}}, rebound={{rebound}}, errors={{errors}}",
     "relink_apply_help": "Persist link updates (default: dry-run)",
-    "relink_command_help": "Relink ``media_file`` rows whose ``release_id`` is NULL.\n\nWalks every ``media_file`` row with ``release_id IS NULL AND\ndeleted_at IS NULL`` and replays\n:func:`~personalscraper.indexer.release_linker.link_file_to_release`\nagainst the file's absolute path. The function resolves the owning\nitem via the same dispatch_path / title / title-year strategies the\nenrich pass uses, so this is a self-healing recovery for files that\nwere inserted before their item was dispatched (cold Stage A) or\nafter a release_linker bug left the link behind.\n\nIt also re-links the show files a season directory holds that sit on the\nshow's item-level release while their name now reads as an episode\n(« Saison 1934/S1934E06 »), and prints one line per show: the files it\nrebinds and the episode rows it creates.\n\nOutput is the count of (linked, unmatched, errored) files. Use\n``--apply`` to commit; ``--dry-run`` or the default no-flag mode\nreports the same numbers without touching the database.\n\nExamples:\n    personalscraper library-relink\n    personalscraper library-relink --dry-run\n    personalscraper library-relink --apply",
+    "relink_command_help": "Relink ``media_file`` rows whose ``release_id`` is NULL.\n\nWalks every ``media_file`` row with ``release_id IS NULL AND\ndeleted_at IS NULL`` and replays\n:func:`~personalscraper.indexer.release_linker.link_file_to_release`\nagainst the file's absolute path. The function resolves the owning\nitem via the same dispatch_path / title / title-year strategies the\nenrich pass uses, so this is a self-healing recovery for files that\nwere inserted before their item was dispatched (cold Stage A) or\nafter a release_linker bug left the link behind.\n\nIt also re-links the show files a season directory holds that sit on the\nshow's item-level release while their name now reads as an episode\n(“Saison 1934/S1934E06”), and prints one line per show: the files it\nrebinds and the episode rows it creates.\n\nOutput is the count of (linked, unmatched, errored) files. Use\n``--apply`` to commit; ``--dry-run`` or the default no-flag mode\nreports the same numbers without touching the database.\n\nExamples:\n    personalscraper library-relink\n    personalscraper library-relink --dry-run\n    personalscraper library-relink --apply",
     "relink_config_help": "Path to config.json5 or config dir",
     "relink_dry_run": "{{label}} would link={{linked}}, unmatched={{unmatched}}, span_repaired={{span_repaired}}, rebound={{rebound}}, errors={{errors}}",
     "relink_dry_run_help": "Preview mode (explicit alias for the default behaviour). Report what would be linked without writing to the database. Mutually exclusive with --apply.",
@@ -168,7 +168,7 @@
     "tracks": {
       "table_missing": "media_stream or unread_video table missing (pre-migration database)",
       "none": "Every video in place has its tracks read",
-      "found": "{{number}} video(s) in place with no track read, so with no quality nor language shown; {{given_up}} of them are no longer tried until their file changes, the others are taken again by the next reading (library-index --mode enrich)"
+      "found": "{{number}} video(s) in place with no track read, so with no quality or language shown; {{given_up}} of them are no longer tried until their file changes, the others are taken again by the next reading (library-index --mode enrich)"
     },
     "filings": {
       "skip": "No data directory: the filings that wait were not counted",
@@ -228,7 +228,7 @@
       "none": "No cut, damaged or too short video among those read.",
       "found": "{{number}} incomplete video(s). Look at them, then ask for them again.",
       "unread": "{{number}} video(s) could not be read for now.",
-      "not_all": "Only the files the index points at were read: add --read-videos to read them all (several hours).",
+      "not_all": "Only the files the index marks as suspect were read: add --read-videos to read them all (several hours).",
       "one": "{{path}}: {{fault}}",
       "empty_part": "a part of it is empty",
       "cut": "stops before its end",
@@ -369,7 +369,7 @@
     "release_group_artifact": "Empty folders left behind by torrent releases"
   },
   "recategorize": {
-    "command_help": "List the filed media today's rules would file in another category, and move the ones named.\n\nWithout --only nothing is selected: the misfiled media are listed by « from → to ». --apply moves the selected ones: the folder is renamed on its disk, never copied, merged or deleted. --undo takes the last move back.",
+    "command_help": "List the filed media today's rules would file in another category, and move the ones named.\n\nWithout --only nothing is selected: the misfiled media are listed by “from → to”. --apply moves the selected ones: the folder is renamed on its disk, never copied, merged or deleted. --undo takes the last move back.",
     "only_help": "A medium to move, provider:id, such as tvdb:12345 (repeatable, or comma-separated).",
     "apply_help": "Move (default: dry run).",
     "undo_help": "Take the last move back (with --apply).",
@@ -399,7 +399,7 @@
       "index_owed": "the index is still owed work on this folder, run it again later",
       "journey": "a download or a filing of this medium is under way",
       "locked": "another operation is under way on the folder or the index, run it again afterwards",
-      "no_country": "an animation whose country neither its sheet nor a provider says",
+      "no_country": "an animated title whose country neither its sheet nor any provider gives",
       "no_genre": "its sheet holds no genre",
       "no_rule": "no rule chooses its current category, so a person did",
       "no_sheet": "its folder holds no readable sheet",
@@ -407,7 +407,7 @@
       "nothing_to_undo": "there is no move to take back",
       "other_disk": "the target category is on another disk: nothing is copied from one disk to another",
       "outside_sandbox": "the folder is outside this environment's own roots",
-      "pending": "a move was cut half way, --apply finishes it",
+      "pending": "a move was interrupted half way, --apply finishes it",
       "record_unreadable": "a move's record cannot be read: nothing is moved until it is",
       "records_unreadable": "what is recorded of the library cannot be read",
       "rule_unread": "a rule on the source's path or on keywords, which are not kept, may be why it is here",
@@ -423,7 +423,7 @@
     }
   },
   "name_subtitles": {
-    "command_help": "Give the library's subtitles the names Plex reads: beside their video, with their language.\n\nA subtitle left in its Subs/ folder is attached to nothing, and a name with no language shows as « Unknown ». No video is touched, nothing is replaced. Dry run unless ``--apply``.",
+    "command_help": "Give the library's subtitles the names Plex reads: beside their video, with their language.\n\nA subtitle left in its Subs/ folder is attached to nothing, and a name with no language shows as “Unknown”. No video is touched, nothing is replaced. Dry run unless ``--apply``.",
     "apply_help": "Give the names (default: dry run).",
     "silent_line": "{{file}} → {{name}} (its language could not be read)",
     "kept_line": "{{file}} keeps its name: {{reason}}",
@@ -484,7 +484,7 @@
       "mixed": "the best copy overall scores lower on one episode",
       "audio_language_lost": "a copy to delete holds an audio language the best one lacks",
       "french_subtitle_lost": "a copy to delete may hold a French subtitle, and the best one has neither it nor French audio",
-      "lesser_heavier": "a copy with a lower score, or one of its episodes, is heavier than the best one: the choice is yours",
+      "lesser_heavier": "a copy with a lower score, or one of its episodes, is larger than the best one: the choice is yours",
       "seed_owed": "a copy to delete still owes seeding",
       "ranges_differ": "one file covers several episodes and another does not cover the same ones",
       "name_unsure": "a name does not say for certain which episodes it holds",

@@ -6,11 +6,11 @@
   "remote": {
     "off": "The remote is off.",
     "device_gone": "The device is not there any more.",
-    "not_listed": "This device is not commanded here.",
-    "moved": "What was expected has changed.",
-    "not_accepted": "The device did not take the command.",
+    "not_listed": "This device cannot be controlled from here.",
+    "moved": "Playback has changed in the meantime.",
+    "not_accepted": "The device did not accept the command.",
     "no_answer": "The device did not answer in time.",
-    "episode_needed": "Who watches is not known: choose an episode."
+    "episode_needed": "It is not known who is watching: choose an episode."
   },
   "request": {
     "invalid": "The request is invalid.",
@@ -19,7 +19,7 @@
     "in_progress": "The request carrying this idempotency key is still running."
   },
   "route": {
-    "unknown": "No operation answers this request."
+    "unknown": "No operation matches this request."
   },
   "internal": "The command failed unexpectedly; see the log.",
   "auth": {
@@ -27,7 +27,7 @@
     "refused": "The sign-in was refused.",
     "plex_only": "This account signs in with Plex: it has no password here.",
     "rate_limited": "Too many failed attempts; try again later.",
-    "access_disabled": "This account's access is cut: an Admin gives it back in Accounts.",
+    "access_disabled": "This account's access is cut: an Admin restores it in Accounts.",
     "account_deleted": "This session's account was deleted.",
     "password_reset": "This account's password was changed by an administrator."
   },
@@ -45,56 +45,56 @@
     "email_taken": "An account already has this e-mail.",
     "admin_untouchable": "Only an Admin changes an Admin account or gives the Admin role.",
     "last_admin": "No account would be left on the Admin role: nothing was changed.",
-    "access_admin_only": "Only an Admin cuts or gives back an account's access.",
-    "profiles_admin_only": "Only an Admin sets the shared Plex profiles.",
+    "access_admin_only": "Only an Admin cuts or restores an account's access.",
+    "profiles_admin_only": "Only an Admin can set the shared Plex profiles.",
     "profile_unknown": "This Plex profile cannot be shared.",
     "owner_access": "The server owner's access is never cut.",
     "own_access": "An Admin cannot cut their own access.",
-    "delete_admin_only": "Only an Admin deletes an account.",
+    "delete_admin_only": "Only an Admin can delete an account.",
     "owner_delete": "The server owner's account is never deleted.",
     "own_delete": "An Admin cannot delete their own account.",
     "admin_owner_only": "Only the server's owner gives the Admin role.",
     "owner_admin": "The server owner's account never leaves the Admin role."
   },
   "media": {
-    "not_found": "No media answers this provider id.",
+    "not_found": "No media matches this provider id.",
     "ambiguous": "Several library rows or folders hold this provider id: settle the duplicate before deleting; nothing was deleted.",
     "outside_sandbox": "Refresh refused: this media's folders are outside this environment's folders; nothing was asked."
   },
   "acquisition": {
-    "not_found": "This acquisition is unknown: no follow and no request you can see bears this identifier.",
-    "not_requester": "This acquisition is not yours: only those who asked for it set it.",
-    "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
+    "not_found": "This acquisition is unknown: no follow and no request you can see has this ID.",
+    "not_requester": "This acquisition is not yours: only those who requested it can change its settings.",
+    "follow_shared": "Other accounts follow this title too: each account can only pause it for itself.",
     "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
-    "release_chosen": "A release has just been chosen for “{{title}}”: it is being fetched. Yours was not requested.",
+    "release_chosen": "A release has just been chosen for “{{title}}”: it is being grabbed. Yours was not requested.",
     "held": "“{{title}}” is already in the library: nothing was downloaded again.",
     "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
-    "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+    "nothing_sought": "Nothing is waiting to be searched for on this title: no search was started.",
     "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
     "still_arriving": "Its download is still awaited: nothing has changed.",
-    "now_followed": "This title is followed now: its request is not dropped alone. To stop, remove it from your follows.",
+    "now_followed": "This title is followed now: you cannot drop just the request. To stop, remove it from your follows.",
     "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
     "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
   },
   "follow": {
-    "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
-    "ambiguous": "One identifier designates several follows: settle the duplicate before changing it.",
+    "not_restorable": "Nothing was removed for this title: there is nothing to put back.",
+    "ambiguous": "One identifier refers to several follows: settle the duplicate before changing it.",
     "paused": "This follow is paused: no search was started. Resume it to search for it.",
     "not_released": "This film is not out yet: no release can exist, no search was started. It will be searched once it is out.",
     "complete": "This show has ended and the library already has every episode: there is nothing to follow. If a new season is announced, you can add it."
   },
   "replacement": {
-    "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
+    "film_only": "Only films can be replaced: a show gets the episodes it lacks through its follow.",
     "not_held": "The library does not hold this film: there is nothing to replace.",
-    "already_asked": "A replacement of this film is already asked: it runs until the new version is filed.",
-    "not_better": "This film is already in the library, in {{held}}: only a higher quality can be asked for again.",
-    "quality_unknown": "The quality of the film in place is not known: nothing can be told to be higher. Nothing was asked for.",
+    "already_asked": "A replacement of this film has already been requested: it runs until the new version is filed.",
+    "not_better": "This film is already in the library, in {{held}}: you can only request a higher quality.",
+    "quality_unknown": "The quality of the film in place is not known: nothing can be told to be higher. Nothing was requested.",
     "ownership_unknown": "The library could not say whether it holds this film: nothing was asked."
   },
   "ratio": {
     "off": "RWK is off: nothing was queued.",
     "no_tracker": "No tracker is switched on for RWK: nothing was queued.",
-    "candidate_not_found": "This version is no longer in the list: look again."
+    "candidate_not_found": "This version is no longer in the list: search again."
   },
   "rule": {
     "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
@@ -102,17 +102,17 @@
     "too_many": "You already have {{count}} rules, the most allowed: delete one to create another."
   },
   "suggestion": {
-    "not_found": "No suggestion answers this identifier: nothing was changed."
+    "not_found": "No suggestion matches this identifier: nothing was changed."
   },
   "run": {
-    "not_found": "No run answers this identifier: nothing was read."
+    "not_found": "No run matches this identifier: nothing was read."
   },
   "staging": {
-    "not_in_tunnel": "No run carries this folder: there is nothing to resume.",
+    "not_in_tunnel": "No run is handling this folder: there is nothing to resume.",
     "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
     "place_taken": "A folder of the same name already holds that place: nothing was moved.",
-    "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
-    "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it.",
+    "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent for a decision.",
+    "in_tunnel": "A process is handling this folder: wait for it to finish or abandon it before reclassifying it.",
     "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in.",
     "folder_gone": "The folder is no longer in the sorting area: there is nothing left to remove from it.",
     "unreadable": "The sorting area could not be read: nothing changed. Check that its disk is plugged in."
@@ -124,13 +124,13 @@
   "library": {
     "correction_gone": "This correction no longer stands: it was undone, closed, or has left the list. Nothing changed.",
     "file_not_waiting": "This file is no longer waiting: it was renamed, accepted, or has left the list. Nothing changed.",
-    "correction_refused": "This file cannot be renamed so: nothing changed.",
-    "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+    "correction_refused": "This file cannot be renamed like this: nothing changed.",
+    "folder_unreadable": "One of this title's folders cannot be read in full: nothing was done.",
     "kept_video_unsound": "A video of the folder to keep is damaged, unreadable or has changed since it was analysed: nothing was deleted.",
-    "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
+    "folders_changed": "The folders of this title changed since they were shown: nothing was done. Check them again, then decide.",
     "locked": "The pipeline holds the library: try again when the run ends; nothing was deleted.",
-    "disk_away": "The disk “{{disk}}” is not connected: this medium cannot be corrected for now. Nothing changed.",
-    "id_elsewhere": "“{{title}}” is already this medium in the library, in the folder “{{folder}}”: nothing changed. Correct or delete that other folder first, or choose another medium.",
+    "disk_away": "The disk “{{disk}}” is not connected: this title cannot be corrected for now. Nothing changed.",
+    "id_elsewhere": "“{{title}}” is already this title in the library, in the folder “{{folder}}”: nothing changed. Correct or delete that other folder first, or choose another title.",
     "obligations_unreadable": "The seeding obligations cannot be read: nothing was deleted while what a tracker is still owed is unknown.",
     "unavailable": "The library index (library.db) is unreadable or absent; nothing was read or changed."
   },
@@ -159,7 +159,7 @@
     "server_unreachable": "The Plex server did not answer; try again later.",
     "not_configured": "No Plex server is configured on this installation.",
     "token_refused": "plex.tv refused the sign-in; start it again.",
-    "pin_unknown": "No Plex sign-in started in this browser answers this request; start it again.",
+    "pin_unknown": "No Plex sign-in started in this browser matches this request; start it again.",
     "pin_expired": "The Plex sign-in expired; start it again."
   },
   "session": {
@@ -180,27 +180,27 @@
   },
   "journey": {
     "ended": "This journey has ended: nothing moves it again.",
-    "filed": "This journey's medium is filed: it is not identified again.",
-    "not_at_plex": "This journey waits on no Plex match.",
+    "filed": "This title is already filed in the library: it is not identified again here.",
+    "not_at_plex": "This journey no longer awaits an answer about the Plex match.",
     "not_closed": "This journey is not closed: there is no closure to mark seen.",
     "running": "This journey is running: it is abandoned once it stops.",
     "not_filed": "This journey's medium is not filed: its staged folder is discarded instead.",
     "year_not_awaited": "This journey waits on no year: another cause blocks it, or it goes on.",
-    "audio_not_awaited": "This journey asks nothing about its files, or no longer.",
+    "audio_not_awaited": "This journey is not asking anything about its files (any more).",
     "nothing_to_confirm": "Plex shows no item for this folder: there is no match to confirm.",
     "plex_match_changed": "Plex shows another match than the one you answered."
   },
   "tunnel": {
-    "medium_filed": "The tunnel's medium is filed: it left the staging."
+    "medium_filed": "The tunnel's medium is filed: it left the sorting area."
   },
   "decision": {
-    "not_found": "No decision answers this id.",
+    "not_found": "No decision matches this id.",
     "not_pending": "This decision is already settled.",
-    "not_settled": "This decision is not settled so: no operator resolved it, or it still waits.",
+    "not_settled": "This decision is not settled that way: no operator resolved it, or it still waits.",
     "started": "The tunnel carrying this decision's medium has started its identification.",
-    "filing": "The medium is being filed: it is corrected once it is in the library.",
-    "folder_taken": "The medium's library folder is another decision's.",
-    "medium_gone": "No tunnel and no staged folder carries this decision's medium."
+    "filing": "The title is being filed: it is corrected once it is in the library.",
+    "folder_taken": "The title's library folder is another decision's.",
+    "medium_gone": "Nothing being processed and no folder of the sorting area holds this decision's title."
   },
   "tracker": {
     "not_found": "The configuration names no such tracker.",
@@ -212,17 +212,17 @@
     "client_unavailable": "The download client does not answer."
   },
   "cross_seed": {
-    "not_running": "This cross-seed no longer runs: nothing was cut.",
+    "not_running": "This cross-seed no longer runs: nothing was stopped.",
     "duplicate": "This cross-seed already waits, runs or is being worked on.",
     "engine_off": "The cross-seed engine is off: it searches and injects nothing.",
     "not_searchable": "This cross-seed cannot be searched: it is excluded or running, the download is not finished, or the tracker is off.",
-    "not_uploadable": "This cross-seed may not take that publication gesture.",
+    "not_uploadable": "This publishing action is not available for this cross-seed.",
     "already_published": "This tracker already took the publication: nothing was sent.",
     "unanswered": "The last publication had no answer: say first whether it is on the tracker.",
     "sheet_changed": "The sheet changed after it was read: nothing was sent.",
     "draft_exists": "This cross-seed already holds a draft: nothing was sent.",
     "no_draft": "This cross-seed holds no draft: nothing was deleted.",
-    "draft_missing": "The tracker does not have this draft: nothing was deleted.",
+    "draft_missing": "The tracker no longer has this draft: nothing was deleted.",
     "tracker_unavailable": "The tracker refused or did not answer: nothing changed."
   },
   "maintenance": {
@@ -248,7 +248,7 @@
     "started": "Too late to cancel: this request already started."
   },
   "quarantine": {
-    "not_returnable": "This item does not say which library folder it came from: it cannot be given back.",
-    "folder_gone": "The folder these files came from is no longer in its place: nothing was given back, they are still kept."
+    "not_returnable": "This item does not say which library folder it came from: it cannot be put back.",
+    "folder_gone": "The folder these files came from is no longer in its place: nothing was put back, they are still kept."
   }
 }

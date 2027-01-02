@@ -169,7 +169,7 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
         ),
         (
             StepReason(StepReasonCode.SCRAPE_SCRAPED, {"name": "X", "nfo": 1, "artwork": 3, "episodes": 0}),
-            "X: identified — sheet written, 3 artworks",
+            "X: identified — sheet written, 3 images",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_SCRAPED, {"name": "X", "nfo": 0, "artwork": 0, "episodes": 0}),
@@ -179,8 +179,8 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
             StepReason(
                 StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ProviderTitleUnreadableError"}
             ),
-            "X: the provider's title is corrupted: the medium was not processed rather than filed under a "
-            "damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
+            "X: the provider sent a corrupted title: nothing was processed, rather than filed under a "
+            "damaged name. If the other provider knows it, choosing it by hand with that provider's id will process it.",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ReadTimeout"}),
@@ -193,16 +193,16 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
         (
             StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "X", "errorClass": "OSError", "cause": "full"}),
             "X: its sheet could not be written in its folder. Its disk is full: free some space, "
-            "then run the step again.",
+            "then rerun the step.",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "X", "errorClass": "OSError"}),
-            "X: its sheet could not be written in its folder. Check its disk in System, then run the step again.",
+            "X: its sheet could not be written in its folder. Check its disk in System, then rerun the step.",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_FORMER_LEFT, {"name": "X", "errorClass": "OSError", "cause": "gone"}),
             "X: the files of the former title could not be removed from its folder. The folder cannot be found there: "
-            "check that its disk is plugged in, then run the step again.",
+            "check that its disk is plugged in, then rerun the step.",
         ),
         (
             StepReason(StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": "X", "category": "tv_shows"}),

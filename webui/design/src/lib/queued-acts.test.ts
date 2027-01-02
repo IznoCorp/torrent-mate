@@ -169,7 +169,7 @@ describe("the end of an act", () => {
   });
 
   it("never tells to delete a medium the reader keeps, in either language", async () => {
-    for (const [language, advice] of [["fr", "Supprimez ce média"], ["en", "Delete this medium"]] as const) { // french-ok: the catalogue's own words
+    for (const [language, advice] of [["fr", "Supprimez ce média"], ["en", "Delete this title"]] as const) { // french-ok: the catalogue's own words
       await i18next.changeLanguage(language);
       const cut = { ...CUT, videosLeft: 2, videosBefore: 4, folderKept: "Disk1:films/Voyage" };
       expect(endWords(ended(cut))).toContain(advice);

@@ -21,7 +21,7 @@
     "store": "App store: {{path}}",
     "prompt": "Owner's password",
     "confirm": "Repeat the owner's password",
-    "done": "Owner {{email}} created: Admin, signing in by password until Plex sign-in is served."
+    "done": "Owner {{email}} created: Admin, signing in by password until Plex sign-in is available."
   },
   "open_session": {
     "help": "Open a session for the Plex server's owner with no password and print its token alone on stdout, for the design host's smoke check. Dev only; the token is never logged.",

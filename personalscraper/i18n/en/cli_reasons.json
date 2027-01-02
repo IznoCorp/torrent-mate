@@ -3,10 +3,10 @@
     "more_one": "and {{count}} more reason",
     "more_other": "and {{count}} more reasons",
     "crashed": "The step crashed ({{errorClass}})",
-    "not_started": "The program in charge of this work stopped before it began, at every try. No file was touched. Check in “System” that the application works, then relaunch.",
-    "settings_unread": "The work could not begin: the application's settings cannot be read or are refused. No file was touched. Correct them, then relaunch.",
-    "folder_lost": "“{{name}}” is no longer in the staging area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the staging area, then give it this name back and relaunch, or abandon this journey.",
-    "not_a_medium": "“{{name}}” was left as it is in “{{directory}}”: nothing says it is a film or a show, no file was touched. If it is one, put it, in a folder of its own, under “{{movies}}” (film) or “{{shows}}” (show): it will be taken up by itself. Either way, abandon this journey.",
+    "not_started": "The program in charge of this work stopped before it began, on every attempt. No file was touched. Check in “System” that the application works, then rerun the step.",
+    "settings_unread": "The work could not begin: the application's settings cannot be read or are refused. No file was touched. Correct them, then rerun the step.",
+    "folder_lost": "“{{name}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and rerun it, or abandon this journey.",
+    "not_a_medium": "“{{name}}” was left as it is in “{{directory}}”: nothing says it is a film or a show, no file was touched. If it is one, put it, in a folder of its own, under “{{movies}}” (film) or “{{shows}}” (show): it will be picked up automatically. Either way, abandon this journey.",
     "skipped": "Step skipped: nothing to work on",
     "ingest": {
       "copied": "{{name}}: copied",
@@ -21,19 +21,19 @@
       "transfer_failed": "{{name}}: transfer failed",
       "transfer_refused": "{{name}}: transfer refused at {{path}}, nothing was changed and the source is kept",
       "symlink_refused": "{{name}}: not transferred, {{path}} is a symbolic link: nothing was changed and the source is kept",
-      "size_differs": "{{name}}: {{file}} does not have, on the disk, the size the download client gives it: the video is probably cut short. Nothing was filed nor deleted. It goes on by itself once the size is right: check this torrent in the client, or abandon this journey.",
+      "size_differs": "{{name}}: {{file}} is not the size on disk that the download client reports: the video is probably cut short. Nothing was filed nor deleted. It will resume automatically once the size is right: check this torrent in the client, or abandon this journey.",
       "dest_collision": "{{name}}: a different copy is already at {{dest}} (first difference: {{path}}), nothing was changed and the files at {{source}} are kept",
       "source_left": "{{name}}: moved, but its files could not be removed from {{path}}: the torrent is kept in the client",
       "item_failed": "{{name}}: arrival failed ({{errorClass}})",
       "aborted_one": "Arrival stopped after {{count}} item ({{errorClass}})",
       "aborted_other": "Arrival stopped after {{count}} items ({{errorClass}})",
-      "no_torrent_client": "No torrent client is configured: nothing can be copied. Configure one, then run again.",
+      "no_torrent_client": "No torrent client is configured: nothing can be copied. Configure one, then rerun the step.",
       "client_off": "The torrent client is switched off: no download to pick up",
-      "client_locked_out": "The torrent client locked the access",
+      "client_locked_out": "The torrent client has blocked access",
       "client_auth_refused": "The torrent client refused the sign-in (code {{status}})",
       "client_unreachable": "The torrent client does not answer",
       "failed": "The arrival of downloads failed ({{errorClass}})",
-      "torrent_not_completed": "The download is not finished in the torrent client: it cannot be copied. Let it finish, then run again."
+      "torrent_not_completed": "The download is not finished in the torrent client: it cannot be copied. Let it finish, then rerun the step."
     },
     "sort": {
       "moved": "{{name}} → sorted into {{destination}}",
@@ -44,8 +44,8 @@
       "ratio": "{{name}}: kept by RWK for the ratio",
       "destination_refused": "{{name}}: destination refused",
       "already_exists": "{{name}}: already at the destination",
-      "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
-      "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
+      "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: check it by hand",
+      "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read in full: what it holds is unknown",
       "failed": "{{name}}: sorting failed ({{errorClass}})",
       "parked_left": "{{name}}: a copy the sort had set aside is still in the sorting area ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
     },
@@ -57,18 +57,18 @@
       "extract_incomplete": "{{name}}: incomplete extraction ({{files}}), archive kept",
       "extract_renamed": "{{name}}: already extracted under the name {{file}}, archive kept",
       "extract_partly": "{{name}}: {{out}} extracted, {{file}} was already there under another name, archive kept",
-      "archives_left": "{{name}}: the application does not extract these archives. Extract them or remove them from the folder, then relaunch.",
+      "archives_left": "{{name}}: the application does not extract these archives. Extract them or remove them from the folder, then rerun the step.",
       "sample_stripped": "Sample removed: {{path}}",
       "would_strip_sample": "Sample that would be removed: {{path}}",
       "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",
       "sample_dir_kept": "The sample folder {{path}} holds a full-size video, kept",
-      "sample_kept": "{{path}} is named as a sample and may be the film: kept",
+      "sample_kept": "{{path}} is named like a sample and may be the film: kept",
       "left_out_one": "{{name}}: {{count}} file of the release left out",
       "left_out_other": "{{name}}: {{count}} files of the release left out",
       "would_leave_out_one": "{{name}}: {{count}} file of the release would be left out",
       "would_leave_out_other": "{{name}}: {{count}} files of the release would be left out",
       "leave_out_failed": "{{path}}: file of the release that could not be left out, kept ({{errorClass}})",
-      "unknown_kept": "{{path}}: unknown file, kept and filed with the medium",
+      "unknown_kept": "{{path}}: unknown file, kept and filed with the title",
       "renamed": "{{name}} → renamed {{newName}}",
       "would_rename": "{{name}} → would be renamed {{newName}}",
       "rename_propagated": "Rename carried over to {{disksSaid}}",
@@ -92,7 +92,7 @@
       "queued_for_decision": "{{name}}: waiting for your choice",
       "already_done": "{{name}}: already identified",
       "no_category": "{{name}}: no category",
-      "category_defaulted": "{{name}}: neither TVDB nor TMDB gave its genres, filed by default with “{{folder}}”",
+      "category_defaulted": "{{name}}: neither TVDB nor TMDB gave its genres, filed under “{{folder}}” by default",
       "season_unread": "{{name}}: season {{season}} could not be read from the provider, its episodes wait for the next scan",
       "skipped": "{{name}}: left aside ({{action}})",
       "match_failed": "{{name}}: matching failed ({{errorClass}})",
@@ -102,7 +102,7 @@
       "nfo_failed": "{{name}}: its sheet could not be written in its folder. {{causeSaid}}",
       "former_left": "{{name}}: the files of the former title could not be removed from its folder. {{causeSaid}}",
       "failed": "{{name}}: identification failed ({{errorClass}})",
-      "failedQuestionUnwritten": "{{name}}: its identity is yours to settle, but the question could not be recorded. The next run asks it again.",
+      "failedQuestionUnwritten": "{{name}}: you need to choose its identity, but the question could not be recorded. The next run asks it again.",
       "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
       "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
       "video_rename_failed": "{{name}}: {{file}} not renamed ({{errorClass}})",
@@ -113,7 +113,7 @@
       "root_videos_kept_other": "{{name}}: {{count}} videos at the root, none removed without a proven merge",
       "merge_identity_unverified": "{{name}}: not merged into the folder already holding its name, their identity could not be verified",
       "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
-      "join_name_taken": "{{name}}: not joined to {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
+      "join_name_taken": "{{name}}: not merged with {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
       "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
       "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
       "image_missing": "{{name}}: {{partSaid}} is missing. {{causeSaid}}",
@@ -121,23 +121,23 @@
       "image_unread": "{{name}}: {{partSaid}} is there, but could not be checked. It was left as it is.",
       "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
       "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
-      "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
+      "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special episode number, but nothing says they are the same one",
       "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
       "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
       "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
       "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
       "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
       "piece_held": "{{name}}: {{file}} {{causeSaid}} ({{minutesSaid}}). That file is not filed and replaced nothing.",
-      "names_another": "{{name}}: file(s) kept under their name — it says another work of that title (another year or another part): {{filesSaid}}",
+      "names_another": "{{name}}: file(s) kept under their name — the name points to a different work with that title (another year or another part): {{filesSaid}}",
       "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to refresh",
       "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
       "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
-      "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
-      "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun.",
+      "row_replaced": "{{name}}: this entry no longer exists, the title was merged with another or identified again. Open its current sheet and run it again.",
+      "row_unknown": "No title in the library has the number {{id}}: its entry was recreated or removed. Open it again from the library and rerun.",
       "identity_mismatch": "{{name}}: left as it was, nothing was changed. Its recorded id names “{{fetched}}”, not this folder. Correct its identification from its sheet.",
       "low_confidence": "{{name}}: left as it was, no match is sure enough.",
-      "key_refused": "Identification impossible: {{providerSaid}} refuses the saved key. Replace it in Settings, then run again.",
-      "question_unwritten": "The identification needs your choice, but the question could not be saved. Run the step again: it will be asked anew."
+      "key_refused": "Identification impossible: {{providerSaid}} refuses the saved key. Replace it in Settings, then rerun the step.",
+      "question_unwritten": "The identification needs your choice, but the question could not be saved. Rerun the step: it will be asked anew."
     },
     "cleanup": {
       "removed": "Removed: {{path}}",
@@ -159,7 +159,7 @@
       "empty_dir_removed": "{{name}}: empty folder removed ({{folder}})",
       "orphan_poster_removed": "{{name}}: orphan poster removed ({{file}})",
       "tvshow_nfo_missing": "{{name}}: the show's sheet is missing",
-      "merge_landing_kept": "{{name}}: {{file}} kept — left by an interrupted merge, possibly the only copy: to check by hand",
+      "merge_landing_kept": "{{name}}: {{file}} kept — left by an interrupted merge, possibly the only copy: check it by hand",
       "collision_kept": "{{name}}: {{file}} kept — two files claim the same name: neither is renamed nor removed",
       "incoherent": "{{name}}: inconsistent — {{checkSaid}}"
     },
@@ -167,17 +167,17 @@
       "valid": "{{name}}: verified ({{categorySaid}})",
       "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
       "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
-      "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
+      "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it to continue.",
       "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
-      "video_broken": "{{name}}: the video {{causeSaid}}. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
+      "video_broken": "{{name}}: the video {{causeSaid}}. Look for another version, rerun the step if it was replaced, or keep it as it is to file it anyway.",
       "video_brokenOthers": "The other episodes received can be filed without waiting.",
-      "video_brokenClosed": "{{name}}: the video {{causeSaid}}. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
-      "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. Look for another version, relaunch if it was replaced, or keep it as it is to file it anyway.",
-      "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. No request lets another one be looked for from here: relaunch if it was replaced, keep it as it is to file it anyway, or abandon it.",
+      "video_brokenClosed": "{{name}}: the video {{causeSaid}}. Another version cannot be searched for from here: rerun the step if it was replaced, keep it as it is to file it anyway, or abandon it.",
+      "video_brokenEpisodes": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. Look for another version, rerun the step if it was replaced, or keep it as it is to file it anyway.",
+      "video_brokenEpisodesClosed": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. Another version cannot be searched for from here: rerun the step if it was replaced, keep it as it is to file it anyway, or abandon it.",
       "video_brokenHeld": "{{name}}: the video {{causeSaid}}. The library already holds this title and a damaged video never takes its place: this one cannot be kept as it is.",
       "video_brokenEpisodesHeld": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. The library already holds one of these episodes and a damaged video never takes its place: it cannot be kept as it is.",
-      "video_brokenHeldAgain": "Look for another version, relaunch if it was replaced, or abandon it.",
-      "video_brokenHeldNoOther": "No other version can be looked for from here: relaunch if it was replaced, or abandon it.",
+      "video_brokenHeldAgain": "Look for another version, rerun the step if it was replaced, or abandon it.",
+      "video_brokenHeldNoOther": "No other version can be looked for from here: rerun the step if it was replaced, or abandon it.",
       "video_brokenShared": "{{name}}: the video {{causeSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
       "video_brokenEpisodesShared": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
       "video_brokenEpisodesGivenUp": "{{name}}: the video of {{episodesSaid}} {{causeSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep it as it is, or abandon it.",
@@ -192,10 +192,10 @@
       "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
     },
     "ratio": {
-      "took": "Taken: {{name}} ({{tracker}})."
+      "took": "Grabbed: {{name}} ({{tracker}})."
     },
     "grab": {
-      "replaced": "“{{name}}”: download stopped and replaced. Stopped: {{stopped}}. Taken instead: {{release}}.",
+      "replaced": "“{{name}}”: download stopped and replaced. Stopped: {{stopped}}. Grabbed instead: {{release}}.",
       "stopped": "“{{name}}”: download stopped ({{stopped}}), another release is being looked for."
     },
     "follow": {
@@ -205,12 +205,12 @@
     "trailers": {
       "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",
       "missingEnded": "{{name}}: no trailer. {{causeSaid}}",
-      "state_locked": "The trailers' state is held by another process",
+      "state_locked": "Another process is using the trailer status",
       "state_write_failed": "The trailers' state could not be written ({{errorClass}})"
     },
     "dispatch": {
       "moved": "{{name}} → filed on {{disk}}",
-      "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special number, but nothing says they are the same one",
+      "special_kept": "{{name}}: {{file}} is kept beside {{filesSaid}} — the same special episode number, but nothing says they are the same one",
       "special_not_renamed": "{{name}}: not filed, the special {{file}} could not be renamed; under that name it might replace another one",
       "merged": "{{name}} → merged on {{disk}}",
       "replaced": "{{name}} → replaced on {{disk}}",
@@ -218,22 +218,22 @@
       "illegal_names": "{{name}}: some file names are not allowed on the disk",
       "disk_full": "{{name}}: {{disk}} is full",
       "no_disk_with_room": "{{name}}: no disk has room ({{categorySaid}})",
-      "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
-      "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
+      "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} vs {{targetId}})",
+      "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} vs {{targetId}})",
       "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
       "length_unread": "{{name}}: not filed, {{causeSaid}}",
-      "shorter_keptDamaged": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). That copy is damaged too: a part of its file is empty. Both are kept. Look for another version, a whole one.",
-      "shorter_kept": "{{name}}: not filed, what arrived is much shorter than {{file}}, already in the library ({{minutesSaid}}). Both are kept. To take the arrival, delete the other from its page, then relaunch.",
-      "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
-      "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
+      "shorter_keptDamaged": "{{name}}: not filed, the new copy is much shorter than {{file}}, already in the library ({{minutesSaid}}). That copy is damaged too: a part of its file is empty. Both are kept. Look for another version, a whole one.",
+      "shorter_kept": "{{name}}: not filed, the new copy is much shorter than {{file}}, already in the library ({{minutesSaid}}). Both are kept. To use the new copy, delete the other from its sheet, then rerun the step.",
+      "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: check it by hand",
+      "folder_unlisted": "{{name}}: not filed, {{path}} could not be read in full: what it holds is unknown",
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
-      "disk_failing": "{{name}}: not filed, {{count}} copies in a row failed on disk {{disk}}; check that disk, then relaunch",
-      "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
-      "seed_owed": "{{name}}: not filed yet, the folder in place is still shared by a torrent; it is filed once that sharing is done",
-      "seed_rules_unwritten": "{{name}}: not filed, the folder in place seeds a torrent whose tracker's sharing rules are not written; write them in Settings or remove the torrent",
+      "disk_failing": "{{name}}: not filed, {{count}} copies in a row failed on disk {{disk}}; check that disk, then rerun the step",
+      "seed_obligations_unknown": "{{name}}: not filed, the seeding obligation of the folder in place could not be read",
+      "seed_owed": "{{name}}: not filed yet, the folder in place is still seeded by a torrent; it is filed once that seeding is done",
+      "seed_rules_unwritten": "{{name}}: not filed, the folder in place seeds a torrent whose tracker's seeding rules are not set; set them in Settings or remove the torrent",
       "seed_client_unread": "{{name}}: not filed yet, the download client could not be read, so nothing says the folder in place no longer seeds an owed torrent; it is tried again at the next run",
       "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
-      "removal_unfinished": "{{name}}: not filed, a removal of files from this folder stopped part way; do it again, or relaunch the journey concerned to keep its files",
+      "removal_unfinished": "{{name}}: not filed, a removal of files from this folder stopped part way; do it again, or rerun the journey concerned to keep its files",
       "superseded": "{{name}}: set aside in favour of {{winner}}",
       "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
       "failed": "{{name}}: filing failed",
@@ -241,28 +241,28 @@
       "orphans_cleaned_other": "{{count}} temporary leftovers removed",
       "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
       "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
-      "merge_backup_left": "The former files of an interrupted filing are kept in {{path}}: nothing proves they are duplicates. Compare them with the library's, put back those that are missing, delete this folder, then relaunch."
+      "merge_backup_left": "The former files of an interrupted filing are kept in {{path}}: nothing proves they are duplicates. Compare them with the library's, put back those that are missing, delete this folder, then rerun the step."
     },
-    "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
-    "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
-    "nfo_no_id": "“{{name}}”: its information file holds no identifier, so nothing tells whether Plex recognised it. Correct its identification, then run again."
+    "stopped": "Stopped on purpose. Nothing failed: rerun the step and it picks up where it left off.",
+    "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: rerun the step and it picks up where it left off.",
+    "nfo_no_id": "“{{name}}”: its NFO file holds no identifier, so nothing tells whether Plex recognised it. Correct its identification, then rerun the step."
   },
   "errorClass": {
-    "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
+    "ProviderTitleUnreadableError": "the provider sent a corrupted title: nothing was processed, rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id will process it.",
     "unknown": "the details could not be read ({{errorClass}})"
   },
   "found": {
     "nfo": "sheet written",
-    "artwork_one": "{{count}} artwork",
-    "artwork_other": "{{count}} artworks",
+    "artwork_one": "{{count}} image",
+    "artwork_other": "{{count}} images",
     "episodes_one": "{{count}} episode",
     "episodes_other": "{{count}} episodes",
     "nothing": "nothing new to write"
   },
   "identityCause": {
-    "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Refresh the metadata »; the filing can then be run again.",
+    "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap “Refresh the metadata”; the filing can then be run again.",
     "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
-    "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
+    "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; the cause must be fixed outside the application.",
     "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",
     "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
     "unknown": "the identity of the folder in place could not be verified"
@@ -272,20 +272,20 @@
     "part": "is only a part of the work; it will be filed once all its parts are there",
     "short": "is far too short to be the whole work",
     "unread": "could not be read to its end: nothing says that it is whole",
-    "beside": "waits: the same episode is already there, cut another way, in several parts or in one file",
+    "beside": "waits: the same episode is already there, split differently, in several parts or in one file",
     "unknown": "is far too short to be the whole work"
   },
   "videoDamage": {
     "unknown": "is empty, unreadable or cut short",
     "empty_part": "is incomplete: a part of this file is empty",
-    "outlasted": "has pictures that stop long before the sound or the subtitles: the end of the pictures may be missing",
+    "outlasted": "has a picture that stops long before the sound or the subtitles: the end of the picture may be missing",
     "seconds": "lasts only a few seconds"
   },
   "lengthCause": {
     "arrival": "the copy that arrives ({{file}}) stops before its end or cannot be read. The library's is kept. Look for another version.",
-    "arrival_unmeasured": "the copy that arrives ({{file}}) could not be measured: nothing is replaced. Relaunch when its disk answers.",
-    "arrival_outlasted": "the copy that arrives ({{file}}) has pictures that stop long before the sound or the subtitles. The library's is kept. Look for another version.",
-    "held": "the library's copy ({{file}}) could not be read: nothing is replaced. Relaunch when its disk answers.",
+    "arrival_unmeasured": "the copy that arrives ({{file}}) could not be measured: nothing is replaced. Rerun the step when its disk answers.",
+    "arrival_outlasted": "the copy that arrives ({{file}}) has a picture that stops long before the sound or the subtitles. The library's is kept. Look for another version.",
+    "held": "the library's copy ({{file}}) could not be read: nothing is replaced. Rerun the step when its disk answers.",
     "unknown": "one of the two copies ({{file}}) could not be read to its end: nothing is replaced."
   },
   "lengths": {
@@ -297,23 +297,23 @@
   "short": {
     "step": {
       "not_started": {
-        "unknown": "stopped before it began; check System, then relaunch"
+        "unknown": "stopped before it began; check System, then rerun the step"
       },
       "settings_unread": {
-        "unknown": "settings unreadable or refused; correct them, then relaunch"
+        "unknown": "settings unreadable or refused; correct them, then rerun the step"
       },
       "folder_lost": {
         "unknown": "folder not found since a step was cut short"
       },
       "ingest": {
         "size_differs": {
-          "unknown": "the video is not its whole size on the disk; goes on by itself once it is"
+          "unknown": "the video is not yet full size on disk; resumes automatically once it is"
         },
         "no_torrent_client": {
-          "unknown": "no torrent client is configured; configure one, then run again"
+          "unknown": "no torrent client is configured; configure one, then rerun the step"
         },
         "torrent_not_completed": {
-          "unknown": "download not finished; let it finish, then run again"
+          "unknown": "download not finished; let it finish, then rerun the step"
         }
       },
       "not_a_medium": {
@@ -323,7 +323,7 @@
         "blocked": {
           "undated": "the film's year is unknown",
           "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
-          "unknown": "points not met, {{checksSaid}}"
+          "unknown": "points not met: {{checksSaid}}"
         },
         "video_broken": {
           "unknown": "the video {{causeSaid}}",
@@ -349,14 +349,14 @@
           "unknown": "identity of the folder in place not verified"
         },
         "length_unread": {
-          "arrival": "the arrival stops before its end or cannot be read",
-          "arrival_outlasted": "the arrival's pictures stop long before its sound or subtitles",
-          "arrival_unmeasured": "the arrival could not be measured",
+          "arrival": "the new copy is cut short or cannot be read",
+          "arrival_outlasted": "the new copy's picture stops long before its sound or subtitles",
+          "arrival_unmeasured": "the new copy could not be measured",
           "held": "the library's copy could not be read",
           "unknown": "one of the two copies could not be read to its end"
         },
         "shorter_kept": {
-          "unknown": "much shorter than the copy already in place"
+          "unknown": "new copy much shorter than the one already there"
         }
       },
       "scrape": {
@@ -370,25 +370,25 @@
           "unknown": "no match at the providers"
         },
         "nfo_failed": {
-          "denied": "sheet not written, the disk refuses writing; check it, then run it again",
-          "full": "sheet not written, the disk is full; free some space, then run it again",
-          "gone": "sheet not written, folder not found; check its disk, then run it again",
-          "disk": "sheet not written, disk error; check it, then run it again",
-          "content": "sheet impossible to compose; run it again later, or change the identity",
-          "unknown": "sheet impossible to write there; check its disk, then run it again"
+          "denied": "sheet not written, the disk is not writable; check it, then rerun the step",
+          "full": "sheet not written, the disk is full; free some space, then rerun the step",
+          "gone": "sheet not written, folder not found; check its disk, then rerun the step",
+          "disk": "sheet not written, disk error; check it, then rerun the step",
+          "content": "sheet could not be created; rerun the step later, or change the identity",
+          "unknown": "sheet could not be written there; check its disk, then rerun the step"
         },
         "former_left": {
-          "denied": "files of the former title not removed, the disk refuses writing; check it, then run it again",
-          "full": "files of the former title not removed, the disk is full; free some space, then run it again",
-          "gone": "files of the former title not removed, folder not found; check its disk, then run it again",
-          "disk": "files of the former title not removed, disk error; check it, then run it again",
-          "unknown": "files of the former title not removed; check their disk, then run it again"
+          "denied": "files of the former title not removed, the disk is not writable; check it, then rerun the step",
+          "full": "files of the former title not removed, the disk is full; free some space, then rerun the step",
+          "gone": "files of the former title not removed, folder not found; check its disk, then rerun the step",
+          "disk": "files of the former title not removed, disk error; check it, then rerun the step",
+          "unknown": "files of the former title not removed; check their disk, then rerun the step"
         },
         "category_defaulted": {
-          "unknown": "genres unread at TVDB and TMDB, filed by default"
+          "unknown": "genres not read from TVDB or TMDB, filed by default"
         },
         "season_unread": {
-          "unknown": "season unread at its provider, its episodes wait for the next scan"
+          "unknown": "season not read from its provider, its episodes wait for the next scan"
         },
         "subtitle_left": {
           "unknown": "subtitle left aside, its video is not recognised"
@@ -397,44 +397,44 @@
           "unknown": "subtitle attached without a language, it could not be read"
         },
         "rename_failed": {
-          "unknown": "folder not renamed; check its disk, then run it again"
+          "unknown": "folder not renamed; check its disk, then rerun the step"
         },
         "match_failed": {
-          "unknown": "search for a match interrupted; run it again later"
+          "unknown": "search for a match interrupted; rerun the step later"
         },
         "details_failed": {
-          "unknown": "medium's information unreadable; run it again later, or change the identity"
+          "unknown": "title's information unreadable; rerun the step later, or change the identity"
         },
         "providers_unavailable": {
-          "unknown": "the information sources do not answer; run it again later"
+          "unknown": "the information sources do not answer; rerun the step later"
         },
         "library_folder_taken": {
           "unknown": "another folder already bears this name; settle it first, or change the identity"
         },
         "piece_held": {
           "bonus": "a bonus, not the work itself",
-          "part": "a part alone, the others are missing",
+          "part": "only one part, the others are missing",
           "short": "far too short to be the whole work",
           "unread": "this file could not be read to its end",
-          "beside": "the same episode is already there, cut another way",
+          "beside": "the same episode is already there, split differently",
           "unknown": "this file is not the whole work"
         },
         "key_refused": {
-          "unknown": "{{providerSaid}} refuses the saved key; replace it, then run again"
+          "unknown": "{{providerSaid}} refuses the saved key; replace it, then rerun the step"
         },
         "question_unwritten": {
-          "unknown": "the question could not be saved; run again, it will be asked"
+          "unknown": "the question could not be saved; rerun the step, it will be asked"
         }
       },
       "nfo_no_id": {
-        "unknown": "its information file holds no identifier to compare; correct its identification"
+        "unknown": "its NFO file holds no identifier to compare; correct its identification"
       }
     }
   },
   "category": {
-    "movies": "movies",
-    "movies_animation": "animated movies",
-    "movies_documentary": "documentary movies",
+    "movies": "films",
+    "movies_animation": "animated films",
+    "movies_documentary": "documentary films",
     "tv_shows": "TV shows",
     "tv_shows_animation": "animated shows",
     "tv_shows_documentary": "documentary shows",
@@ -445,12 +445,12 @@
     "audiobooks": "audiobooks"
   },
   "sheetCause": {
-    "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected, then run the step again.",
-    "full": "Its disk is full: free some space, then run the step again.",
-    "gone": "The folder cannot be found there: check that its disk is plugged in, then run the step again.",
-    "disk": "The disk answered with an error: check it in System, then run the step again.",
-    "content": "What was received does not allow composing it: run the step again later, or choose another identity.",
-    "unknown": "Check its disk in System, then run the step again."
+    "denied": "The disk will not allow writing there: check that it is writable and that this folder is not protected, then rerun the step.",
+    "full": "Its disk is full: free some space, then rerun the step.",
+    "gone": "The folder cannot be found there: check that its disk is plugged in, then rerun the step.",
+    "disk": "The disk answered with an error: check it in System, then rerun the step.",
+    "content": "The information received is not enough to create it: rerun the step later, or choose another identity.",
+    "unknown": "Check its disk in System, then rerun the step."
   },
   "part": {
     "poster": "the poster",
@@ -463,26 +463,26 @@
     "refused": "YouTube is refusing this server's requests for now.",
     "none": "None was found.",
     "unanswered": "The source did not answer.",
-    "waiting": "It was asked for a short while ago.",
+    "waiting": "It was requested a short while ago.",
     "disk": "The disk has no room for it.",
     "failed": "Its download failed.",
     "unknown": "The cause was not recorded."
   },
   "archiveCause": {
-    "extractor": "No extraction tool is installed on the server (unrar): install it, then relaunch.",
+    "extractor": "No extraction tool is installed on the server (unrar): install it, then rerun the step.",
     "password": "It is protected by a password: look for another release.",
-    "taken": "Another file already bears the name of what it holds: remove it, then relaunch.",
-    "disk": "The disk is full or refuses to be written: free some room, then relaunch.",
-    "damaged": "It could not be read whole, damaged or incomplete: look for another release.",
-    "unknown": "Its cause is not known: relaunch."
+    "taken": "Another file already bears the name of what it holds: remove it, then rerun the step.",
+    "disk": "The disk is full or cannot be written to: free some room, then rerun the step.",
+    "damaged": "It is damaged or incomplete and could not be read in full: look for another release.",
+    "unknown": "The cause is unknown: rerun the step."
   },
   "imageCause": {
     "none": "No provider has one.",
     "failed": "Its download failed.",
     "unasked": "No provider could be asked: check its identity and your providers.",
-    "unjudged": "The image received could not be checked, it replaced nothing.",
+    "unjudged": "The image received could not be checked, so nothing was replaced.",
     "untraced": "The library change log does not answer: nothing was replaced.",
-    "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected.",
+    "denied": "The disk will not allow writing there: check that it is writable and that this folder is not protected.",
     "full": "Its disk is full: free some space.",
     "gone": "Its folder or its file cannot be found: check that its disk is plugged in.",
     "disk": "The disk answered with an error: check it in System.",
