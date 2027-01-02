@@ -25,6 +25,7 @@ from personalscraper.app.supervisor.model import CrossSeedAct
 from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import is_cross_seed
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS, EntryTracker
+from personalscraper.app.trackers.one_reading import journeys_once, read_once
 from personalscraper.app.trackers.title_ids import TunnelTitleIds
 
 if TYPE_CHECKING:
@@ -184,6 +185,10 @@ class _TunnelsByHash(Protocol):
         """Return a torrent's tunnel, or ``None``."""
         ...
 
+    def by_hashes(self, hashes: Iterable[str]) -> dict[str, Tunnel]:
+        """Return the tunnel of each torrent of a list that has one."""
+        ...
+
 
 class PairsRead:
     """Reads the pairs of the client's origin torrents."""
@@ -221,7 +226,13 @@ class PairsRead:
         """
         return {held: pair.source_hash for pair in store.cross_seed_pairs.all() for held in _entries_of(pair)}
 
-    def read(self, config: Config, store: AcquireStore, entries: Sequence[TorrentItem]) -> dict[str, TorrentCrossSeed]:
+    def read(
+        self,
+        config: Config,
+        store: AcquireStore,
+        entries: Sequence[TorrentItem],
+        journeys: _TunnelsByHash | None = None,
+    ) -> dict[str, TorrentCrossSeed]:
         """Read the cross-seed of every origin among some client entries.
 
         An entry is a cross-seed's own, so no origin, when a pair names it or when it carries the
@@ -232,6 +243,7 @@ class PairsRead:
             config: The configuration, its cross-seed switches as they are now.
             store: The open acquire store.
             entries: Entries of the client.
+            journeys: Their journeys, where the caller read them together; ``None`` reads them.
 
         Returns:
             Each origin's lower-case hash → its cross-seed.
@@ -255,7 +267,8 @@ class PairsRead:
         entry_tracker = EntryTracker(config)
         hashes = [item.hash for item in entries]
         corrected = CorrectedMedia() if self._corrected is None else self._corrected.read(store, hashes)
-        titles = TunnelTitleIds(AcquireTitleIds(store), self._tunnels, lambda _info_hash: corrected)
+        known = AcquireTitleIds(read_once(store, hashes))
+        titles = TunnelTitleIds(known, journeys or journeys_once(self._tunnels, hashes), lambda _hash: corrected)
         spent = store.cross_seed.daily_searches_remaining(config.cross_seed.max_searches_per_day) == 0
 
         found: dict[str, TorrentCrossSeed] = {}
