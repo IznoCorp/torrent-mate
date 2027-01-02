@@ -116,6 +116,8 @@ export function acquisitionStanding(
   const rung = ladder.length > 0 ? ladder[currentRung(ladder)] : undefined;
   if (rung !== undefined && BEFORE_THE_GRAB.has(rung.rung) && rung.state !== "now")
     return still(i18next.t("surfaces.ladder.searchAwaited"), "neutral");
+  // LEFT THE CLIENT BEFORE ITS END: nothing runs until it is searched for again.
+  if (rung?.download?.state === "removed") return still(i18next.t("surfaces.download.chip.removed"), "warning");
   return { label: i18next.t("screens.media.acquisitionInFlight"), tone: "info", moving: true };
 }
 

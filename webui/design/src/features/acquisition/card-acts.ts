@@ -67,7 +67,10 @@ export function cardActsFirst(asked: readonly CardAct[], led: readonly Action[],
     const own = held.get(keyOf(act));
     return [keyOf(act), own === undefined ? act : CARD_WORDS.has(verbOf(act.target)) ? { ...own, text: act.text } : own];
   }));
-  const left = (acts: readonly Action[]) => acts.filter((act) => !moved.has(keyOf(act)));
+  // THE SAME SEARCH UNDER ANOTHER VERB: a removed download's card and its follow both offer it, and it is drawn once.
+  const search = moved.get("search-again")?.text;
+  const left = (acts: readonly Action[]) => acts.filter((act) =>
+    !moved.has(keyOf(act)) && !(verbOf(act.target) === "sheetprim" && act.text === search));
   const all = [...moved.values()];
   const settling = [...all.filter((act) => act.ton !== DANGER), ...left(led)];
   const first = [...settling, ...all.filter((act) => act.ton === DANGER)];
