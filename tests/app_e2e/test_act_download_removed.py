@@ -26,7 +26,7 @@ __all__ = ["client"]
 
 _CARD: Final = '[data-part="card"]'
 _SHEET: Final = f"/media/tmdb/{FILM_ID}?kind=movie"
-_GONE: Final = "The download was gone before it was filed: a release is sought again."
+_GONE: Final = "The download was gone before it was filed: searching for a release again."
 
 
 def test_a_running_download_removed_is_said_gone_on_every_screen(

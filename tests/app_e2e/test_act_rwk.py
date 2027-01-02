@@ -256,7 +256,7 @@ def test_a_take_from_the_switch_to_the_end_of_its_seeding(
     if mode == "trial":
         page.wait_for_timeout(_READ_MS)
         page.locator("[data-rwk-search]").first.click()
-        _until(page, play, _TITLE, "Not taken: on trial, RWK takes nothing by itself", "9.37 bonus points a day")
+        _until(page, play, _TITLE, "Not grabbed: on trial, RWK takes nothing by itself", "9.37 bonus points a day")
         _keep(page, "1-searched")
         assert engine.client.added == []
         page.locator("[data-rwk-take]").first.click()
@@ -267,7 +267,7 @@ def test_a_take_from_the_switch_to_the_end_of_its_seeding(
         play.services.runs.ask_acquisition(
             play.services.credentials.system_actor(), AcquisitionJob(JobKind.RATIO), trigger=RunTrigger.SCHEDULE
         )
-    said = _until(page, play, "Space taken 1.0 GiB", "1 still owes seeding", "Kept by RWK for the ratio", "Taken")
+    said = _until(page, play, "Space used 1.0 GiB", "1 still owes seeding", "Kept by RWK for the ratio", "Grabbed")
     assert ("asked by hand" if mode == "trial" else "scheduled") in said, said
     assert [one["hash"] for one in engine.client.added] == [f"{7:040x}"]
     _keep(page, f"2-taken-{mode}")
@@ -275,7 +275,7 @@ def test_a_take_from_the_switch_to_the_end_of_its_seeding(
     engine.client.seeded(24)
     _sweep(play, engine)
     page.reload()
-    _until(page, play, "1 still owes seeding", "Obligation in progress", "Seeding time reached on")
+    _until(page, play, "1 still owes seeding", "Obligation in progress", "Seeding time will be reached on")
     _keep(page, "3-halfway")
     page.goto(f"{play.server.origin}/trackers?list=trackers")
     _until(page, play, "V3X")

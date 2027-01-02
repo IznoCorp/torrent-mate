@@ -122,11 +122,11 @@ def test_a_command_from_its_tap_to_what_the_screens_say(
     said = _play(signed_in_page_of_the_play, play, action, check)
     assert check.held(play.library) == check.after, said["real"]
     if "dry" in said:
-        for words in ("Done as a blank run: nothing was modified", *check.dry):
+        for words in ("Dry run finished: nothing was changed", *check.dry):
             assert words in said["dry"], said["dry"]
     # What the command's own reading says, past what the dry run left on the panel.
     ended = said["real"][said["real"].rfind(" Done") :]
-    if " Done" not in said["real"] or "blank run" in ended:
+    if " Done" not in said["real"]:
         ended = said["real"]
     for words in check.real:
         assert words in ended, said["real"]

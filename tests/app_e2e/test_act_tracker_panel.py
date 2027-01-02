@@ -62,22 +62,22 @@ def test_the_switch_turned_off_is_saved_restarted_and_said(service: Service, bro
         view.until("1 change pending", "Will write tracker.json5.")
         assert _written(service)["enabled"] is True  # nothing is written before the save
         view.tap("[data-save]")
-        view.until("Deactivation saved: it will take effect at the restart.", part=_ROW)
+        view.until("Deactivation saved: it will take effect after the restart.", part=_ROW)
         view.until("Restart needed")
         view.keep("saved")
         assert _written(service)["enabled"] is False
         view.tap('[data-tracker-open="c411"]')
-        view.until("State Enabled — Deactivation saved: it will take effect at the restart.", part="#sheetin")
+        view.until("State Enabled — Deactivation saved: it will take effect after the restart.", part="#sheetin")
         view.keep("saved-panel")
 
         _roster(view)
         _restart(view, service)
         _roster(view)
-        view.until("Disabled", part=_ROW, gone=("at the restart", "Downloaded"))
+        view.until("Disabled", part=_ROW, gone=("after the restart", "Downloaded"))
         assert view.page.locator(f"{_ROW} [data-tracker-switch]").get_attribute("aria-checked") == "false"
         view.keep("restarted")
         view.tap('[data-tracker-open="c411"]')
-        view.until("State Disabled", part="#sheetin", gone=("at the restart", "Reachability"))
+        view.until("State Disabled", part="#sheetin", gone=("after the restart", "Reachability"))
         view.keep("restarted-panel")
 
 

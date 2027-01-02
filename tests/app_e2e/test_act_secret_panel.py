@@ -53,7 +53,7 @@ def test_a_secret_written_then_removed_is_shown_and_logged_nowhere(
     with screen(browser, service, service.session, "secret") as view:
         view.page.on("response", heard)
         _secrets(view)
-        view.until("absent", part=_ROW)
+        view.until("not set", part=_ROW)
         view.tap(_ROW)
         view.page.locator(_FIELD).fill(_VALUE)
         assert view.page.locator(_FIELD).get_attribute("type") == "password"
@@ -61,7 +61,7 @@ def test_a_secret_written_then_removed_is_shown_and_logged_nowhere(
         view.tap("#sheetin [data-replacesecret]")
         view.until("Key added.")
         view.until("Restart needed")
-        view.until("set", part=_ROW, gone=("absent",))
+        view.until("set", part=_ROW, gone=("not set",))
         view.keep("written")
         assert _held(service) == _VALUE
         assert _VALUE not in view.page.content()
@@ -74,11 +74,11 @@ def test_a_secret_written_then_removed_is_shown_and_logged_nowhere(
         view.until("Remove")
         view.tap("[data-confirm-remove-secret]")
         view.until("Key removed.")
-        view.until("absent", part=_ROW)
+        view.until("not set", part=_ROW)
         view.keep("removed")
         assert not _held(service)
         _secrets(view)
-        view.until("absent", part=_ROW)
+        view.until("not set", part=_ROW)
         assert _VALUE not in view.page.content()
 
     assert answers and not any(_VALUE in body for body in answers)

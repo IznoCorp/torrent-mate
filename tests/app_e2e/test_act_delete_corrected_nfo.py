@@ -87,7 +87,7 @@ def test_a_corrected_folder_is_kept_and_said_by_every_screen(
         view.until(f"Delete “{_TWO}”?", _KEPT_WHY, f"films/{_OTHER}")
         view.keep("two-confirm")
         view.page.get_by_role("button", name="Delete", exact=True).last.click()
-        view.until(f"“{_TWO}” deleted.", "Deleted, except what is another title", f"films/{_OTHER}")
+        view.until(f"“{_TWO}” deleted.", "Deleted, except what belongs to another title", f"films/{_OTHER}")
         view.keep("two-deleted")
         # Without a reload, once the event reaches the page: this lane's server publishes to no stream.
         play.tell(LibraryItemsDeleted(media_count=1))
