@@ -125,23 +125,30 @@ def is_owned(
 # into a hierarchical JSON column ``{provider: {series_id, episode_id}}``).
 # THE BARE ``json_extract`` IS WHAT THE INDEXES ``idx_external_ids_{tvdb,tmdb,imdb}``
 # COVER: under a ``CAST`` no index answers and each title asked walks the library. So
-# the value is the one converted (:func:`_bound`): an id is stored as text, and a number
+# the value is the one converted (:func:`bound_id`): an id is stored as text, and a number
 # written as a number is found too.
 _PROVIDER_CLAUSES: dict[str, str] = {
     name: f"json_extract(mi.external_ids_json, '$.{name}.series_id') IN (?, ?)" for name in ("tvdb", "tmdb", "imdb")
 }
 
 
-def _bound(value: int | str) -> tuple[int | str, str]:
-    """Bind an id to its clause of :data:`_PROVIDER_CLAUSES`.
+#: The largest whole number SQLite holds: a longer one is refused as it is bound.
+_LARGEST_NUMBER = 2**63 - 1
+
+
+def bound_id(value: int | str) -> tuple[int | str, str]:
+    """Bind an id to a clause that compares it in both the forms it is stored in, as :data:`_PROVIDER_CLAUSES` does.
 
     Args:
         value: The id at the provider.
 
     Returns:
-        It as given, then as the text it is stored as.
+        It as a number where it is one SQLite can hold, then as text.
     """
-    return value, str(value)
+    text = str(value)
+    # The digits are counted first: Python itself refuses to read a number of some thousands of them.
+    digits = text.isascii() and text.isdigit() and len(text) <= len(str(_LARGEST_NUMBER))
+    return int(text) if digits and int(text) <= _LARGEST_NUMBER else text, text
 
 
 #: The lightest file of an extension the pipeline does not list that still counts as a video. No feature or
@@ -282,7 +289,7 @@ def owned_episode_pairs(
         if value is None:
             continue
         sql = _OWNED_PAIRS_TMPL.format(provider_clause=_PROVIDER_CLAUSES[provider])
-        for row in rows_at_once(conn, sql, _bound(value), width=2):
+        for row in rows_at_once(conn, sql, bound_id(value), width=2):
             pairs.add((int(row[0]), int(row[1])))
     return pairs
 
@@ -322,15 +329,15 @@ def _is_owned_movie(
     """
     if tvdb_id is not None:
         sql = _MOVIE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tvdb"])
-        if _run_exists(conn, sql, _bound(tvdb_id)):
+        if _run_exists(conn, sql, bound_id(tvdb_id)):
             return True
     if tmdb_id is not None:
         sql = _MOVIE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tmdb"])
-        if _run_exists(conn, sql, _bound(tmdb_id)):
+        if _run_exists(conn, sql, bound_id(tmdb_id)):
             return True
     if imdb_id is not None:
         sql = _MOVIE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["imdb"])
-        if _run_exists(conn, sql, _bound(imdb_id)):
+        if _run_exists(conn, sql, bound_id(imdb_id)):
             return True
     return False
 
@@ -359,15 +366,15 @@ def _is_owned_episode(
     """
     if tvdb_id is not None:
         sql = _EPISODE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tvdb"])
-        if _run_exists(conn, sql, (*_bound(tvdb_id), season, episode)):
+        if _run_exists(conn, sql, (*bound_id(tvdb_id), season, episode)):
             return True
     if tmdb_id is not None:
         sql = _EPISODE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["tmdb"])
-        if _run_exists(conn, sql, (*_bound(tmdb_id), season, episode)):
+        if _run_exists(conn, sql, (*bound_id(tmdb_id), season, episode)):
             return True
     if imdb_id is not None:
         sql = _EPISODE_EXISTS_TMPL.format(provider_clause=_PROVIDER_CLAUSES["imdb"])
-        if _run_exists(conn, sql, (*_bound(imdb_id), season, episode)):
+        if _run_exists(conn, sql, (*bound_id(imdb_id), season, episode)):
             return True
     return False
 
@@ -755,7 +762,9 @@ class IndexerOwnershipChecker:
             if self._strict:
                 self._require_known(conn)
             sql = f"SELECT 1 FROM media_item mi WHERE ({ids}) AND {_SHOW_WITH_FOLDER_SQL} LIMIT 1"  # noqa: S608
-            return conn.execute(sql, [one for value in asked.values() for one in _bound(value)]).fetchone() is not None
+            return (
+                conn.execute(sql, [one for value in asked.values() for one in bound_id(value)]).fetchone() is not None
+            )
         except OwnershipUnknown:
             raise
         except Exception as exc:  # noqa: BLE001 — fail-soft: never raise into the caller
@@ -850,4 +859,11 @@ class IndexerOwnershipChecker:
         log.info("indexer.ownership.closed", db_path=str(self._db_path))
 
 
-__all__ = ["VIDEO_WITH_CONTENT_SQL", "HeldShow", "IndexerOwnershipChecker", "is_owned", "owned_episode_pairs"]
+__all__ = [
+    "VIDEO_WITH_CONTENT_SQL",
+    "HeldShow",
+    "IndexerOwnershipChecker",
+    "bound_id",
+    "is_owned",
+    "owned_episode_pairs",
+]

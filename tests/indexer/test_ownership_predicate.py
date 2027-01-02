@@ -695,3 +695,12 @@ def test_the_holders_of_an_id_are_found_by_its_index() -> None:
 
     plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {statements[0]}")]
     assert any("idx_external_ids_tvdb" in step for step in plan), plan
+
+
+def test_an_id_no_sqlite_number_can_hold_is_held_by_nobody() -> None:
+    """An address is typed or forged: twenty digits found nothing, and answered an error once bound as a number."""
+    conn = _open_db()
+
+    for typed in ("9" * 19, "9" * 20, "9" * 5000):
+        assert read_holders(conn, "tmdb", typed) == []
+    assert not is_owned(conn, kind="movie", tvdb_id=None, tmdb_id=10**20, imdb_id=None)

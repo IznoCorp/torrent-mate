@@ -58,7 +58,7 @@ from personalscraper.indexer.duplicates import (
 )
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
-from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL
+from personalscraper.indexer.ownership import LIVE_FILES_SQL, VIDEO_WITH_CONTENT_SQL, bound_id
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.repos.unidentified_repo import list_all
 from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
@@ -548,7 +548,7 @@ def read_holders(
         # Bare, as the index of each provider's ids covers it: under a cast, every card asked the whole library.
         f" WHERE json_extract(m.external_ids_json, '$.{provider}.series_id') IN (?, ?)"
         " ORDER BY m.id",
-        (provider_id, int(provider_id) if provider_id.isascii() and provider_id.isdigit() else provider_id),
+        bound_id(provider_id),
     ).fetchall()
     holders = [_to_item(row) for row in rows]
     shows = [row for row in holders if row.kind == "show"]
