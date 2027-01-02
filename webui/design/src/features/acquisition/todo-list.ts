@@ -1,7 +1,7 @@
 // What « À traiter » holds, and how many of it are the account's: ONE derivation for the tab's list, its badge, its
 // filter's counts and the bar's badge (§13). Each composed it alone, and the filter's panel had forgotten whose card
 // stands for a medium two accounts asked for.
-import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
+import { longWaitCards, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { isOwn, type Rights } from "../../lib/rights";
@@ -25,6 +25,8 @@ export type TodoList = {
   holds: TriggerHold[];
   /** The torrents whose files are gone. */
   lost: ReturnType<typeof lostSeedCards>;
+  /** The shows nothing has come of for two years, proposed to leave. */
+  waits: ReturnType<typeof longWaitCards>;
 };
 
 /**
@@ -41,6 +43,7 @@ export function todoList(queue: AcquisitionQueue, rights: Rights, off: TriggerOf
     outages: outageCards(queue),
     holds: triggerHolds(queue, off),
     lost: lostSeedCards(queue),
+    waits: longWaitCards(queue),
   };
 }
 
@@ -70,6 +73,8 @@ export function asksOf(item: TodoItem, rights: Rights): boolean {
   if (item.outage) return settles([outageCardAct(item.outage, rights)]);
   // ITS PANEL IS ITS TORRENT'S, where it is removed.
   if (item.lost) return rights.holds("trackers.control");
+  // KEPT OR LEFT, both are the follow's: served to whom may answer, and its rights lost ask nothing.
+  if (item.wait) return rights.holds("acquisition.follow");
   if (item.hold) {
     return item.hold.reason === "configuration" ? rights.holds("configuration.write") : settles([triggerHoldCardAct(item.hold, rights)]);
   }
@@ -87,6 +92,7 @@ export function asksOf(item: TodoItem, rights: Rights): boolean {
  * @returns How many.
  */
 export function todoCount(queue: AcquisitionQueue, rights: Rights, off: TriggerOff | null): number {
-  const { cards, outages, holds, lost } = todoList(queue, rights, off);
-  return orderTodoItems(cards, outages, "yours", "urgency", "", holds, lost, (item) => asksOf(item, rights)).length;
+  const { cards, outages, holds, lost, waits } = todoList(queue, rights, off);
+  return orderTodoItems(cards, outages, "yours", "urgency", "", holds, lost,
+    (item) => asksOf(item, rights), waits).length;
 }

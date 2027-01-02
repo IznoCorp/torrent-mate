@@ -23,6 +23,10 @@ episode's (``Long.Show.2024.S01E110`` of a show of 1996). Nothing here dates an
 episode: the scrape, which reads the provider's dates, gives the id up when they
 deny it (``scrape_tvshow_forced``).
 
+WHAT PROVES THE IDENTITY IS THE FOLLOW THAT GRABBED EVERY EPISODE, not the title:
+« Rooster Fighter » is the followed « Rooster » because that follow alone asked for
+what the folder holds. The title and the year only refuse; they never suffice.
+
 Any ambiguity (two follows qualify), partial coverage, title/year mismatch, or
 error yields ``None`` — the caller then free-matches, never blocked. Pure (folder
 name + child filenames + the passed-in queue snapshot), so it is golden-testable.

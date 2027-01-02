@@ -23,6 +23,7 @@ import { recoveringSeason, whileQueued } from "./season-recovery";
 import { openSearchRun } from "../search-runs";
 import { mockState } from "../state";
 import { servedLostSeeds } from "../trackers-state";
+import { longWaitRoutes, servedLongWaits } from "./long-waits";
 import { newFollow } from "./new-follow";
 import { heldFilm } from "./replacement";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
@@ -447,6 +448,7 @@ export function acquisitionRoutes(): MockRoute[] {
         return found;
       },
     ),
+    ...longWaitRoutes(),
     // THE REMOVAL IS SOFT, and that is not a mock's convenience — it is what
     // makes the undo possible at all. Dropping the record left one road back,
     // a create, and a create carries a title and a kind: the year, « suivi
@@ -687,6 +689,8 @@ export function acquisitionRoutes(): MockRoute[] {
         outages: [],
         // None for an account without `trackers.view`, as the server serves it.
         lostSeeds: signedInRights().holds("trackers.view") ? servedLostSeeds() : [],
+        // None for an account that manages no follow.
+        longWaits: signedInRights().holds("acquisition.follow") ? servedLongWaits() : [],
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the

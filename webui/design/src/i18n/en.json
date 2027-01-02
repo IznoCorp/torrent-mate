@@ -3268,6 +3268,14 @@
         "backLift": "Run a recheck of the torrent in qBittorrent. The breach is lifted as soon as it seeds again.",
         "backChip": "to recheck"
       },
+      "longWait": {
+        "cause": "No episode since {{date}}, and nothing is announced.",
+        "choice": "If you keep it, it is proposed to you again only after a new episode airs. Nothing is removed on its own.",
+        "chip": "nothing announced",
+        "keep": "Keep",
+        "kept": "“{{title}}” stays among your follows.",
+        "refused": "“{{title}}” could not be kept: the question stays in “To handle”."
+      },
       "triggerHold": {
         "title": "Automatic processing off",
         "picture": "Paused",

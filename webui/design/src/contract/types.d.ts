@@ -626,6 +626,26 @@ export interface paths {
         patch: operations["updateFollow"];
         trace?: never;
     };
+    "/acquisition/followed/{followedId}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a followed show nothing has come of for two years
+         * @description « Garder », in the panel of a show « À traiter » proposes to leave (the queue's `longWaits`): it is not proposed to the caller again until a new episode airs. Each follower answers for itself alone. « Ne plus suivre », beside it, is `deleteFollow`. Sent again, it answers the same. A film is refused, 400 `request.invalid` naming `kind`.
+         */
+        post: operations["keepFollow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/followed/{followedId}/restore": {
         parameters: {
             query?: never;
@@ -4399,6 +4419,8 @@ export interface components {
             arrivals: components["schemas"]["QueueCard"][];
             /** @description ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed, in « À traiter »; empty for an account without `trackers.view` */
             lostSeeds: components["schemas"]["LostSeed"][];
+            /** @description ONE CARD PER SHOW THE READER FOLLOWS THAT NOTHING HAS COME OF FOR TWO YEARS, in « À traiter » (the operator, 2027-01-02): proposed to leave, each follower for itself; empty for an account without `acquisition.follow` */
+            longWaits: components["schemas"]["LongWait"][];
             /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer. */
             outages: components["schemas"]["TrackerOutage"][];
             /** @description THE CLOSED JOURNEYS SOMEBODY ALREADY MARKED SEEN (`dismissClosure`), the latest closed first, at most a hundred: nobody has anything left to do about them, so no card of « À traiter » or « En cours » draws them; their journey stays to be read, from the show, the film or a link. Filtered as every other list. Absent reads as none */
@@ -6145,6 +6167,18 @@ export interface components {
             since: number;
             /** @description whether the files are on the disk again while the download client seeds nothing yet: the torrent must be checked again there, and the card stays until it seeds */
             filesBack: boolean;
+        };
+        /** @description a show the reader follows that nothing has come of for two years, and nothing is announced of: ONE card in « À traiter », which proposes to leave it or to keep it. The two years run from the later of its last aired episode and the day the reader followed it. Nothing leaves by itself */
+        LongWait: {
+            /** @description the show's key, `<provider>:<providerId>`: what `keepFollow` and `deleteFollow` are addressed by */
+            key: string;
+            title: string;
+            /** @description null when unknown */
+            year: number | null;
+            /** @description null when none is known */
+            poster: string | null;
+            /** @description the day of its last aired episode, ISO-8601 */
+            lastAired: string;
         };
         /** @description a correction made lately that stands, its files read on the disk */
         EpisodeCorrection: {
@@ -8109,6 +8143,49 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+            /** @description no follow answers to that key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    keepFollow: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title */
+                followedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description it is kept */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             /** @description no follow answers to that key */
             404: {
                 headers: {

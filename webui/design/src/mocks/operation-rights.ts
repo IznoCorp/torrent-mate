@@ -148,6 +148,8 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   updateFollow: "acquisition.follow",
   deleteFollow: "acquisition.follow",
   restoreFollow: "acquisition.follow",
+  // « GARDER » answers one's own proposal to leave a show: the follow's own right.
+  keepFollow: "acquisition.follow",
   searchForFollow: PILOT,
   grabForFollow: PILOT,
   grabSeasonForFollow: PILOT,
@@ -288,6 +290,7 @@ export const OWN_SCOPED: ReadonlySet<string> = new Set([
   "rescrapeJourney",
   "updateFollow",
   "deleteFollow",
+  "keepFollow",
 ]);
 
 /**

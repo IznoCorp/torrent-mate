@@ -3268,6 +3268,14 @@
         "backLift": "Lancez une vérification du torrent dans qBittorrent. L'infraction sera levée dès que le partage reprend.",
         "backChip": "à vérifier"
       },
+      "longWait": {
+        "cause": "Aucun épisode depuis le {{date}}, et rien n'est annoncé.",
+        "choice": "Si vous la gardez, elle ne vous sera proposée de nouveau qu'après la diffusion d'un nouvel épisode. Rien n'est retiré tout seul.",
+        "chip": "rien d'annoncé",
+        "keep": "Garder",
+        "kept": "« {{title}} » reste dans vos suivis.",
+        "refused": "« {{title}} » n'a pas pu être gardé : la question reste dans « À traiter »."
+      },
       "triggerHold": {
         "title": "Traitement automatique coupé",
         "picture": "Pause",

@@ -287,6 +287,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   createFollow: { method: "POST", template: "/acquisition/followed", holding: "held" },
   updateFollow: { method: "PATCH", template: "/acquisition/followed/{followedId}", holding: "held", settles: FOLLOW, replaces: true },
   restoreFollow: { method: "POST", template: "/acquisition/followed/{followedId}/restore", holding: "held", settles: FOLLOW },
+  keepFollow: { method: "POST", template: "/acquisition/followed/{followedId}/keep", holding: "held" },
   searchForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/search", holding: "held" },
   grabSeasonForFollow: {
     method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/grab", holding: "held",

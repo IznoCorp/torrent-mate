@@ -64,8 +64,10 @@ def _slugs(title: ProviderTitle) -> list[SuggestionKey]:
         title: The title.
 
     Returns:
-        The keys a card refused before its other ids were kept beside it may be known by.
+        The keys a card refused before its other ids were kept beside it may be known by. Each says the year: a slug
+        without one is any title of that name.
     """
     slugs = {"-".join(title_words(name)) for name in (title.title, title.original_title)} - {""}
-    dated = {f"{slug}-{title.year}" for slug in slugs if title.year is not None}
-    return [("trakt", slug, title.kind) for slug in sorted(dated | slugs if title.kind == "show" else dated)]
+    if title.year is None:
+        return []
+    return [("trakt", f"{slug}-{title.year}", title.kind) for slug in sorted(slugs)]
