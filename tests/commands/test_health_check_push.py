@@ -89,7 +89,7 @@ def push(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Push:
     """
     _admin(test_config)
     fake = _Push()
-    monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file: fake)
+    monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file, memory: fake)
     return fake
 
 

@@ -280,7 +280,7 @@ class TestDiskFull:
         store.close()
         channel = MagicMock()
         channel.notify_account.return_value = DispatchReport(delivered=1)
-        monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file: channel)
+        monkeypatch.setattr(wiring, "push_channel_of", lambda store, service_account_file, memory: channel)
         monkeypatch.setattr("shutil.disk_usage", disk_usage)
         monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path in mounted)
         monkeypatch.setattr(EventBus, "emit", spy_emit)

@@ -23,7 +23,8 @@ const PUSH_CODES = new Set(schemas.PushCode?.enum ?? []);
 /** Every parameter a kept push may carry, so that no placeholder survives a code's words. */
 const PARAMS = {
   step: "scrape", job: "search", disk: "Disk 2", item: "Dune", service: "plex", count: "4", device: "Firefox",
-  title: "Dune", stopped: "Dune.2021.1080p", release: "Dune.2021.720p",
+  title: "Dune", stopped: "Dune.2021.1080p", release: "Dune.2021.720p", tracker: "c411", ratio: "0.9",
+  titles: "Alpha, Beta", others: "4", episode: "S01E02", first: "S01E02", last: "E04", quality: "2160p",
 };
 
 describe.each([
@@ -104,6 +105,11 @@ describe("a notice of a state", () => {
 });
 
 describe("the notice codes", () => {
+  it("hold every code a push may wait for the morning under, so that the group's things are all listed", () => {
+    const held = [...PUSH_CODES].filter((code) => !code.startsWith("night."));
+    for (const code of held) expect(NOTICE_CODES).toContain(code);
+  });
+
   it("hold every system push code, so that no kept push is refused by its own read", () => {
     const system = [...PUSH_CODES].filter((code) => code.startsWith("system."));
     expect(system.length).toBeGreaterThan(0);

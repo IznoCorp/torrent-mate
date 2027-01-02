@@ -34,6 +34,7 @@ from personalscraper.app.configuration.events import ConfigurationChanged
 from personalscraper.app.configuration.restart import BootProcess, record_boot
 from personalscraper.app.idempotency.service import IdempotencyService, fingerprint_key_path, load_or_make_key
 from personalscraper.app.notifications.devices import PushDevices
+from personalscraper.app.notifications.push_memory import push_memory_of
 from personalscraper.app.notifications.wiring import build_push_relay, push_channel_of
 from personalscraper.app.services import (
     AcquisitionServices,
@@ -754,7 +755,7 @@ def build_app_services(
     roles = RoleService(app_store, event_bus)
     # The channel the setting names: without a service account the in-app notice is written and the push is
     # logged unsent. It is built at the first send, so ``app.db`` is not opened here.
-    push_channel = push_channel_of(app_store, settings.fcm_service_account_file)
+    push_channel = push_channel_of(app_store, settings.fcm_service_account_file, push_memory_of(config))
     sign_in_notifier = SignInNotifier(app_store, push_channel, bus=event_bus)
     sign_in_notifier.subscribe(event_bus)
     # The trackers' and obligations' events of this process's bus (the web's, the supervisor's) are pushed.

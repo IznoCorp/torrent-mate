@@ -26,7 +26,7 @@
   each medium and its episodes per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's
   rung) across the processes that share a :class:`~.push_memory.PushMemory`;
 - a grab that switched a dead download hands it to :meth:`PushRelay.push_replaced` once the replacement is taken,
-  as ``acquisition.arrived.replaced``, or ``.stopped`` while none is; kept as a notice, pushed only by day;
+  as ``acquisition.arrived.replaced``, or ``.stopped`` while none is; kept as a notice;
 - the follows a detection ended have no event of their own: the worker hands them to
   :meth:`PushRelay.push_follows_ended`, as ``acquisition.arrived.follows_ended``, or ``.follows_ended_more`` past
   the few it names, one push an account and a run;
@@ -54,6 +54,10 @@ A ``system.*`` push is also KEPT: each of its recipients gets an in-app notice o
 parameters (:class:`PushNotices`), written before the sends and whatever becomes of them, so what a phone
 rang for can be read again in « Avis » once the warning's cause is gone. The other types have a screen of
 their own that holds what they said (an obligation, an arrival, a tracker).
+
+No push here knows the night: the channel holds what is not urgent from 22:00 to 8:30
+(:mod:`.quiet_nights`), which each push serves with what says it is still true (``proof``) and, for one that counts
+several, each thing as said alone (:class:`_Part`).
 """
 
 from __future__ import annotations
@@ -63,15 +67,12 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from datetime import datetime
-from datetime import time as clock_time
 from functools import partial
 from itertools import pairwise
 from threading import RLock, Timer
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import quote
 from weakref import WeakKeyDictionary, ref
-from zoneinfo import ZoneInfo
 
 from personalscraper.acquire.events import (
     CrossSeedRejected,
@@ -91,8 +92,10 @@ from personalscraper.app.notifications.arrivals import WAIT_AT_MOST_S, Arrival, 
 from personalscraper.app.notifications.push_memory import (
     HEALTH_FINDING,
     UNTIL_REARMED_S,
+    closed_entry,
     component_entry,
     disk_down_entry,
+    job_failed_entry,
     waiting_entry,
 )
 from personalscraper.app.notifications.titles import filed_title
@@ -155,6 +158,8 @@ _DISK_UNREADABLE: Final = "system.disk_full.unreadable"
 _SERVICE_DOWN: Final = "system.service_down"
 _KEY_REFUSED: Final = "system.service_down.key_refused"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
+#: One disk of those the health check finds not mounted (``.disks_unmounted``), said alone.
+_DISK_UNMOUNTED: Final = "system.service_down.disk_unmounted"
 _ARRIVED: Final = "acquisition.arrived"
 _ARRIVED_EPISODE: Final = "acquisition.arrived.episode"
 _ARRIVED_EPISODES: Final = "acquisition.arrived.episodes"
@@ -173,10 +178,8 @@ _FOLLOWS_ENDED: Final = "acquisition.arrived.follows_ended"
 #: A dead download switched for another release: with the release taken, or while none is taken yet.
 _REPLACED: Final = "acquisition.arrived.replaced"
 _STOPPED: Final = "acquisition.arrived.stopped"
-#: When a push about a switch may ring, Europe/Paris: from 08:30 to 22:00. Outside it the notice alone is kept.
-_RING_FROM: Final = clock_time(8, 30)
-_RING_UNTIL: Final = clock_time(22, 0)
-_HOUSEHOLD_ZONE: Final = ZoneInfo("Europe/Paris")
+#: How long a breaker's closing is remembered: past any morning that may tell of its opening.
+_CLOSED_KEPT_S: Final = 60 * 24 * 3600
 #: Where the card of the release taken instead lies: « En cours », whatever tab the device remembers.
 _IN_PROGRESS_LINK: Final = "/acquisition?tab=now"
 #: What a breaker's name adds to its service's id: ``c411-download``, ``tvdb-bootstrap``, ``trailers_youtube``.
@@ -403,18 +406,6 @@ class AppStoreNotices:
             self._bus.emit(OwnAccountMoved(account_ids=(account_id,)))
 
 
-def job_failed_entry(job: str) -> str:
-    """The memory entry of a job pushed as failed and not seen to succeed since.
-
-    Args:
-        job: The job's id.
-
-    Returns:
-        The entry's key.
-    """
-    return f"job_failed:{job}"
-
-
 def _no_disk_name(uuid: str) -> None:
     """Name nothing, for a relay given no disk lookup.
 
@@ -564,6 +555,58 @@ def _follows_said(titles: Sequence[str]) -> tuple[str, dict[str, str | float | N
     return _FOLLOWS_ENDED_MORE, {"titles": named, "title": named, "others": len(titles) - _NAMED_FOLLOWS}
 
 
+def _message(
+    account_id: str,
+    language: Language,
+    code: str,
+    params: Mapping[str, str | float | None],
+    link: str,
+    opens: Collection[str] | None,
+    object_key: str | None,
+    resent: bool,
+) -> PushMessage:
+    """Word one account's push.
+
+    Args:
+        account_id: The account.
+        language: Its language.
+        code: The push code.
+        params: Its parameters; a ``None`` one gets the neutral label in the language.
+        link: The page the tap opens.
+        opens: The accounts whose rights open it; ``None`` when the type's own right does.
+        object_key: What the push is about, which the tag carries.
+        resent: Whether a process that died may have sent it already.
+
+    Returns:
+        The message.
+    """
+    worded = {name: t(_UNNAMED[name], language=language) if value is None else value for name, value in params.items()}
+    return PushMessage(
+        code=code,
+        params=worded,
+        link=link if opens is None or account_id in opens else _FIRST_PAGE,
+        # A repeat about the same object replaces the one on screen (the worker re-rings it).
+        tag=tag_of(code, object_key),
+        urgency=urgency_of(code),
+        language=language.value,
+        resent=resent,
+    )
+
+
+def _to_handle_said(item: WaitingItem) -> _Part:
+    """Say one card of « À traiter » as it is pushed alone.
+
+    Args:
+        item: The card.
+
+    Returns:
+        Its words, its page and what says it still waits.
+    """
+    code = _TO_HANDLE if item.refused is None else f"{_TO_HANDLE_REFUSED}{item.refused}"
+    panel = "" if item.journey_id is None else f"&panel=journey:{quote(item.journey_id, safe='')}"
+    return _Part(code, {"title": item.title}, f"{_TO_HANDLE_LINK}{panel}", item.key, f"to_handle:{item.key}")
+
+
 def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
     """Name nobody, for a relay given no lookup: an arrival then goes to who reads every acquisition.
 
@@ -611,6 +654,17 @@ class _Ended:
     info_hash: str
     tracker: str
     title: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Part:
+    """One thing of a push that counts several, as it would be said alone."""
+
+    code: str
+    params: Mapping[str, str | float | None]
+    link: str
+    object_key: str | None
+    proof: str | None = None
 
 
 class PushRelay:
@@ -817,6 +871,15 @@ class PushRelay:
                 partial(dict, count=count),
                 _TORRENTS_LINK,
                 object_key=f"{ended[0].info_hash}:{ended[0].tracker}",
+                parts=[
+                    _Part(
+                        one.code,
+                        {"title": one.title, "tracker": one.tracker},
+                        f"/trackers?panel=torrent:{one.info_hash}:{one.tracker}",
+                        f"{one.info_hash}:{one.tracker}",
+                    )
+                    for one in ended
+                ],
             )
 
     def _relay_ended(self, notification_type: str, ended: _Ended) -> None:
@@ -850,7 +913,14 @@ class PushRelay:
             event: The crossing.
         """
         params: dict[str, str | float] = {"tracker": event.tracker, "ratio": event.ratio, "threshold": event.threshold}
-        self._relay(_RATIO_LOW, _RATIO_LOW, lambda: params, _TRACKERS_LINK, object_key=event.tracker)
+        self._relay(
+            _RATIO_LOW,
+            _RATIO_LOW,
+            lambda: params,
+            _TRACKERS_LINK,
+            object_key=event.tracker,
+            proof=f"ratio:{event.tracker}",
+        )
 
     def on_tracker_disabled(self, event: TrackerDisabled) -> None:
         """Push ``tracker.disabled``.
@@ -858,7 +928,14 @@ class PushRelay:
         Args:
             event: The switch-off.
         """
-        self._relay(_DISABLED, _DISABLED, lambda: {"tracker": event.tracker}, _TRACKERS_LINK, object_key=event.tracker)
+        self._relay(
+            _DISABLED,
+            _DISABLED,
+            lambda: {"tracker": event.tracker},
+            _TRACKERS_LINK,
+            object_key=event.tracker,
+            proof=f"tracker:{event.tracker}",
+        )
 
     def on_cross_seed_searched(self, event: CrossSeedSearched) -> None:
         """Push ``crossseed.failed``, worded by the failure the pair enters, the tap on the origin entry's panel.
@@ -957,6 +1034,7 @@ class PushRelay:
                 filed_at=self._clock(),
                 journey_id=journey_filed_for(),
                 episodes=tuple(event.episodes),
+                folder=None if event.target_path is None else str(event.target_path),
             )
             if better is not None:
                 self._tell_arrival(arrival, code, resent=known is not None)
@@ -1068,6 +1146,8 @@ class PushRelay:
             settled=settled,
             resent=resent,
             only=lambda: arrival.accounts,
+            # Both: a journey that is done is never closed, whatever becomes of the folder it filed into.
+            proof=f"arrival:{arrival.journey_id or ''}|{arrival.folder or ''}",
         )
         if not told:
             self._telling.discard(key)
@@ -1186,7 +1266,16 @@ class PushRelay:
         code = _JOB_CLIENT_DOWN if client_down else _JOB_FAILED
         params = {"job": job, **({"service": client_down} if client_down else {})}
         only = partial(told_of_outages, not explained) if explained or said else None
-        self._relay(_RUN_FAILED, code, lambda: params, _SYSTEM_LINK, object_key=job, settled=settled, only=only)
+        self._relay(
+            _RUN_FAILED,
+            code,
+            lambda: params,
+            _SYSTEM_LINK,
+            object_key=job,
+            settled=settled,
+            only=only,
+            proof=None if memory is None else f"job:{job}",
+        )
 
     def push_follows_ended(self, run_uid: str, follows: Sequence[DetectAction]) -> None:
         """Push ``acquisition.arrived.follows_ended``: the follows a detection ended, by name, one notice an account.
@@ -1217,19 +1306,19 @@ class PushRelay:
                 ended[0][1] if len(ended) == 1 else of_several,
                 object_key=run_uid,
                 only=partial(frozenset, (account_id,)),
+                parts=[_Part(*_follows_said([title]), sheet, f"{run_uid}:{title}") for title, sheet in ended]
+                if len(ended) > 1
+                else (),
             )
 
     def push_replaced(self, replaced: Sequence[ReplacedDownload]) -> None:
         """Tell who follows each title that its dead download was switched, as ``acquisition.arrived.replaced``.
 
-        ``.stopped`` while no other release is taken yet. KEPT as a notice of each of them; pushed only between
-        08:30 and 22:00 Europe/Paris, so no phone rings at night.
+        ``.stopped`` while no other release is taken yet. KEPT as a notice of each of them.
 
         Args:
             replaced: The switches, each told once: its dead release is never taken again.
         """
-        now = datetime.fromtimestamp(self._clock(), _HOUSEHOLD_ZONE).time()
-        rings = _RING_FROM <= now < _RING_UNTIL
         for one in replaced:
             params: dict[str, str | float | None] = {"title": one.title, "stopped": one.stopped}
             if one.release is not None:
@@ -1242,7 +1331,7 @@ class PushRelay:
                 object_key=one.old_hash,
                 only=partial(self._asked_by, one.media_ref, one.kind),
                 keep=True,
-                silent=not rings,
+                proof=f"switch:{one.old_hash}",
             )
 
     def push_to_handle(self, account_id: str, items: Sequence[WaitingItem], settled: Callable[[bool], None]) -> None:
@@ -1256,17 +1345,17 @@ class PushRelay:
             items: What waits, at least one.
             settled: Told whether a device took the push.
         """
-        several = len(items) > 1
-        first = items[0]
-        params: dict[str, str | float] = {"count": len(items)} if several else {"title": first.title}
-        code = _TO_HANDLE if first.refused is None else f"{_TO_HANDLE_REFUSED}{first.refused}"
-        panel = "" if several or first.journey_id is None else f"&panel=journey:{quote(first.journey_id, safe='')}"
+        alone = [_to_handle_said(item) for item in items]
+        several = len(alone) > 1
+        one = _Part(_TO_HANDLE_SEVERAL, {"count": len(items)}, _TO_HANDLE_LINK, None) if several else alone[0]
         self._relay(
             _TO_HANDLE,
-            _TO_HANDLE_SEVERAL if several else code,
-            lambda: params,
-            f"{_TO_HANDLE_LINK}{panel}",
-            object_key=None if several else first.key,
+            one.code,
+            lambda: one.params,
+            one.link,
+            object_key=one.object_key,
+            proof=one.proof,
+            parts=alone if several else (),
             settled=settled,
             only=lambda: (account_id,),
         )
@@ -1294,6 +1383,8 @@ class PushRelay:
                 _SYSTEM_LINK,
                 object_key=disk,
                 settled=self._disk_settled(event),
+                # A free space that could not be read is not a crossing: nothing says when it ends.
+                proof=None if self._memory is None or event.free_bytes is None else f"disk:{event.disk_path}",
             )
             return
         readers = {account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)}
@@ -1341,6 +1432,8 @@ class PushRelay:
             object_key=f"{disk}:{said}",
             settled=settled,
             only=lambda: accounts,
+            # The floor is the download's, which the disk may be over its own of: the room is read again.
+            proof=None if unread else f"room:{event.threshold_bytes}|{event.disk_path}",
         )
 
     def _disk_settled(self, event: DiskFullWarning) -> Callable[[bool], None]:
@@ -1457,7 +1550,15 @@ class PushRelay:
             """
             return {"service": self._said_of(breaker)}
 
-        self._relay(_SERVICE_DOWN, _SERVICE_DOWN, params, _SYSTEM_LINK, object_key=service, settled=settled)
+        self._relay(
+            _SERVICE_DOWN,
+            _SERVICE_DOWN,
+            params,
+            _SYSTEM_LINK,
+            object_key=service,
+            settled=settled,
+            proof=f"breaker:{breaker}",
+        )
 
     def _disk_of(self, breaker: str) -> str | None:
         """The configured id of the disk a breaker is of.
@@ -1492,6 +1593,7 @@ class PushRelay:
         self._down.pop(event.breaker, None)
         if self._memory is not None:
             self._memory.forget(_breaker_entry(event.breaker))
+            self._memory.remember(closed_entry(event.breaker), self._clock(), _CLOSED_KEPT_S)
             disk = self._disk_of(event.breaker)
             if disk is not None:
                 self._memory.forget(disk_down_entry(disk))
@@ -1534,16 +1636,17 @@ class PushRelay:
 
         if component == _SUPERVISOR:
             self._relay(_SUPERVISOR_DOWN, _SUPERVISOR_DOWN, dict, _SYSTEM_LINK, settled=settled)
-        else:
-            self._relay(
-                _SERVICE_DOWN,
-                # A REFUSED KEY IS NOT AN OUTAGE: the provider answers, and only a new key repairs it.
-                _KEY_REFUSED if event.key_refused else _SERVICE_DOWN,
-                lambda: {"service": component},
-                _SYSTEM_LINK,
-                object_key=component,
-                settled=settled,
-            )
+            return
+        self._relay(
+            _SERVICE_DOWN,
+            # A REFUSED KEY IS NOT AN OUTAGE: the provider answers, and only a new key repairs it.
+            _KEY_REFUSED if event.key_refused else _SERVICE_DOWN,
+            lambda: {"service": component},
+            _SYSTEM_LINK,
+            object_key=component,
+            settled=settled,
+            proof=None if memory is None else f"component:{component}",
+        )
 
     def _found_standing(self) -> list[str]:
         """The facts the health check told and has not seen end.
@@ -1588,14 +1691,27 @@ class PushRelay:
             if taken and memory is not None:
                 memory.remember(HEALTH_FINDING, sorted({*told, *found}), UNTIL_REARMED_S)
 
-        service = params.get("service")
+        # One alone is about what it names, as it is when said among others: it takes the same place on a screen.
+        alone_of = found[0].partition(":")[2] if len(found) == 1 else ""
+        object_key = alone_of or (None if params.get("service") is None else str(params["service"]))
+        link = _MAINTENANCE_LINK if code in _LISTED_BY_MAINTENANCE else _SYSTEM_LINK
+        proofs = [None if memory is None else f"health:{fact}" for fact in found]
+        parts = []
+        # Each service or disk may be back on its own by the morning.
+        if len(found) > 1:
+            for fact, proof in zip(found, proofs, strict=True):
+                kind, _, name = fact.partition(":")
+                alone = code if kind == "service" else _DISK_UNMOUNTED
+                parts.append(_Part(alone, {kind: name}, link, name, proof))
         self._relay(
             _SERVICE_DOWN,
             code,
             lambda: params,
-            _MAINTENANCE_LINK if code in _LISTED_BY_MAINTENANCE else _SYSTEM_LINK,
-            object_key=None if service is None else str(service),
+            link,
+            object_key=object_key,
             settled=settled,
+            proof=proofs[0] if len(proofs) == 1 else None,
+            parts=parts,
         )
 
     def _relay_obligation(
@@ -1641,7 +1757,8 @@ class PushRelay:
         resent: bool = False,
         only: Callable[[], Collection[str]] | None = None,
         keep: bool = False,
-        silent: bool = False,
+        proof: str | None = None,
+        parts: Sequence[_Part] = (),
     ) -> bool:
         """Find who receives the type, then push each of them; never raises.
 
@@ -1662,7 +1779,8 @@ class PushRelay:
             resent: Whether a process that died may have sent it already.
             only: The accounts the push is for among those that receive the type; ``None``: every one.
             keep: Whether it is kept as a notice, beside the ``system.*`` types that always are.
-            silent: Whether nothing is sent to the devices, the notice alone kept.
+            proof: What says it is still true, should it wait for the morning; ``None``: it stays true.
+            parts: For a push that counts several, each thing as it would be said alone.
 
         Returns:
             Whether somebody receives it; ``True`` for one that failed, which *settled* was told of.
@@ -1682,6 +1800,7 @@ class PushRelay:
                 return False
             params = params_of()
             opens = self._openers_of(link)
+            said = [(part, self._openers_of(part.link)) for part in parts]
             if keep or notification_type.startswith(_KEPT_PREFIX):
                 self._keep(code, params, recipients)
 
@@ -1690,21 +1809,27 @@ class PushRelay:
                 if sending is not None:
                     sending()
                 delivered = 0
-                for account_id, language in () if silent else recipients:
+                for account_id, language in recipients:
                     try:
-                        worded = {
-                            name: t(_UNNAMED[name], language=language) if value is None else value
-                            for name, value in params.items()
-                        }
-                        message = PushMessage(
-                            code=code,
-                            params=worded,
-                            link=link if opens is None or account_id in opens else _FIRST_PAGE,
-                            # A repeat about the same object replaces the one on screen (the worker re-rings it).
-                            tag=tag_of(code, object_key),
-                            urgency=urgency_of(code),
-                            language=language.value,
-                            resent=resent,
+                        message = replace(
+                            _message(account_id, language, code, params, link, opens, object_key, resent),
+                            proof=proof,
+                            parts=tuple(
+                                replace(
+                                    _message(
+                                        account_id,
+                                        language,
+                                        part.code,
+                                        part.params,
+                                        part.link,
+                                        openers,
+                                        part.object_key,
+                                        resent,
+                                    ),
+                                    proof=part.proof,
+                                )
+                                for part, openers in said
+                            ),
                         )
                         delivered += self._channel.notify_account(account_id, message).delivered
                     except Exception as exc:  # one account's push must not cost the next its own

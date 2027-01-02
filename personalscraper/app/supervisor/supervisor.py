@@ -473,6 +473,7 @@ class Supervisor:
         self._download_reader: Callable[[float], None] | None = None
         self._to_handle_watch: Callable[[float], None] | None = None
         self._tell_arrivals: Callable[[float], None] | None = None
+        self._tell_morning: Callable[[float], None] | None = None
         self._end_left_asks: Callable[[], object] | None = None
         self._tell_index: Callable[[], object] | None = None
         self._scheduler = scheduler
@@ -641,6 +642,28 @@ class Supervisor:
         if self._holding and tell is not None:
             tell(self._clock())
 
+    def attach_morning(self, tell: Callable[[float], None]) -> None:
+        """Hand over what tells at 8:30 what waited through the night, on the watch cadence.
+
+        Args:
+            tell: Tells what waits if it is day, given the cycle's epoch; it never raises.
+        """
+        self._tell_morning = tell
+
+    def tick_morning(self) -> None:
+        """Tell the night's things, under the lease alone: one teller for everyone.
+
+        A send can wait out a timeout: a thread renews the lease meanwhile.
+        """
+        tell = self._tell_morning
+        if not self._holding or tell is None:
+            return
+        keeper = _LeaseKeeper(
+            lambda: self._store.lease.renew(self._pid, self._host, self._clock(), LEASE_TTL_S), LEASE_KEEP_INTERVAL_S
+        )
+        with keeper.running():
+            tell(self._clock())
+
     def attach_left_asks(self, end: Callable[[], object]) -> None:
         """Hand over the look that ends what was left on its way, made on the watch cadence.
 
@@ -721,6 +744,7 @@ class Supervisor:
                     self._guarded(self.tick_owed_index, failures)
                     self._guarded(self.tick_to_handle, failures)
                     self._guarded(self.tick_arrivals, failures)
+                    self._guarded(self.tick_morning, failures)
                     next_watch = self._clock() + self._config.watch.poll_interval_s
                 sleep(ADMISSION_INTERVAL_S)
         finally:

@@ -124,7 +124,9 @@ is left alone by the triage.
 TorrentMate's interface is served by `personalscraper web` behind a sign-in, at the environment's public address. You sign
 in with Plex, or with the e-mail and password of your account; the Plex server's owner is the first Admin and gives the
 others their rights. It is a progressive web application: it can be installed on a phone or a computer, updates itself when
-the server's version changes, and sends push notifications once you allow them on that device.
+the server's version changes, and sends push notifications once you allow them on that device. From 22:00 to 8:30 (Paris)
+none rings, save three emergencies (the engine stopped, a broken sharing obligation, a sign-in to your account); what waited
+arrives grouped at 8:30.
 
 **What your account may not do is not drawn for it.** An act, a page or a menu entry you do not see is one your role does not
 hold; a right withdrawn while you read takes its page away.
@@ -173,8 +175,13 @@ of its own over the list. Only a medium is followed from there, never a person n
 ### Lecture
 
 What plays on Plex now, on which device and how it is sent, and the history of what was watched. Reading who watches what asks
-the right `playback.view`, which the Admin holds and others do not unless it is given to them. The remote control of the
-televisions is off until `playback.remote` is switched on ([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)).
+the right `playback.view`, which the Admin holds and others do not unless it is given to them.
+
+The remote control commands the televisions from a phone, for who holds `playback.command` (the household and the Admin by
+default): play, pause, seek, stop, volume, language and subtitles, the next episode, a queue of what comes after, and « Lire
+sur » from a medium's sheet. A button a television cannot obey is not drawn; ending a playback asks `playback.stop`. It is on
+unless `playback.remote` is switched off, and `playback.remote_devices` names the devices that may be commanded
+([`CONFIGURATION.md`](CONFIGURATION.md#playbackjson5)). Still missing: no command has been given to a real television.
 
 ### Trackers
 

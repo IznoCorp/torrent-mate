@@ -62,7 +62,7 @@ async function shown(code: string, language: string): Promise<{ title: string; b
   const source = substituteWorker(workerSource, { build: "test", shell: ["/"], extras: [], push: pushCatalogues({ fr: catalogue, en: english }) });
   new Function("self", source)(self);
   const pending: Promise<unknown>[] = [];
-  const params = JSON.stringify({ title: "Ted Lasso S04E08", tracker: "c411", step: "scrape", job: "search", disk: "Disk 2", item: "Ted Lasso S04E09", service: "TMDB", count: 3, device: "Firefox · macOS", episode: "S04E08", first: "S04E08", last: "E10", quality: "2160p", titles: "Alpha, Beta", others: 4, stopped: "Alpha.1080p", release: "Alpha.2160p" });
+  const params = JSON.stringify({ title: "Ted Lasso S04E08", tracker: "c411", step: "scrape", job: "search", disk: "Disk 2", item: "Ted Lasso S04E09", service: "TMDB", count: 3, device: "Firefox · macOS", episode: "S04E08", first: "S04E08", last: "E10", quality: "2160p", titles: "Alpha, Beta", others: 4, stopped: "Alpha.1080p", release: "Alpha.2160p", names: "Alpha, search" });
   listeners.push!({
     data: { json: () => ({ data: { code, params, link: "/trackers", language } }) },
     waitUntil: (promise: Promise<unknown>) => pending.push(promise),
@@ -82,7 +82,8 @@ describe("the FCM notification types and their push codes", () => {
   });
 
   it("has every code belong to a type: the type itself, or the type and one variant", () => {
-    for (const code of CODES) {
+    // THE MORNING'S GROUP (`night.*`) counts things of several types: it is no one's, and no switch commands it.
+    for (const code of CODES.filter((one) => !one.startsWith("night."))) {
       const type = TYPE_SET.find((one) => code === one || code.startsWith(one + "."));
       expect(type, code).toBeDefined();
       expect(code.split(".").length - type!.split(".").length, code).toBeLessThanOrEqual(1);
@@ -111,6 +112,12 @@ describe("the FCM notification types and their push codes", () => {
       return !entry?.title || !entry.body;
     });
     expect(missing).toEqual([]);
+  });
+
+  it("names an id among the things of the morning as the screens name it", async () => {
+    const note = await shown("night.grouped", "fr");
+    expect(note.body).toContain("Alpha, ");
+    expect(note.body).not.toContain("search");
   });
 
   it("words every code differently in each language — an English push is not the French one", async () => {

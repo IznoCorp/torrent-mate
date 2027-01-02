@@ -261,6 +261,10 @@ export function NotificationsSection({ onDeviceKnown }: { onDeviceKnown: () => v
       <p className={guidance()} data-part="profile/notifications-guidance">
         {t("screens.accountPage.notifications.intro")}
       </p>
+      {/* WHAT RINGS AT NIGHT IS SAID, NOT SET (the operator, 2027-01-02): three emergencies, the rest at 8:30. */}
+      <p className={guidance()} data-part="profile/notifications-night">
+        {t("screens.accountPage.notifications.night")}
+      </p>
       <div className={factsPanel()} data-part="panel">
         <DeviceLine key={poseGeneration()} onKnown={onDeviceKnown} />
         {awaited.map((type) => (

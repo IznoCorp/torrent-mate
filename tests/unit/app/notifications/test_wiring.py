@@ -6,15 +6,18 @@ import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
+from zoneinfo import ZoneInfo
 
 import pytest
 import redis
 
 from personalscraper.acquire.events import SeedObligationReleased, TrackerDisabled
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.notify.fcm import PushMessage
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.events import PlexSessionOpened
@@ -22,6 +25,7 @@ from personalscraper.app.accounts.model import Account
 from personalscraper.app.accounts.system_notice import BOOT_REFUSED_CODE
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.notifications import wiring
+from personalscraper.app.notifications.push_memory import push_memory_of
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.commands import supervise as supervise_command
 from personalscraper.conf.models.config import Config
@@ -228,7 +232,7 @@ def test_an_empty_setting_is_the_unconfigured_channel(test_config: Config) -> No
     """No FCM service account: the channel that sends nothing and says so."""
     store = build_app_store(test_config)
 
-    channel = wiring.push_channel_of(store, "")
+    channel = wiring.push_channel_of(store, "", push_memory_of(test_config))
     store.close()
 
     assert isinstance(channel, UnconfiguredPush)
@@ -289,3 +293,38 @@ def test_a_notice_written_outside_a_process_s_bus_reaches_the_open_screens(
     assert json.loads(entry[b"envelope"])["data"]["account_ids"] == ["account-admin"]
     with closing(build_app_store(test_config)) as store:
         assert [row.code for row in store.notices.notices_of("account-admin", limit=5)] == [code]
+
+
+def test_the_morning_reads_what_still_stands_from_the_environment_s_own_stores(
+    test_config: Config, monkeypatch: pytest.MonkeyPatch, push: _Push
+) -> None:
+    """A ratio back over its threshold overnight is not told; what no store says ended is."""
+    _add_admin(test_config)
+    store = build_app_store(test_config)
+    store.push.upsert(account_id="account-admin", token="phone", platform="android", user_agent=None, now=1.0)
+    memory = push_memory_of(test_config)
+    night = datetime(2027, 1, 4, 23, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+    channel = wiring.push_channel_of(store, "/k/sa.json", memory)
+    with monkeypatch.context() as at_night:
+        at_night.setattr("personalscraper.app.notifications.quiet_nights.wall_clock", lambda: night)
+        for tracker in ("alpha", "beta"):
+            channel.notify_account(
+                "account-admin",
+                PushMessage(
+                    code="tracker.ratio_low", params={"tracker": tracker}, tag=tracker, proof=f"ratio:{tracker}"
+                ),
+            )
+        channel.notify_account(
+            "account-admin", PushMessage(code="acquisition.arrived", tag="a", proof="arrival:no-such-journey|")
+        )
+    assert push.sent == []
+    with closing(build_acquire_store(test_config.acquire)) as acquire:
+        acquire.tracker_health.mark_alerted("alpha", 1)
+        acquire.tracker_health.mark_alerted("beta", 1)
+        acquire.tracker_health.clear_alerted("alpha", 2)
+
+    wiring.build_morning_push(test_config, store, channel).tick(night + 10 * 3600)
+    store.close()
+
+    assert [(message.code, message.params["count"]) for _account, message in push.sent] == [("night.grouped_other", 2)]
+    assert push.sent[0][1].params["names"] == "beta"
